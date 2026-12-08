@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Camera, Check } from 'lucide-react';
-import { getInitials } from '../../utils/avatarUtils';
+import { getInitials, safeAvatarUrl } from '../../utils/avatarUtils';
 
 const AccountSection = ({ user, profile, onUpdateProfile, onUploadAvatar, onRemoveAvatar }) => {
   const { t } = useTranslation();
@@ -37,8 +37,8 @@ const AccountSection = ({ user, profile, onUpdateProfile, onUploadAvatar, onRemo
       {/* Avatar */}
       <div className="flex items-center gap-4 mb-6">
         <div className="relative group">
-          {profile?.avatar_url ? (
-            <img src={profile.avatar_url} alt="" className="w-16 h-16 rounded-full object-cover" />
+          {safeAvatarUrl(profile?.avatar_url) ? (
+            <img src={safeAvatarUrl(profile.avatar_url)} alt="" className="w-16 h-16 rounded-full object-cover" />
           ) : (
             <div className="w-16 h-16 rounded-full bg-blue-100 dark:bg-blue-800/30 flex items-center justify-center text-xl font-bold text-blue-700 dark:text-blue-300">
               {getInitials(profile?.display_name || user?.email)}

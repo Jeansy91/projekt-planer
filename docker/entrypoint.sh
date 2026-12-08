@@ -15,9 +15,9 @@ if [ -n "$DATABASE_URL" ]; then
   echo "[entrypoint] Running database migrations..."
 
   # Create tracking table
-  psql "$DATABASE_URL" -c \
+  psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c \
     "CREATE TABLE IF NOT EXISTS public._migrations (name TEXT PRIMARY KEY, applied_at TIMESTAMPTZ DEFAULT now());" \
-    2>/dev/null
+    >/dev/null
 
   # Apply each migration in order if not yet applied
   for f in /migrations/*.sql; do
@@ -26,8 +26,11 @@ if [ -n "$DATABASE_URL" ]; then
     applied=$(psql "$DATABASE_URL" -tAc "SELECT 1 FROM public._migrations WHERE name = '$name'" 2>/dev/null)
     if [ "$applied" != "1" ]; then
       echo "[entrypoint] Applying: $name"
-      psql "$DATABASE_URL" -f "$f"
-      psql "$DATABASE_URL" -c "INSERT INTO public._migrations (name) VALUES ('$name');"
+      # One transaction: a failing statement aborts the container start (set -e)
+      # and the migration is not marked as applied.
+      psql "$DATABASE_URL" -v ON_ERROR_STOP=1 --single-transaction \
+        -f "$f" \
+        -c "INSERT INTO public._migrations (name) VALUES ('$name');"
     else
       echo "[entrypoint] Already applied: $name"
     fi

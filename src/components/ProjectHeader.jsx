@@ -1,7 +1,7 @@
 import { useState, useRef, useEffect } from 'react';
 import { Edit2, FileCheck, Database, RefreshCw, Download, Globe, ChevronDown, Check, HelpCircle, Cloud, CloudUpload, User, Share2, Menu, Home, Settings, LogOut, Sun, Moon, Monitor, History, Undo2, Redo2, Loader2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { getInitials } from '../utils/avatarUtils';
+import { getInitials, safeAvatarUrl } from '../utils/avatarUtils';
 
 const LANGUAGES = [
   { code: 'de', label: 'Deutsch' },
@@ -293,8 +293,8 @@ const ProjectHeader = ({
                   aria-expanded={showAccountMenu}
                   aria-haspopup="true"
                 >
-                  {profile?.avatar_url ? (
-                    <img src={profile.avatar_url} alt={profile?.display_name || user.email} className="w-6 h-6 rounded-full object-cover" />
+                  {safeAvatarUrl(profile?.avatar_url) ? (
+                    <img src={safeAvatarUrl(profile.avatar_url)} alt={profile?.display_name || user.email} className="w-6 h-6 rounded-full object-cover" />
                   ) : (
                     <span className="w-6 h-6 rounded-full bg-blue-100 dark:bg-blue-800/30 flex items-center justify-center text-xs font-bold text-blue-700 dark:text-blue-300" aria-hidden="true">
                       {getInitials(profile?.display_name || user.email)}
@@ -366,10 +366,10 @@ const ProjectHeader = ({
               {otherUsers.slice(0, 5).map((u) => {
                 const initial = getInitials(u.displayName);
                 const color = getAvatarColor(u.userId);
-                return u.avatarUrl ? (
+                return safeAvatarUrl(u.avatarUrl) ? (
                   <img
                     key={u.userId}
-                    src={u.avatarUrl}
+                    src={safeAvatarUrl(u.avatarUrl)}
                     alt={u.displayName || u.email}
                     className="w-5 h-5 rounded-full object-cover ring-1 ring-white"
                     title={u.displayName || u.email}
