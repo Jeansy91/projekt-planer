@@ -1,8 +1,9 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import nodemailer from 'npm:nodemailer@6';
 import { corsHeaders } from '../_shared/cors.ts';
+import { isUuid, isValidEmail } from '../_shared/validate.ts';
 
-const escapeHtml = (s: string) => s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+const escapeHtml = (s: string) => s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
 
 const INVITE_HTML = (origin: string, registrationUrl: string, projectName?: string) => `<!DOCTYPE html>
 <html>
@@ -17,7 +18,7 @@ const INVITE_HTML = (origin: string, registrationUrl: string, projectName?: stri
         <table width="100%" cellpadding="0" cellspacing="0" style="max-width:480px;background:#ffffff;border-radius:16px;overflow:hidden;box-shadow:0 1px 3px rgba(0,0,0,0.08);">
           <tr>
             <td style="background:#0f172a;padding:32px 32px 28px;text-align:center;">
-              <img src="${origin}/favicon.png" width="48" height="48" alt="Projekt-Planer" style="border-radius:12px;margin-bottom:16px;display:block;margin-left:auto;margin-right:auto;" />
+              <img src="${escapeHtml(origin)}/favicon.png" width="48" height="48" alt="Projekt-Planer" style="border-radius:12px;margin-bottom:16px;display:block;margin-left:auto;margin-right:auto;" />
               <h1 style="margin:0;color:#ffffff;font-size:20px;font-weight:700;letter-spacing:-0.3px;">Projekt-Planer</h1>
             </td>
           </tr>
@@ -30,7 +31,7 @@ const INVITE_HTML = (origin: string, registrationUrl: string, projectName?: stri
               <table width="100%" cellpadding="0" cellspacing="0">
                 <tr>
                   <td align="center">
-                    <a href="${registrationUrl}" style="display:inline-block;background:#3b82f6;color:#ffffff;font-size:14px;font-weight:600;text-decoration:none;padding:12px 32px;border-radius:10px;box-shadow:0 1px 2px rgba(59,130,246,0.3);">
+                    <a href="${escapeHtml(registrationUrl)}" style="display:inline-block;background:#3b82f6;color:#ffffff;font-size:14px;font-weight:600;text-decoration:none;padding:12px 32px;border-radius:10px;box-shadow:0 1px 2px rgba(59,130,246,0.3);">
                       Jetzt registrieren
                     </a>
                   </td>
@@ -84,12 +85,13 @@ Deno.serve(async (req) => {
     }
 
     const { email, projectId } = await req.json();
-    if (!email) {
-      return new Response(JSON.stringify({ error: 'Email required' }), {
-        status: 400,
-        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-      });
-    }
+    const badRequest = (error: string) => new Response(JSON.stringify({ error }), {
+      status: 400,
+      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+    });
+    if (!email) return badRequest('Email required');
+    if (!isValidEmail(email)) return badRequest('Invalid email');
+    if (!isUuid(projectId)) return badRequest('Valid projectId required');
 
     const supabaseAdmin = createClient(
       Deno.env.get('SUPABASE_URL')!,
@@ -97,14 +99,31 @@ Deno.serve(async (req) => {
       { auth: { autoRefreshToken: false, persistSession: false } }
     );
 
+    // Caller must be owner or admin of the project
+    const { data: project } = await supabaseAdmin.from('projects').select('title, owner_id').eq('id', projectId).maybeSingle();
+    let authorized = !!project && project.owner_id === user.id;
+    if (project && !authorized) {
+      const { data: membership } = await supabaseAdmin
+        .from('project_members').select('role').eq('project_id', projectId).eq('user_id', user.id).maybeSingle();
+      authorized = membership?.role === 'admin';
+    }
+    if (!authorized) {
+      return new Response(JSON.stringify({ error: 'Forbidden' }), {
+        status: 403,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      });
+    }
+    const projectName: string | undefined = project?.title;
+
     // Check if user exists in auth.users
     const { data: existingUsers } = await supabaseAdmin.auth.admin.listUsers({ filter: email });
     const existingUser = existingUsers?.users?.find(
-      (u: { email?: string }) => u.email === email
+      (u: { email?: string }) => u.email?.toLowerCase() === email.toLowerCase()
     );
 
     if (existingUser) {
-      const isGhost = !existingUser.last_sign_in_at;
+      // Only never-confirmed accounts (old inviteUserByEmail ghosts) are cleaned up
+      const isGhost = !existingUser.last_sign_in_at && !existingUser.email_confirmed_at;
 
       if (isGhost) {
         await supabaseAdmin.auth.admin.deleteUser(existingUser.id);
@@ -116,15 +135,16 @@ Deno.serve(async (req) => {
       }
     }
 
-    // Fetch project name for the email
-    let projectName: string | undefined;
-    if (projectId) {
-      const { data: project } = await supabaseAdmin.from('projects').select('title').eq('id', projectId).maybeSingle();
-      projectName = project?.title;
-    }
-
     // User not registered (or ghost was cleaned up) — send registration email via SMTP
-    const origin = req.headers.get('origin') || Deno.env.get('PROJEKT_PLANER_URL');
+    // Configured URL wins; the Origin header is only a fallback and must be a plain http(s) origin
+    let origin = Deno.env.get('PROJEKT_PLANER_URL')?.replace(/\/+$/, '');
+    if (!origin) {
+      const hdr = req.headers.get('origin');
+      let valid = false;
+      try { valid = !!hdr && /^https?:$/.test(new URL(hdr).protocol) && new URL(hdr).origin === hdr; } catch { /* invalid */ }
+      if (hdr && !valid) return badRequest('Invalid origin');
+      origin = hdr || undefined;
+    }
     if (!origin) {
       return new Response(JSON.stringify({ success: false, error: 'Unknown app URL' }), {
         status: 400,
@@ -132,7 +152,7 @@ Deno.serve(async (req) => {
       });
     }
     const params = new URLSearchParams();
-    if (projectId) params.set('project', projectId);
+    params.set('project', projectId);
     params.set('invite_email', email);
     const registrationUrl = `${origin}/?${params.toString()}`;
 

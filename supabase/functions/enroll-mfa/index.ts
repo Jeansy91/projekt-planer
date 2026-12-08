@@ -1,5 +1,13 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import { corsHeaders } from '../_shared/cors.ts';
+import { checkAal } from '../_shared/aal.ts';
+import { isUuid } from '../_shared/validate.ts';
+
+const jsonError = (error: string, status: number) =>
+  new Response(JSON.stringify({ error }), {
+    status,
+    headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+  });
 
 const supabaseUrl = Deno.env.get('SUPABASE_URL')!;
 const serviceRoleKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
@@ -55,13 +63,21 @@ Deno.serve(async (req) => {
       });
     }
 
+    if (factorId !== undefined && factorId !== null && !isUuid(factorId)) {
+      return jsonError('Invalid factorId', 400);
+    }
+
     if (action === 'enroll') {
-      // Clean up existing factors via admin API (bypasses AAL restrictions)
+      // Existing verified factor requires an AAL2 session (first-time setup stays possible)
+      const aal = await checkAal(userJwt, user.id, corsHeaders);
+      if (!aal.ok) return aal.response!;
+
+      // Clean up stale unverified factors via admin API (bypasses AAL restrictions)
       const listRes = await gotrueAdminRequest(`/admin/users/${user.id}/factors`, 'GET');
       if (listRes.ok) {
         const factors = await listRes.json();
         if (Array.isArray(factors)) {
-          for (const f of factors.filter((f: any) => f.factor_type === 'totp')) {
+          for (const f of factors.filter((f: any) => f.factor_type === 'totp' && f.status !== 'verified')) {
             await gotrueAdminRequest(`/admin/users/${user.id}/factors/${f.id}`, 'DELETE');
           }
         }
@@ -133,6 +149,15 @@ Deno.serve(async (req) => {
           status: 400,
           headers: { ...corsHeaders, 'Content-Type': 'application/json' },
         });
+      }
+      const aal = await checkAal(userJwt, user.id, corsHeaders);
+      if (!aal.ok) return aal.response!;
+
+      const ownRes = await gotrueAdminRequest(`/admin/users/${user.id}/factors`, 'GET');
+      if (!ownRes.ok) return jsonError('Factor lookup failed', 503);
+      const ownFactors = await ownRes.json();
+      if (!Array.isArray(ownFactors) || !ownFactors.some((f: any) => f.id === factorId)) {
+        return jsonError('Factor not found', 404);
       }
       const deleteRes = await gotrueAdminRequest(`/admin/users/${user.id}/factors/${factorId}`, 'DELETE');
       if (!deleteRes.ok) {

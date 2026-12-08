@@ -1,5 +1,3 @@
-import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
-
 /**
  * Check if the user's session meets AAL requirements.
  * If the user has verified MFA factors, their JWT must have aal=aal2.
@@ -17,7 +15,18 @@ export async function checkAal(userJwt: string, userId: string, corsHeaders: Rec
     },
   });
 
-  if (res.ok) {
+  if (!res.ok) {
+    // Fail closed: without the factor list the MFA state is unknown
+    return {
+      ok: false,
+      response: new Response(JSON.stringify({ error: 'MFA check failed' }), {
+        status: 503,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      }),
+    };
+  }
+
+  {
     const factors = await res.json();
     const hasVerifiedTotp = Array.isArray(factors) && factors.some(
       (f: any) => f.factor_type === 'totp' && f.status === 'verified'
