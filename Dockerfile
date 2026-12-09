@@ -17,6 +17,7 @@ RUN apk add --no-cache postgresql-client curl
 COPY --from=build /usr/local/bin/supabase /usr/local/bin/supabase
 COPY --from=build /app/dist /usr/share/nginx/html
 COPY docker/nginx.conf /etc/nginx/conf.d/default.conf
+COPY docker/security-headers.conf /etc/nginx/snippets/security-headers.conf
 COPY supabase/migrations /migrations/
 COPY supabase/functions /supabase-functions/
 # Served for self-hosted Supabase Auth (GOTRUE_MAILER_TEMPLATES_*)

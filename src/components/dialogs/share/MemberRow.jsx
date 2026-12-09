@@ -1,7 +1,9 @@
+import { safeAvatarUrl } from '../../../utils/avatarUtils';
+
 const MemberRow = ({ avatar, avatarUrl, avatarBg, avatarText, name, subtitle, right, bg = '', border = '' }) => (
   <div className={`flex items-center gap-3 p-2.5 rounded-xl ${bg} ${border}`}>
-    {avatarUrl ? (
-      <img src={avatarUrl} alt="" className="w-8 h-8 shrink-0 rounded-full object-cover" />
+    {safeAvatarUrl(avatarUrl) ? (
+      <img src={safeAvatarUrl(avatarUrl)} alt="" className="w-8 h-8 shrink-0 rounded-full object-cover" />
     ) : (
       <div className={`w-8 h-8 shrink-0 rounded-full ${avatarBg} flex items-center justify-center ${avatarText} text-xs font-bold`}>
         {avatar}

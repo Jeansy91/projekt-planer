@@ -2,6 +2,18 @@
 # Custom entrypoint for Kong that builds Lua expressions for request-transformer
 # and performs environment variable substitution in the declarative config.
 
+# Refuse to start with missing or placeholder keys from .env.self-hosted.example.
+# Kong is the public entry point; with "change-me" secrets anyone could sign
+# service_role tokens. Run scripts/generate-supabase-secrets.sh first.
+for var in SUPABASE_ANON_KEY SUPABASE_SERVICE_KEY; do
+    eval "val=\${$var:-}"
+    if [ -z "$val" ] || [ "$val" = "change-me" ]; then
+        echo "[kong-entrypoint] $var is empty or still the placeholder 'change-me'." >&2
+        echo "[kong-entrypoint] Run scripts/generate-supabase-secrets.sh and restart." >&2
+        exit 1
+    fi
+done
+
 # Build Lua expressions for translating opaque API keys to asymmetric JWTs.
 # When opaque keys are not configured (empty env vars), expressions fall through
 # to legacy-only behavior - just passing apikey as-is.

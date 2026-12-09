@@ -18,7 +18,8 @@
     "test:e2e": "playwright test --project=local",
     "test:e2e:headed": "playwright test --project=local --headed",
     "screenshots": "node scripts/take-screenshots.mjs",
-    "test:e2e:cloud": "playwright test --project=cloud"
+    "test:e2e:cloud": "playwright test --project=cloud",
+    "test:db": "sh scripts/test-db.sh"
   },
   "dependencies": {
     "@blocknote/core": "^0.57.0",
@@ -51,6 +52,9 @@
     "tailwindcss": "^4.3.4",
     "vite": "^8.0.0",
     "vitest": "^5.0.0"
+  },
+  "resolutions": {
+    "tar": "^8.0.2"
   },
   "dependenciesMeta": {
     "supabase": {

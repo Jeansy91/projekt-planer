@@ -367,6 +367,7 @@
       "deleteAccountDesc": "Your account and all associated data will be permanently deleted.",
       "deleteAccountConfirm": "Do you really want to delete your account? This action cannot be undone.",
       "deleteAccountBtn": "Permanently delete account",
+      "deleteAccountFailed": "The account could not be deleted. Please try again.",
       "typeConfirm": "Type \"DELETE\" to confirm",
       "confirmWord": "DELETE"
     },

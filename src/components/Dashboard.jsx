@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { Plus, Cloud, Database, Share2, Globe, ChevronDown, Check, FolderOpen, Upload, ArrowRight, LogOut, Trash2, Settings, Sun, Moon, Monitor } from 'lucide-react';
 import { NewProjectDialog, DeleteConfirmDialog } from './dialogs';
-import { getInitials } from '../utils/avatarUtils';
+import { getInitials, safeAvatarUrl } from '../utils/avatarUtils';
 import LicenseNotice from './LicenseNotice';
 import { loadProjectList, deleteProjectFromLS } from '../utils/localStorage';
 
@@ -171,8 +171,8 @@ const Dashboard = ({
                 aria-expanded={showAccountMenu}
                 aria-haspopup="true"
               >
-                {profile?.avatar_url ? (
-                  <img src={profile.avatar_url} alt={displayName} className="w-6 h-6 rounded-full object-cover" />
+                {safeAvatarUrl(profile?.avatar_url) ? (
+                  <img src={safeAvatarUrl(profile.avatar_url)} alt={displayName} className="w-6 h-6 rounded-full object-cover" />
                 ) : (
                   <span className="w-6 h-6 rounded-full bg-blue-100 dark:bg-blue-800/30 flex items-center justify-center text-xs font-bold text-blue-700 dark:text-blue-300" aria-hidden="true">
                     {getInitials(displayName)}

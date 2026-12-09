@@ -42,6 +42,7 @@ const SecuritySection = ({
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [deleteConfirmText, setDeleteConfirmText] = useState('');
   const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState('');
 
   // Password confirm modal
   const [passwordModal, setPasswordModal] = useState(null);
@@ -142,11 +143,13 @@ const SecuritySection = ({
 
   // Delete account
   const handleDeleteAccount = useCallback(async () => {
-    await requirePassword(t('settings.security.deleteAccount'));
+    setDeleteError('');
+    const password = await requirePassword(t('settings.security.deleteAccount'));
     setDeleting(true);
-    const { error } = await onDeleteAccount();
+    const { error } = await onDeleteAccount(password);
     if (error) {
       setDeleting(false);
+      setDeleteError(error === 'invalid_password' ? t('settings.security.wrongPassword') : t('settings.security.deleteAccountFailed'));
       return;
     }
     onSignOut();
@@ -328,6 +331,7 @@ const SecuritySection = ({
                 autoComplete="off"
                 className="w-full h-9 px-3 border border-red-200 rounded-lg text-sm focus:outline-none focus:border-red-400 focus:ring-1 focus:ring-red-100"
               />
+              {deleteError && <p className="text-xs text-red-500">{deleteError}</p>}
               <div className="flex gap-2">
                 <button
                   onClick={handleDeleteAccount}

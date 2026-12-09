@@ -2,7 +2,7 @@ import { useState, useRef, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { ArrowLeft, Sun, Moon, Monitor, Globe, ChevronDown, Check, LogOut } from 'lucide-react';
-import { getInitials } from '../../utils/avatarUtils';
+import { getInitials, safeAvatarUrl } from '../../utils/avatarUtils';
 import AccountSection from './AccountSection';
 
 import SecuritySection from './SecuritySection';
@@ -116,8 +116,8 @@ const SettingsPage = ({
                 aria-expanded={showAccountMenu}
                 aria-haspopup="true"
               >
-                {profile?.avatar_url ? (
-                  <img src={profile.avatar_url} alt={displayName} className="w-6 h-6 rounded-full object-cover" />
+                {safeAvatarUrl(profile?.avatar_url) ? (
+                  <img src={safeAvatarUrl(profile.avatar_url)} alt={displayName} className="w-6 h-6 rounded-full object-cover" />
                 ) : (
                   <span className="w-6 h-6 rounded-full bg-blue-100 dark:bg-blue-800/30 flex items-center justify-center text-xs font-bold text-blue-700 dark:text-blue-300" aria-hidden="true">
                     {getInitials(displayName)}
