@@ -176,6 +176,8 @@ jobs:
     needs: image
     if: needs.image.outputs.version != ''
     runs-on: ubuntu-latest
+    # RELEASE_TOKEN belongs in this environment, restricted to the main branch
+    environment: release
     permissions:
       contents: write
     concurrency:

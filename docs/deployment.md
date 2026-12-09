@@ -86,7 +86,7 @@ cp .env.self-hosted.example .env
 sh scripts/generate-supabase-secrets.sh
 ```
 
-The script needs `openssl` (on Windows, run it in Git Bash) and writes a database password, the JWT secret, the anon and service role keys and the Realtime keys into `.env`. It refuses to overwrite existing secrets, because new ones lock you out of an existing database.
+The script needs `openssl` (on Windows, run it in Git Bash) and writes a database password, the JWT secret, the anon and service role keys and the Realtime keys into `.env`. It refuses to overwrite existing secrets, because new ones lock you out of an existing database. Kong refuses to start while the anon or service role key is still the placeholder `change-me`.
 
 Then edit `.env`:
 
