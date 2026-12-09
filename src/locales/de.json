@@ -367,6 +367,7 @@
       "deleteAccountDesc": "Dein Konto und alle zugehörigen Daten werden unwiderruflich gelöscht.",
       "deleteAccountConfirm": "Möchtest du dein Konto wirklich löschen? Dieser Vorgang kann nicht rückgängig gemacht werden.",
       "deleteAccountBtn": "Konto unwiderruflich löschen",
+      "deleteAccountFailed": "Das Konto konnte nicht gelöscht werden. Bitte versuche es erneut.",
       "typeConfirm": "Gib \"LÖSCHEN\" ein, um zu bestätigen",
       "confirmWord": "LÖSCHEN"
     },

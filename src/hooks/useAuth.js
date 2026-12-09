@@ -208,13 +208,21 @@ export const useAuth = () => {
     setProfile(prev => prev ? { ...prev, avatar_url: null } : prev);
   }, [user]);
 
-  const deleteAccount = useCallback(async () => {
+  const deleteAccount = useCallback(async (password) => {
     if (!supabase || !user) return { error: 'not_configured' };
     const { data: { session } } = await supabase.auth.getSession();
     const { data, error } = await supabase.functions.invoke('delete-account', {
+      body: { password },
       headers: session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : {},
     });
-    if (error || data?.error) return { error: error?.message || data?.error };
+    if (error || data?.error) {
+      // On non-2xx, invoke returns data=null; the JSON body is in error.context
+      let code = data?.error;
+      if (!code && error?.context?.json) {
+        try { code = (await error.context.json())?.error; } catch { /* ignore */ }
+      }
+      return { error: code || error?.message };
+    }
     setUser(null);
     setProfile(null);
     return { error: null };
