@@ -37,9 +37,9 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@blocknote/core@npm:^0.57.0":
-  version: 0.57.0
-  resolution: "@blocknote/core@npm:0.57.0"
+"@blocknote/core@npm:^0.57.1":
+  version: 0.57.1
+  resolution: "@blocknote/core@npm:0.57.1"
   dependencies:
     "@handlewithcare/prosemirror-inputrules": "npm:^0.1.4"
     "@shikijs/types": "npm:^4.4.3"
@@ -80,30 +80,30 @@ __metadata:
       optional: true
     yjs:
       optional: true
-  checksum: 10c0/3e65a138d9f816ed139cb31374ccf9b86e65e69e43e9fb77bf565d81004c0a2b67089bcd0e619119bfc197b9eb16d9e7e20d60ba73e683be329a95fe9a85b5d6
+  checksum: 10c0/0eae45ef3b6d234071703fe87f94be3689963e8be16bba8110897bd18551f8d2678ef7f074a920ad32c02579283a7b911e7413f6c0b9e3f39012b822586f90c1
   languageName: node
   linkType: hard
 
-"@blocknote/mantine@npm:^0.57.0":
-  version: 0.57.0
-  resolution: "@blocknote/mantine@npm:0.57.0"
+"@blocknote/mantine@npm:^0.57.1":
+  version: 0.57.1
+  resolution: "@blocknote/mantine@npm:0.57.1"
   dependencies:
-    "@blocknote/core": "npm:^0.57.0"
-    "@blocknote/react": "npm:^0.57.0"
+    "@blocknote/core": "npm:^0.57.1"
+    "@blocknote/react": "npm:^0.57.1"
   peerDependencies:
     "@mantine/core": ^8.3.11 || ^9.0.2
     "@mantine/hooks": ^8.3.11 || ^9.0.2
     react: ^18.0 || ^19.0 || >= 19.0.0-rc
     react-dom: ^18.0 || ^19.0 || >= 19.0.0-rc
-  checksum: 10c0/39114dd318066656f2a91241212d64539517198f51de4496da2b1ebf2c28e4cbbf67669fa6e8c0e2d5a07f1ddaa3ecdc1a49c41bda68351f50a4612bb667411c
+  checksum: 10c0/c174c225b384593208487f94c6466f4047ea3bad86ce966cd928e9aad742a81868640c906cce4bafbc34bd32c240236dea4c1422600f8ee63485470d2c0ade69
   languageName: node
   linkType: hard
 
-"@blocknote/react@npm:^0.57.0":
-  version: 0.57.0
-  resolution: "@blocknote/react@npm:0.57.0"
+"@blocknote/react@npm:^0.57.1":
+  version: 0.57.1
+  resolution: "@blocknote/react@npm:0.57.1"
   dependencies:
-    "@blocknote/core": "npm:^0.57.0"
+    "@blocknote/core": "npm:^0.57.1"
     "@floating-ui/react": "npm:^0.27.18"
     "@tiptap/core": "npm:^3.31.3"
     "@tiptap/pm": "npm:^3.31.3"
@@ -118,7 +118,7 @@ __metadata:
   dependenciesMeta:
     "@types/use-sync-external-store":
       optional: true
-  checksum: 10c0/4ed7166efd001bb6b9f12cbb592d9e88a7813a2017f2f8406d51546702d5df6edbe985dbf106d05274e38b3d96a83c785d096fdb59030feae6ed52a808fb5fe2
+  checksum: 10c0/f873249e92d39fc304d585c501be84bdf96230262f7ac972aa42407fd096f1200ae50f391069018156beb84319d997490b6989714f748bfd0031e26fd974918d
   languageName: node
   linkType: hard
 
@@ -340,9 +340,9 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@mantine/core@npm:^9.8.3":
-  version: 9.8.3
-  resolution: "@mantine/core@npm:9.8.3"
+"@mantine/core@npm:^9.9.0":
+  version: 9.9.0
+  resolution: "@mantine/core@npm:9.9.0"
   dependencies:
     "@floating-ui/react": "npm:^0.27.20"
     clsx: "npm:^2.1.1"
@@ -350,19 +350,19 @@ __metadata:
     react-remove-scroll: "npm:^2.7.2"
     type-fest: "npm:^5.10.0"
   peerDependencies:
-    "@mantine/hooks": 9.8.3
+    "@mantine/hooks": 9.9.0
     react: ^19.2.0
     react-dom: ^19.2.0
-  checksum: 10c0/a84348e6cb8b7c3b08bd0ff833912a963a8778c02c395e1fcce8cb5078d59244d4430473919b28e5932df2f87f42f4a7b0078e311fe55b60f0d891b8cbfd575c
+  checksum: 10c0/cdba3fb23578a1524eb13aeb3c494e89b360265a9b40c05e8c34a5b429b4a8737a6a88c62c76448ae9137bee869896f0ab1a4dfe5e2aac700653637389a0df48
   languageName: node
   linkType: hard
 
-"@mantine/hooks@npm:^9.8.3":
-  version: 9.8.3
-  resolution: "@mantine/hooks@npm:9.8.3"
+"@mantine/hooks@npm:^9.9.0":
+  version: 9.9.0
+  resolution: "@mantine/hooks@npm:9.9.0"
   peerDependencies:
     react: ^19.2.0
-  checksum: 10c0/683c6d5ddf938c6b1e676382c96dccf75a313863259f8496a78975e38b597a049136231f298a6739cdabb0b26a42916ab375b9ac74894d8afe23afcb6c66dc49
+  checksum: 10c0/f743d0a2aceac18721265784ec68873e8b2af46e1511f14fc43c7d93f804ddda41dc50353bd20dbda13e0298f13b63681a66f4bba3e3b3687df5eb1d587b39dd
   languageName: node
   linkType: hard
 
@@ -1630,15 +1630,15 @@ __metadata:
   languageName: node
   linkType: hard
 
-"i18next@npm:^27.2.10":
-  version: 27.2.10
-  resolution: "i18next@npm:27.2.10"
+"i18next@npm:^27.2.11":
+  version: 27.2.11
+  resolution: "i18next@npm:27.2.11"
   peerDependencies:
     typescript: ^5 || ^6 || ^7
   peerDependenciesMeta:
     typescript:
       optional: true
-  checksum: 10c0/4430d71b4011f270b4c4fb7824a2fe2f5e91ed769ff2b5e40277927dc5916479941c62f2bcf7628b787771d4e055f54fdafc349e7f639b688af5550a1557f924
+  checksum: 10c0/3ca7f5cd76e6ff7688c7b488b8a9c433c8f836a923c523c81231c9d8a6f5141a3ddc94683928bbfa003b4ba03e289e1224db68fe5c2c3cfe2b63fa3212ef7668
   languageName: node
   linkType: hard
 
@@ -1879,16 +1879,16 @@ __metadata:
   languageName: node
   linkType: hard
 
-"lucide-react@npm:^1.86.0":
-  version: 1.86.0
-  resolution: "lucide-react@npm:1.86.0"
+"lucide-react@npm:^1.88.0":
+  version: 1.88.0
+  resolution: "lucide-react@npm:1.88.0"
   peerDependencies:
     "@types/react": "*"
     react: ^16.5.1 || ^17.0.0 || ^18.0.0 || ^19.0.0
   peerDependenciesMeta:
     "@types/react":
       optional: true
-  checksum: 10c0/364052a1c99daf24a5551077470aec0c3091c13390ff1b2a28f64f1059d62ee0502169195af990cf63499786c555e770cd00779799fcfffc83acba88a54917cd
+  checksum: 10c0/80ff519525b8cc9f10b6d9c6efb973bab317bb5a81f797de799fbee6c46bd6d8d0eab73bbb68d8b0568551b20560d2a566c0adcc100f8dffd389809222cc5493
   languageName: node
   linkType: hard
 
@@ -2133,11 +2133,11 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "projekt-planer@workspace:."
   dependencies:
-    "@blocknote/core": "npm:^0.57.0"
-    "@blocknote/mantine": "npm:^0.57.0"
-    "@blocknote/react": "npm:^0.57.0"
-    "@mantine/core": "npm:^9.8.3"
-    "@mantine/hooks": "npm:^9.8.3"
+    "@blocknote/core": "npm:^0.57.1"
+    "@blocknote/mantine": "npm:^0.57.1"
+    "@blocknote/react": "npm:^0.57.1"
+    "@mantine/core": "npm:^9.9.0"
+    "@mantine/hooks": "npm:^9.9.0"
     "@mantine/utils": "npm:^6.0.22"
     "@playwright/test": "npm:^1.65.2"
     "@supabase/supabase-js": "npm:^2.120.0"
@@ -2147,10 +2147,10 @@ __metadata:
     "@types/react": "npm:^19.3.3"
     "@types/react-dom": "npm:^19.0.0"
     "@vitejs/plugin-react": "npm:^6.3.1"
-    i18next: "npm:^27.2.10"
+    i18next: "npm:^27.2.11"
     i18next-browser-languagedetector: "npm:^8.3.1"
     jsdom: "npm:^31.0.1"
-    lucide-react: "npm:^1.86.0"
+    lucide-react: "npm:^1.88.0"
     postcss: "npm:^8.5.34"
     react: "npm:^19.0.0"
     react-dom: "npm:^19.0.0"
