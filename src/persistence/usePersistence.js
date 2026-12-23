@@ -21,8 +21,10 @@ export const usePersistence = ({
   setSaveStatus,
   initialLoadDone,
   includeHistoryInFile,
+  historyRef,
 }) => {
   const adapterRef = useRef(null);
+  const savedStateRef = useRef(null);
 
   // Declared before the save effect, so that effect already sees the new adapter.
   // The cleanup writes a pending save to the target it was scheduled for, on a
@@ -30,7 +32,11 @@ export const usePersistence = ({
   useEffect(() => {
     const adapter = createAdapter(storageType, { fileHandle, setSaveStatus, includeHistoryInFile });
     adapterRef.current = adapter;
+    savedStateRef.current = null;
     return () => {
+      // An entry committed while leaving (useUndoRedo) never reaches the save effect
+      const saved = savedStateRef.current;
+      if (saved && historyRef && saved.history !== historyRef.current) adapter?.save({ ...saved, history: historyRef.current });
       adapter?.flush();
       adapter?.destroy();
     };
@@ -39,6 +45,7 @@ export const usePersistence = ({
   const { projectId, projectTitle, tasks, teams, unassignedGroupCollapsed, viewStartDate, weeksShown, density, history } = state;
   useEffect(() => {
     if (!initialLoadDone?.current) return;
+    savedStateRef.current = state;
     adapterRef.current?.save(state);
   }, [projectId, projectTitle, tasks, teams, unassignedGroupCollapsed, viewStartDate, weeksShown, density, history]);
 

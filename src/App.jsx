@@ -80,7 +80,7 @@ const App = ({ auth, sbProject, theme, onThemeChange, isCloudAvailable, isCloudA
     density, setDensity,
     fileHandle, setFileHandle, saveStatus, setSaveStatus,
     initialLoadDone,
-    history, setHistory,
+    history, setHistory, historyRef,
     addTask, addStagingTask, updateTask, deleteTask, duplicateTasks,
     addTeam, updateTeam, deleteTeam, toggleCollapse,
     moveTeamUp, moveTeamDown, addLane, deleteLane, renameLane, moveLane,
@@ -213,6 +213,7 @@ const App = ({ auth, sbProject, theme, onThemeChange, isCloudAvailable, isCloudA
     setSaveStatus,
     initialLoadDone,
     includeHistoryInFile,
+    historyRef,
   });
 
   // ── Load history based on storage type ─────────────────────────────

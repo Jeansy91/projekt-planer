@@ -53,3 +53,25 @@ test('should_not_bring_back_a_project_deleted_right_after_leaving', async ({ pag
 
   expect(await page.evaluate(() => localStorage.getItem('planner_project_e2e-test'))).toBeNull();
 });
+
+test('should_keep_the_history_of_a_rename_made_right_before_leaving', async ({ page }) => {
+  await setupProject(page);
+  await page.waitForTimeout(800);
+
+  await page.click('[data-testid="project-title"]');
+  await page.fill('[data-testid="project-title-input"]', 'Renamed Before Leaving');
+  await page.keyboard.press('Enter');
+  // The state is saved after 500ms, the history entry would follow after 800ms
+  await goHome(page);
+
+  await expect.poll(() => page.evaluate(() => new Promise((resolve, reject) => {
+    const open = indexedDB.open('projekt-planer');
+    open.onerror = () => reject(open.error);
+    open.onsuccess = () => {
+      const db = open.result;
+      const req = db.transaction('history').objectStore('history').get('e2e-test');
+      req.onsuccess = () => { db.close(); resolve((req.result ?? []).map(e => e.entityName)); };
+      req.onerror = () => reject(req.error);
+    };
+  }))).toEqual(['Renamed Before Leaving']);
+});

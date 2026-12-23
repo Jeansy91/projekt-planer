@@ -42,6 +42,7 @@ export const useUndoRedo = (tasks, teams, setTasks, setTeams, projectId, project
     setVersion(v => v + 1);
 
     onHistoryCommitRef.current?.(projectId, newEntries);
+    return newEntries;
   }, [setHistory, user, projectId]);
 
   const flushPending = useCallback(() => {
@@ -52,9 +53,10 @@ export const useUndoRedo = (tasks, teams, setTasks, setTeams, projectId, project
     const snap = historySnapshotRef.current;
     const pending = pendingStateRef.current;
     if (!snap.tasks || !pending) return;
-    commitChanges(snap, pending.tasks, pending.teams, pending.title);
+    const entries = commitChanges(snap, pending.tasks, pending.teams, pending.title);
     historySnapshotRef.current = pending;
     pendingStateRef.current = null;
+    return entries;
   }, [commitChanges]);
 
   // Commit a discrete action synchronously, bypassing the debounce detection.
@@ -130,6 +132,15 @@ export const useUndoRedo = (tasks, teams, setTasks, setTeams, projectId, project
       window.removeEventListener('focus', handler);
     };
   }, [flushPending]);
+
+  // Commit the pending entry when the project is left. setHistory no longer runs
+  // then, so historyRef gets the entry for usePersistence to save.
+  const flushPendingRef = useRef(flushPending);
+  useEffect(() => { flushPendingRef.current = flushPending; }, [flushPending]);
+  useEffect(() => () => {
+    const entries = flushPendingRef.current();
+    if (entries && historyRef) historyRef.current = [...entries, ...historyRef.current].slice(0, MAX_HISTORY);
+  }, []);
 
   const undo = useCallback(() => {
     flushPending();
