@@ -24,6 +24,8 @@ import { fingerprint } from './cloudSyncCore.js';
 // A deleted Lane's snapshot is {id, name, teamId, index}; older entries lack
 // `index`. A Lane moved between Teams is recorded as 'deleted' plus 'created'
 // with the same id and timestamp.
+// `changes.notes` holds plain text in from/to for display and the previous
+// stored value in `rawFrom` for reverting; older entries lack `rawFrom`.
 
 export const TRACKED_TASK_FIELDS = ['title', 'notes', 'color', 'teamId', 'laneId', 'todos', 'dueDate', 'done'];
 // Older Tasks lack these fields; missing counts as empty.
@@ -73,7 +75,7 @@ export const detectChanges = (prev, next, { projectId } = {}) => {
       // By content: todos are arrays and get a new reference on every reload.
       if (from === to || (key === 'todos' && fingerprint(from) === fingerprint(to))) continue;
       if (key === 'notes') {
-        changes[key] = { from: extractPlainText(from, '\n'), to: extractPlainText(to, '\n') };
+        changes[key] = { from: extractPlainText(from, '\n'), to: extractPlainText(to, '\n'), rawFrom: from ?? '' };
       } else {
         changes[key] = { from, to };
       }
@@ -242,7 +244,7 @@ export const reconstructStateAt = (targetEntryId, history, currentSnapshot) => {
           if (t.id !== entry.entityId) return t;
           const reverted = { ...t };
           for (const [field, change] of Object.entries(entry.changes || {})) {
-            if (field !== '_snapshot' && change && 'from' in change) reverted[field] = change.from;
+            if (field !== '_snapshot' && change && 'from' in change) reverted[field] = 'rawFrom' in change ? change.rawFrom : change.from;
           }
           return reverted;
         });

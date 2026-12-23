@@ -213,3 +213,44 @@ describe('restoring lanes', () => {
     expect(restore(history, s2).teams).toEqual(s0.teams);
   });
 });
+
+describe('restoring notes', () => {
+  const blocks = (text, styles = {}) =>
+    JSON.stringify([{ type: 'paragraph', content: [{ type: 'text', text, styles }] }]);
+  const anchor = { id: 'anchor', action: 'created', entityType: 'team', entityId: 'none' };
+  const roundTrip = (...versions) => {
+    const states = versions.map(notes => snap([task('a', { notes })]));
+    const history = states.slice(1)
+      .map((next, i) => stampEntries(detectChanges(states[i], next)))
+      .reverse()
+      .flat();
+    // Entries are persisted as JSON.
+    const persisted = JSON.parse(JSON.stringify(history));
+    return reconstructStateAt('anchor', [...persisted, anchor], states.at(-1)).tasks[0].notes;
+  };
+
+  it('keeps plain text for display and the previous value for restoring', () => {
+    const [entry] = detectChanges(snap([task('a', { notes: blocks('old') })]), snap([task('a', { notes: blocks('new') })]));
+    expect(entry.changes.notes).toEqual({ from: 'old', to: 'new', rawFrom: blocks('old') });
+  });
+
+  it('restores the formatting over several changes', () => {
+    const bold = blocks('first', { bold: true });
+    expect(roundTrip(bold, blocks('second'), blocks('third'))).toBe(bold);
+  });
+
+  it('restores a change that only affected formatting', () => {
+    const bold = blocks('same', { bold: true });
+    expect(roundTrip(bold, blocks('same'))).toBe(bold);
+  });
+
+  it('restores empty notes', () => {
+    expect(roundTrip('', blocks('new'))).toBe('');
+  });
+
+  it('falls back to the plain text for entries without rawFrom', () => {
+    const history = [{ id: 'e', action: 'updated', entityType: 'task', entityId: 'a', changes: { notes: { from: 'old', to: 'new' } } }, anchor];
+    const restored = reconstructStateAt('anchor', history, snap([task('a', { notes: blocks('new') })]));
+    expect(restored.tasks[0].notes).toBe('old');
+  });
+});
