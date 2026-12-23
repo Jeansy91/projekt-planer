@@ -1,5 +1,7 @@
 import { createPendingFlushRegistry } from './pendingFlushRegistry';
-import { diffTasks, diffTeamsAndLanes, isSuspiciousBulkDelete } from './cloudSyncCore';
+import {
+  collectLanes, diffTasks, diffTeamsAndLanes, fingerprint, isSuspiciousBulkDelete, stripLanesAndCollapsed,
+} from './cloudSyncCore';
 
 // Cloud sync coordinator — pure JS implementation of Cloud sync.
 //
@@ -24,6 +26,12 @@ const TASK_DEBOUNCE = 150;
 const TASK_MAX_WAIT = 1500;
 const TITLE_DEBOUNCE = 500;
 
+// Whether a baseline entry is still the one a flush was computed against. If
+// not, a remote event has replaced it meanwhile and must not be overwritten.
+const unchanged = (now, before) => fingerprint(now) === fingerprint(before);
+const teamRow = (team) => team && stripLanesAndCollapsed(team);
+const laneRow = (lane) => lane && { name: lane.name, teamId: lane.teamId };
+
 const withRetry = async (fn) => {
   try { await fn(); return true; }
   catch (err) {
@@ -43,11 +51,16 @@ export const createCloudSyncCoordinator = ({ sbProject, mutators, suppressDetect
   const baselines = { task: null, team: null, title: null };
 
   // Cross-kind flush coordination.
-  const inFlight = { task: null, team: null };
+  const inFlight = { task: null, team: null, title: null };
   const timers = { taskDebounce: null, taskMaxWait: null, titleDebounce: null };
 
   let projectId = null;
   let resyncing = false;
+
+  // Writes the baseline cannot express: after a partial failure the order of
+  // Teams or the position of a Lane in the DB may differ from it.
+  let orderDirty = false;
+  const staleLanes = new Set();
 
   // Save results per kind. Flushes of one kind can overlap, so only the
   // latest one counts, and none that was started for another project.
@@ -83,105 +96,148 @@ export const createCloudSyncCoordinator = ({ sbProject, mutators, suppressDetect
     seededTitle = null;
     registry.clearAll();
     failing.clear();
+    orderDirty = false;
+    staleLanes.clear();
+    latest.task = null;
+    latest.team = null;
+    latest.title = null;
   };
 
   // ─── Flush (local → DB) ─────────────────────────────────────────────
-
-  const flushTaskOps = async (diff) => {
-    const ops = [
-      ...[...diff.added, ...diff.updated].map(t => withRetry(() => sbProject.upsertTask(t, projectId))),
-      ...diff.removed.map(t => withRetry(() => sbProject.removeTask(t.id))),
-    ];
-    if (ops.length === 0) return true;
-    const report = trackSave('task');
-    const ok = (await Promise.all(ops)).every(Boolean);
-    report(ok);
-    return ok;
-  };
-
-  const flushTeamOps = async (diff, currentTeams) => {
-    const ops = [];
-
-    diff.addedTeams.forEach(t =>
-      ops.push(withRetry(() => sbProject.upsertTeam(t, projectId, currentTeams.indexOf(t)))));
-    diff.removedTeams.forEach(t =>
-      ops.push(withRetry(() => sbProject.removeTeam(t.id))));
-
-    if (diff.reordered) {
-      currentTeams.forEach((t, i) =>
-        ops.push(withRetry(() => sbProject.upsertTeam(t, projectId, i))));
-    } else {
-      diff.updatedTeams.forEach(t =>
-        ops.push(withRetry(() => sbProject.upsertTeam(t, projectId, currentTeams.indexOf(t)))));
-    }
-
-    diff.addedLanes.forEach(l =>
-      ops.push(withRetry(() => sbProject.upsertLane(l, l.teamId, l.position))));
-    diff.removedLanes.forEach(l =>
-      ops.push(withRetry(() => sbProject.removeLane(l.id))));
-    diff.updatedLanes.forEach(l =>
-      ops.push(withRetry(() => sbProject.upsertLane(l, l.teamId, l.position))));
-
-    if (ops.length === 0) return true;
-    const report = trackSave('team');
-    const ok = (await Promise.all(ops)).every(Boolean);
-    report(ok);
-    return ok;
-  };
 
   // Latest known local state per kind — captured at noteLocalChange time so
   // the debounced/awaited flush sees the freshest values without React refs.
   const latest = { task: null, team: null, title: null };
 
-  const doFlushTasks = async () => {
-    // Cross-kind ordering: Teams flush before Tasks so FKs resolve. Also wait
-    // for any prior in-flight task flush.
-    if (inFlight.team) await inFlight.team;
-    if (inFlight.task) await inFlight.task;
-
-    const run = async () => {
-      const current = latest.task;
-      const synced = baselines.task;
-      if (!synced || !current || synced === current) return;
-
-      const diff = diffTasks(synced, current);
-      if (!diff.added.length && !diff.removed.length && !diff.updated.length) {
-        baselines.task = current;
-        return;
-      }
-
-      [...diff.added, ...diff.updated].forEach(t => registry.add('task', t.id, t));
-      const ok = await flushTaskOps(diff);
-      registry.clear('task', [...diff.added, ...diff.updated, ...diff.removed].map(t => t.id));
-      if (ok) baselines.task = current;
-    };
-
-    inFlight.task = run();
-    try { await inFlight.task; }
-    finally { inFlight.task = null; }
+  // One flush per kind at a time, so each diff sees what the previous one wrote.
+  const enqueue = (kind, run) => {
+    const prior = inFlight[kind];
+    const next = (prior ? prior.then(run) : run())
+      .catch(err => console.error('[CloudSync] Flush failed:', err.message))
+      .finally(() => { if (inFlight[kind] === next) inFlight[kind] = null; });
+    inFlight[kind] = next;
   };
 
-  const scheduleTaskFlush = () => {
-    if (timers.taskDebounce) clearTimeout(timers.taskDebounce);
-    timers.taskDebounce = setTimeout(async () => {
-      if (timers.taskMaxWait) { clearTimeout(timers.taskMaxWait); timers.taskMaxWait = null; }
-      timers.taskDebounce = null;
-      await doFlushTasks();
-    }, TASK_DEBOUNCE);
+  const settle = (kind) => {
+    if (failing.delete(kind)) onSaveResult?.(failing.size === 0);
+  };
 
-    if (!timers.taskMaxWait) {
-      timers.taskMaxWait = setTimeout(async () => {
-        timers.taskMaxWait = null;
-        if (timers.taskDebounce) { clearTimeout(timers.taskDebounce); timers.taskDebounce = null; }
-        await doFlushTasks();
-      }, TASK_MAX_WAIT);
+  // The baseline advances per successful operation, so that undoing a change
+  // after a partial failure still removes the part that was saved.
+  const flushTasks = async () => {
+    const synced = baselines.task;
+    const current = latest.task;
+    if (!synced || !current || synced === current) return;
+
+    const diff = diffTasks(synced, current);
+    const upserts = [...diff.added, ...diff.updated];
+    if (!upserts.length && !diff.removed.length) {
+      baselines.task = current;
+      settle('task');
+      return;
     }
+
+    const pid = projectId;
+    const report = trackSave('task');
+    upserts.forEach(t => registry.add('task', t.id, t));
+    const [upserted, removed] = await Promise.all([
+      Promise.all(upserts.map(t => withRetry(() => sbProject.upsertTask(t, pid)))),
+      Promise.all(diff.removed.map(t => withRetry(() => sbProject.removeTask(t.id)))),
+    ]);
+    registry.clear('task', [...upserts, ...diff.removed].map(t => t.id));
+    if (pid !== projectId) return;
+    report([...upserted, ...removed].every(Boolean));
+
+    const before = new Map(synced.map(t => [t.id, t]));
+    const next = new Map(baselines.task.map(t => [t.id, t]));
+    upserts.forEach((t, i) => {
+      if (upserted[i] && unchanged(next.get(t.id), before.get(t.id))) next.set(t.id, t);
+    });
+    diff.removed.forEach((t, i) => {
+      if (removed[i] && unchanged(next.get(t.id), t)) next.delete(t.id);
+    });
+    baselines.task = [...next.values()];
   };
 
-  const flushTeamsImmediate = async (nextTeams) => {
+  // Deleting a Team or Lane clears the reference on its Tasks in the DB. Mirror
+  // that in the Task baseline, so that bringing them back writes the Tasks again.
+  const clearTaskReferences = (teamIds, laneIds) => {
+    if (!baselines.task || (!teamIds.size && !laneIds.size)) return;
+    const local = new Map((latest.task || []).map(t => [t.id, t]));
+    const localTeamIds = new Set(latest.team.map(t => t.id));
+    const localLaneIds = new Set(collectLanes(latest.team).keys());
+    const clear = (task, key, deleted, existing) =>
+      deleted.has(task[key]) && (local.get(task.id)?.[key] !== task[key] || existing.has(task[key]));
+    baselines.task = baselines.task.map(t => {
+      const teamGone = clear(t, 'teamId', teamIds, localTeamIds);
+      const laneGone = clear(t, 'laneId', laneIds, localLaneIds);
+      return teamGone || laneGone
+        ? { ...t, ...(teamGone && { teamId: null }), ...(laneGone && { laneId: null }) }
+        : t;
+    });
+  };
+
+  const advanceTeamBaseline = (prev, next, { removedTeams, teams, lanesRemoved, lanes }) => {
+    let base = baselines.team;
+    const find = (list, id) => list.find(t => t.id === id);
+
+    removedTeams.forEach(([team, ok]) => {
+      if (ok && unchanged(teamRow(find(base, team.id)), teamRow(team))) base = base.filter(t => t.id !== team.id);
+    });
+    teams.forEach(([team, ok]) => {
+      const now = find(base, team.id);
+      if (!ok || !unchanged(teamRow(now), teamRow(find(prev, team.id)))) return;
+      base = now
+        ? base.map(t => t.id === team.id ? { ...team, lanes: t.lanes } : t)
+        : [...base, { ...team, lanes: [] }];
+    });
+    if (!orderDirty) {
+      const rank = new Map(next.map((t, i) => [t.id, i]));
+      const ordered = base.filter(t => rank.has(t.id)).sort((a, b) => rank.get(a.id) - rank.get(b.id));
+      base = base.map(t => rank.has(t.id) ? ordered.shift() : t);
+    }
+
+    const before = collectLanes(prev);
+    const rows = collectLanes(base);
+    const still = (id) => unchanged(laneRow(rows.get(id)), laneRow(before.get(id)));
+    lanesRemoved.forEach(([lane, ok]) => { if (ok && still(lane.id)) rows.delete(lane.id); });
+    const written = new Set();
+    lanes.forEach(([lane, ok]) => {
+      if (!ok || !still(lane.id)) return;
+      rows.set(lane.id, lane);
+      written.add(lane.id);
+    });
+
+    baselines.team = base.map(t => ({
+      ...t,
+      lanes: [...rows.values()]
+        .filter(l => l.teamId === t.id)
+        // A just written Lane goes before one still recorded at the same position.
+        .sort((a, b) => a.position - b.position || written.has(b.id) - written.has(a.id))
+        .map(({ id, name }) => ({ id, name })),
+    }));
+  };
+
+  const flushTeams = async () => {
     const prev = baselines.team;
-    if (!prev) return;
-    const diff = diffTeamsAndLanes(prev, nextTeams);
+    const current = latest.team;
+    if (!prev || !current) return;
+    const diff = diffTeamsAndLanes(prev, current);
+    const reorder = diff.reordered || orderDirty;
+    const teamWrites = reorder ? current : [...diff.addedTeams, ...diff.updatedTeams];
+    const changedLanes = [...diff.addedLanes, ...diff.updatedLanes];
+    const changedLaneIds = new Set(changedLanes.map(l => l.id));
+    const laneWrites = [
+      ...changedLanes,
+      ...[...collectLanes(current).values()].filter(l => staleLanes.has(l.id) && !changedLaneIds.has(l.id)),
+    ];
+
+    if (!teamWrites.length && !laneWrites.length && !diff.removedTeams.length && !diff.removedLanes.length) {
+      baselines.team = current;
+      staleLanes.clear();
+      settle('team');
+      return;
+    }
 
     if (isSuspiciousBulkDelete(diff, prev)) {
       console.warn('[CloudSync] Refusing suspicious bulk delete:',
@@ -189,29 +245,80 @@ export const createCloudSyncCoordinator = ({ sbProject, mutators, suppressDetect
       return;
     }
 
-    [...diff.updatedTeams, ...diff.addedTeams].forEach(t => registry.add('team', t.id, t));
-    [...diff.addedLanes, ...diff.updatedLanes].forEach(l => registry.add('lane', l.id, l));
+    const pid = projectId;
+    const report = trackSave('team');
+    teamWrites.forEach(t => registry.add('team', t.id, t));
+    laneWrites.forEach(l => registry.add('lane', l.id, l));
+    const send = (items, op) =>
+      Promise.all(items.map(async item => [item, await withRetry(() => op(item))]));
+    const [teams, removedTeams, lanes, lanesRemoved] = await Promise.all([
+      send(teamWrites, t => sbProject.upsertTeam(t, pid, current.indexOf(t))),
+      send(diff.removedTeams, t => sbProject.removeTeam(t.id)),
+      send(laneWrites, l => sbProject.upsertLane(l, l.teamId, l.position)),
+      send(diff.removedLanes, l => sbProject.removeLane(l.id)),
+    ]);
+    registry.clear('team', [...teamWrites, ...diff.removedTeams].map(t => t.id));
+    registry.clear('lane', [...laneWrites, ...diff.removedLanes].map(l => l.id));
+    if (pid !== projectId) return;
+    report([...teams, ...removedTeams, ...lanes, ...lanesRemoved].every(([, ok]) => ok));
 
-    inFlight.team = flushTeamOps(diff, nextTeams)
-      .then((ok) => {
-        registry.clear('team', [...diff.addedTeams, ...diff.updatedTeams, ...diff.removedTeams].map(t => t.id));
-        registry.clear('lane', [...diff.addedLanes, ...diff.updatedLanes, ...diff.removedLanes].map(l => l.id));
-        if (ok) baselines.team = nextTeams;
-      })
-      .finally(() => { inFlight.team = null; });
+    if (reorder) orderDirty = !teams.every(([, ok]) => ok);
+    lanes.forEach(([lane, ok]) => (ok ? staleLanes.delete(lane.id) : staleLanes.add(lane.id)));
+    advanceTeamBaseline(prev, current, { removedTeams, teams, lanesRemoved, lanes });
+    const succeeded = (results) => new Set(results.filter(([, ok]) => ok).map(([item]) => item.id));
+    clearTaskReferences(succeeded(removedTeams), succeeded(lanesRemoved));
+  };
+
+  const flushTitle = async () => {
+    const title = latest.title;
+    if (title === null || baselines.title === null) return;
+    const pid = projectId;
+    const before = baselines.title;
+    if (title === before) {
+      registry.clearIfMatches('title', pid, title);
+      settle('title');
+      return;
+    }
+    const report = trackSave('title');
+    const ok = await withRetry(() => sbProject.updateProjectSettings(pid, { title }));
+    registry.clearIfMatches('title', pid, title);
+    if (pid !== projectId) return;
+    report(ok);
+    if (ok && baselines.title === before) baselines.title = title;
+    // Changed again while this one was running.
+    if (latest.title !== title) scheduleTitleFlush();
+  };
+
+  const runTaskFlush = async () => {
+    // Cross-kind ordering: Teams flush before Tasks so FKs resolve.
+    if (inFlight.team) await inFlight.team;
+    enqueue('task', flushTasks);
+    await inFlight.task;
+  };
+
+  const scheduleTaskFlush = () => {
+    if (timers.taskDebounce) clearTimeout(timers.taskDebounce);
+    timers.taskDebounce = setTimeout(async () => {
+      if (timers.taskMaxWait) { clearTimeout(timers.taskMaxWait); timers.taskMaxWait = null; }
+      timers.taskDebounce = null;
+      await runTaskFlush();
+    }, TASK_DEBOUNCE);
+
+    if (!timers.taskMaxWait) {
+      timers.taskMaxWait = setTimeout(async () => {
+        timers.taskMaxWait = null;
+        if (timers.taskDebounce) { clearTimeout(timers.taskDebounce); timers.taskDebounce = null; }
+        await runTaskFlush();
+      }, TASK_MAX_WAIT);
+    }
   };
 
   const scheduleTitleFlush = () => {
     if (timers.titleDebounce) clearTimeout(timers.titleDebounce);
-    timers.titleDebounce = setTimeout(async () => {
+    timers.titleDebounce = setTimeout(() => {
       timers.titleDebounce = null;
-      const title = latest.title;
-      const pid = projectId;
-      const report = trackSave('title');
-      const ok = await withRetry(() => sbProject.updateProjectSettings(pid, { title }));
-      report(ok);
-      if (ok) baselines.title = title;
-      registry.clearIfMatches('title', pid, title);
+      // A running title flush schedules the next one itself.
+      if (!inFlight.title) enqueue('title', flushTitle);
     }, TITLE_DEBOUNCE);
   };
 
@@ -229,7 +336,7 @@ export const createCloudSyncCoordinator = ({ sbProject, mutators, suppressDetect
     if (kind === 'task') {
       scheduleTaskFlush();
     } else if (kind === 'team') {
-      flushTeamsImmediate(current);
+      enqueue('team', flushTeams);
     } else if (kind === 'title') {
       if (current === baselines.title) return;
       registry.add('title', projectId, current);

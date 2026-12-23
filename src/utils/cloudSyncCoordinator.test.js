@@ -306,3 +306,150 @@ describe('cloudSyncCoordinator — save result', () => {
     expect(onSaveResult).not.toHaveBeenCalled();
   });
 });
+
+// Coordinator whose local state mirrors what the React watcher would report.
+const makeApp = ({ tasks = [], teams = [], title = 'Title', canWrite } = {}) => {
+  const sbProject = makeStubProject();
+  const mutators = makeInMemoryMutators();
+  const onSaveResult = vi.fn();
+  const coord = createCloudSyncCoordinator({
+    sbProject, mutators, suppressDetection: vi.fn(), onSaveResult, canWrite,
+  });
+  coord.setProjectId('P1');
+  mutators.seed({ tasks, teams, title });
+  coord.noteLocalChange('task', tasks);
+  coord.noteLocalChange('team', teams);
+  coord.noteLocalChange('title', title);
+
+  // A local edit: change the state, then let the watcher report it.
+  const edit = (kind, next) => {
+    mutators.seed({ [{ task: 'tasks', team: 'teams', title: 'title' }[kind]]: next });
+    coord.noteLocalChange(kind, next);
+  };
+  return { sbProject, mutators, onSaveResult, coord, edit };
+};
+
+const mkTask = (id, extra = {}) => ({
+  id, title: id, startDate: '2026-01-05', duration: 1, color: 'blue', teamId: null, laneId: null, position: 0, ...extra,
+});
+const mkTeam = (id, extra = {}) => ({ id, name: id, color: 'blue', icon: 'users', viewMode: 'gantt', lanes: [], ...extra });
+const mkLane = (id, extra = {}) => ({ id, name: id, ...extra });
+const offline = async () => { throw new Error('offline'); };
+const settle = () => vi.advanceTimersByTimeAsync(3000);
+const useQuietFakeTimers = () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+};
+const written = (mock) => mock.mock.calls.map(c => c[0].id ?? c[0]);
+
+describe('cloudSyncCoordinator — partially successful flush', () => {
+  useQuietFakeTimers();
+
+  const failFor = (mock, id) => mock.mockImplementation(async (value) => {
+    if ((value.id ?? value) === id) throw new Error('offline');
+  });
+
+  it('should_remove_the_saved_part_when_it_is_undone_after_a_partial_failure', async () => {
+    const { sbProject, edit } = makeApp({ tasks: [mkTask('a')] });
+    failFor(sbProject.upsertTask, 'c');
+    edit('task', [mkTask('a'), mkTask('b'), mkTask('c')]);
+    await settle();
+
+    edit('task', [mkTask('a')]);
+    await settle();
+
+    expect(written(sbProject.removeTask)).toEqual(['b']);
+  });
+
+  it('should_remove_a_saved_team_when_it_is_undone_after_a_partial_failure', async () => {
+    const { sbProject, edit } = makeApp({ teams: [mkTeam('t1')] });
+    failFor(sbProject.upsertTeam, 't3');
+    edit('team', [mkTeam('t1'), mkTeam('t2'), mkTeam('t3')]);
+    await settle();
+
+    edit('team', [mkTeam('t1')]);
+    await settle();
+
+    expect(written(sbProject.removeTeam)).toEqual(['t2']);
+  });
+
+  it('should_resend_the_old_lane_order_when_a_partly_saved_swap_is_undone', async () => {
+    const before = [mkTeam('t1', { lanes: [mkLane('a'), mkLane('b')] })];
+    const { sbProject, edit } = makeApp({ teams: before });
+    failFor(sbProject.upsertLane, 'a');
+    edit('team', [mkTeam('t1', { lanes: [mkLane('b'), mkLane('a')] })]);
+    await settle();
+
+    sbProject.upsertLane.mockReset().mockImplementation(async () => {});
+    edit('team', before);
+    await settle();
+
+    expect(sbProject.upsertLane.mock.calls.map(c => [c[0].id, c[2]]).sort()).toEqual([['a', 0], ['b', 1]]);
+  });
+
+  it('should_resend_the_old_team_order_when_a_partly_saved_reorder_is_undone', async () => {
+    const before = [mkTeam('t1'), mkTeam('t2')];
+    const { sbProject, edit } = makeApp({ teams: before });
+    failFor(sbProject.upsertTeam, 't1');
+    edit('team', [before[1], before[0]]);
+    await settle();
+
+    sbProject.upsertTeam.mockReset().mockImplementation(async () => {});
+    edit('team', [...before]);
+    await settle();
+
+    expect(sbProject.upsertTeam.mock.calls.map(c => [c[0].id, c[2]])).toEqual([['t1', 0], ['t2', 1]]);
+  });
+
+  it('should_delete_a_team_that_was_undone_while_its_insert_was_in_flight', async () => {
+    const { sbProject, edit } = makeApp({ teams: [mkTeam('t1')] });
+    let finish;
+    sbProject.upsertTeam.mockImplementationOnce(() => new Promise(r => { finish = r; }));
+    edit('team', [mkTeam('t1'), mkTeam('t2')]);
+    edit('team', [mkTeam('t1')]);
+    finish();
+    await settle();
+
+    expect(written(sbProject.removeTeam)).toEqual(['t2']);
+  });
+
+  it('should_rewrite_a_task_when_a_team_delete_is_undone_after_its_removal_failed', async () => {
+    const team = mkTeam('t1');
+    const task = mkTask('a', { teamId: 't1' });
+    const { sbProject, edit } = makeApp({ teams: [team, mkTeam('t2')], tasks: [task] });
+    sbProject.removeTask.mockImplementation(offline);
+    edit('team', [mkTeam('t2')]);
+    edit('task', []);
+    await settle();
+
+    edit('team', [team, mkTeam('t2')]);
+    edit('task', [task]);
+    await settle();
+
+    // The database cleared team_id when the team was deleted.
+    expect(written(sbProject.upsertTask)).toEqual(['a']);
+  });
+
+  it('should_keep_a_remote_change_that_arrives_during_a_flush', async () => {
+    const { sbProject, mutators, coord, edit } = makeApp({ tasks: [mkTask('a')] });
+    let finish;
+    sbProject.upsertTask.mockImplementationOnce(() => new Promise(r => { finish = r; }));
+    edit('task', [mkTask('a', { title: 'mine' })]);
+    await vi.advanceTimersByTimeAsync(200);
+
+    coord.onRemoteEvent('task', { eventType: 'UPDATE', task: mkTask('a', { title: 'theirs' }) });
+    coord.noteLocalChange('task', mutators.state().tasks);
+    finish();
+    await settle();
+
+    expect(sbProject.upsertTask).toHaveBeenCalledTimes(1);
+    expect(mutators.state().tasks[0].title).toBe('theirs');
+  });
+});
