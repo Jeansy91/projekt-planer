@@ -1,4 +1,5 @@
 import { supabase } from './supabase';
+import { invokeFunction } from './invokeFunction';
 
 export const getMembers = async (projectId) => {
   if (!supabase) return [];
@@ -22,11 +23,7 @@ export const inviteMember = async (projectId, email, role = 'editor') => {
   // Ghost users (from old inviteUserByEmail) have auth + profile entries
   // but never signed in. The RPC checks profiles, so ghosts must be
   // removed first to get the correct pending/immediate result.
-  const { data: { session } } = await supabase.auth.getSession();
-  const { data: prepData, error: prepError } = await supabase.functions.invoke('invite-user', {
-    body: { email, projectId },
-    headers: session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : {},
-  });
+  const { data: prepData, error: prepError } = await invokeFunction('invite-user', { email, projectId });
 
   if (prepError) {
     console.error('Edge function invite-user failed:', prepError);
@@ -92,11 +89,7 @@ export const updatePendingInviteRole = async (inviteId, role) => {
 
 export const resendInvite = async (projectId, email) => {
   if (!supabase) return { success: false };
-  const { data: { session } } = await supabase.auth.getSession();
-  const { data, error } = await supabase.functions.invoke('invite-user', {
-    body: { email, projectId },
-    headers: session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : {},
-  });
+  const { data, error } = await invokeFunction('invite-user', { email, projectId });
   if (error) return { success: false };
   return { success: !data?.error };
 };

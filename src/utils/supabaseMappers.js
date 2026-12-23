@@ -14,6 +14,22 @@ export const fromDbTask = (row) => ({
   done: Boolean(row.done),
 });
 
+/** Map a local Task to its row, without `project_id`. */
+export const toDbTask = (task) => ({
+  id: task.id,
+  title: task.title,
+  start_date: task.startDate,
+  duration: task.duration,
+  color: task.color,
+  team_id: task.teamId || null,
+  lane_id: task.laneId || null,
+  notes: task.notes || '',
+  position: task.position ?? 0,
+  todos: task.todos || [],
+  due_date: task.dueDate || null,
+  done: Boolean(task.done),
+});
+
 // Postgres leaves large unchanged values out of a change event. Dropping those
 // keys keeps the local value when the event is merged into the Task.
 export const fromDbTaskChange = (row) => {
@@ -34,6 +50,15 @@ export const fromDbTeam = (row) => ({
   position: row.position,
 });
 
+/** Map a local team to its row, without `project_id` and `position`. */
+export const toDbTeam = (team) => ({
+  id: team.id,
+  name: team.name,
+  color: team.color || 'blue',
+  icon: team.icon || 'users',
+  view_mode: team.viewMode || 'gantt',
+});
+
 /** Map a single Supabase lane row to local state shape. */
 export const fromDbLane = (row) => ({
   id: row.id,
@@ -42,8 +67,18 @@ export const fromDbLane = (row) => ({
   position: row.position,
 });
 
-/** Map Supabase team + lane rows to local teams array (sorted, with nested lanes). */
-export const fromDbTeams = (dbTeams, dbLanes) =>
+/** Map a local lane to its row, without `team_id` and `position`. */
+export const toDbLane = (lane) => ({
+  id: lane.id,
+  name: lane.name,
+});
+
+/**
+ * Map Supabase team + lane rows to local teams array (sorted, with nested lanes).
+ * Resync keeps the lane position because the Cloud sync coordinator compares and
+ * sorts by it when a remote Lane event arrives; the initial load leaves it out.
+ */
+export const fromDbTeams = (dbTeams, dbLanes, { keepLanePosition = false } = {}) =>
   dbTeams
     .sort((a, b) => a.position - b.position)
     .map(t => ({
@@ -51,7 +86,7 @@ export const fromDbTeams = (dbTeams, dbLanes) =>
       lanes: dbLanes
         .filter(l => l.team_id === t.id)
         .sort((a, b) => a.position - b.position)
-        .map(l => ({ id: l.id, name: l.name })),
+        .map(l => ({ id: l.id, name: l.name, ...(keepLanePosition && { position: l.position }) })),
     }));
 
 /** Map Supabase task rows to local tasks array (sorted by position). */

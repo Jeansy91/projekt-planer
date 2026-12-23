@@ -22,6 +22,11 @@
     "cloudUnavailableMessage": "This project is stored online and is temporarily unavailable. Check your internet connection. Local projects remain available offline.",
     "backToProjects": "Back to projects"
   },
+  "projectLoad": {
+    "failedTitle": "Project could not be loaded",
+    "failedMessage": "Something went wrong while loading. Your saved data has not been changed.",
+    "retry": "Try again"
+  },
   "landing": {
     "welcome": "Welcome to Project Planner",
     "subtitle": "Create and manage your project plans with Gantt charts.",
@@ -350,6 +355,7 @@
       "passwordMismatch": "Passwords do not match.",
       "wrongPassword": "The password you entered is incorrect.",
       "passwordTooShort": "Must be at least 6 characters.",
+      "actionFailed": "Something went wrong. Please try again.",
       "twoFactor": "Two-Factor Authentication",
       "twoFactorDesc": "Protect your account with an additional security factor.",
       "enable2FA": "Enable 2FA",

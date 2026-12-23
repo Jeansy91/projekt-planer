@@ -258,7 +258,6 @@ export const useDragDrop = ({
 
   return {
     dragState,
-    setDragState,
     dragPreview,
     hoverTarget,
     suppressClearRef,

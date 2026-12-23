@@ -1,11 +1,11 @@
-import { compactStagingRow, getStagingTasks } from './staging';
+import { MS_PER_WEEK } from './dateUtils';
+import { compactStagingRow, compactTeamStaging, writeStartDates } from './staging';
 
 // Week-index math + lane collision/clamp helpers are projection internals — kept
 // private here so the only public surface is `projectDrag` (and the commit-only
 // `reindexGanttPositions`). See docs/glossary.md → "Drag projection".
 
 const EPOCH = Date.UTC(2020, 0, 6); // Monday of ISO week 1, 2020
-const MS_PER_WEEK = 7 * 24 * 60 * 60 * 1000;
 
 const toWeekIndex = (task) => {
   const d = new Date(task.startDate);
@@ -233,16 +233,7 @@ const applyResizeCollisions = (tasks, op) => {
   const draggedId = op.taskIds[0];
   if (op.sourceContainer.kind === 'gantt') return tasks;
 
-  if (op.sourceContainer.kind === 'staging') {
-    const stagingIds = new Set(getStagingTasks(tasks, op.sourceContainer.teamId).map(t => t.id));
-    const staging = tasks.filter(t => stagingIds.has(t.id))
-      .sort((a, b) => new Date(a.startDate) - new Date(b.startDate));
-    if (staging.length === 0) return tasks;
-    const anchor = staging[0].startDate;
-    const compacted = compactStagingRow(staging, anchor);
-    const updateMap = new Map(compacted.map(c => [c.id, c.startDate]));
-    return tasks.map(t => updateMap.has(t.id) ? { ...t, startDate: updateMap.get(t.id) } : t);
-  }
+  if (op.sourceContainer.kind === 'staging') return compactTeamStaging(tasks, op.sourceContainer.teamId);
 
   // lane
   const laneTasks = tasks.filter(t => t.laneId === op.sourceContainer.laneId);
@@ -321,9 +312,7 @@ const applyMoveTargetResolution = (tasks, op) => {
       ...stagingNonDragging.slice(idx),
     ];
     const anchor = ordered[0]?.startDate ?? dragging[0].startDate;
-    const compacted = compactStagingRow(ordered, anchor);
-    const updateMap = new Map(compacted.map(c => [c.id, c.startDate]));
-    return tasks.map(t => updateMap.has(t.id) ? { ...t, startDate: updateMap.get(t.id) } : t);
+    return writeStartDates(tasks, compactStagingRow(ordered, anchor));
   }
 
   return tasks;
@@ -335,12 +324,7 @@ const compactSourceStagingIfLeft = (tasks, op) => {
   if (op.type !== 'move') return tasks;
   if (op.sourceContainer.kind !== 'staging') return tasks;
   if (sameContainer(op.sourceContainer, op.targetContainer)) return tasks;
-  const staging = getStagingTasks(tasks, op.sourceContainer.teamId);
-  if (staging.length === 0) return tasks;
-  const anchor = staging[0].startDate;
-  const compacted = compactStagingRow(staging, anchor);
-  const updateMap = new Map(compacted.map(c => [c.id, c.startDate]));
-  return tasks.map(t => updateMap.has(t.id) ? { ...t, startDate: updateMap.get(t.id) } : t);
+  return compactTeamStaging(tasks, op.sourceContainer.teamId);
 };
 
 export const projectDrag = (allTasks, op) => {

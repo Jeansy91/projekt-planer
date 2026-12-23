@@ -6,7 +6,7 @@
 // sync coordinator expects from coordinator.resync({ fetchAll }).
 
 export const createResyncLoader = ({ supabase, mappers }) => {
-  const { fromDbTask, fromDbTeam } = mappers;
+  const { fromDbTask, fromDbTeams } = mappers;
 
   return async (projectId) => {
     if (!supabase || !projectId) return null;
@@ -42,15 +42,7 @@ export const createResyncLoader = ({ supabase, mappers }) => {
       ? dbTasks.sort((a, b) => (a.position ?? 0) - (b.position ?? 0)).map(fromDbTask)
       : null;
     const nextTeams = dbTeams
-      ? dbTeams
-        .sort((a, b) => a.position - b.position)
-        .map(t => ({
-          ...fromDbTeam(t),
-          lanes: dbLanes
-            .filter(l => l.team_id === t.id)
-            .sort((a, b) => a.position - b.position)
-            .map(l => ({ id: l.id, name: l.name, position: l.position })),
-        }))
+      ? fromDbTeams(dbTeams, dbLanes, { keepLanePosition: true })
       : null;
 
     return { tasks: nextTasks, teams: nextTeams, title: project?.title ?? null };

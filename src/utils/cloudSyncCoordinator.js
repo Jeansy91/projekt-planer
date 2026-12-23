@@ -455,13 +455,6 @@ export const createCloudSyncCoordinator = ({ sbProject, mutators, suppressDetect
 
   // ─── Lifecycle ──────────────────────────────────────────────────────
 
-  const reset = () => {
-    setProjectId(null);
-    latest.task = null;
-    latest.team = null;
-    latest.title = null;
-  };
-
   const dispose = () => {
     if (timers.taskDebounce) clearTimeout(timers.taskDebounce);
     if (timers.taskMaxWait) clearTimeout(timers.taskMaxWait);
@@ -477,7 +470,6 @@ export const createCloudSyncCoordinator = ({ sbProject, mutators, suppressDetect
     noteLocalChange,
     onRemoteEvent,
     resync,
-    reset,
     dispose,
   };
 };

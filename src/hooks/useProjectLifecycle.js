@@ -1,12 +1,10 @@
 import { useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
-import { loadProjectFromLS, deleteProjectFromLS, loadProjectList } from '../utils/localStorage';
+import { loadProjectFromLS } from '../utils/localStorage';
 import { validateProject } from '../utils/validateProject';
-import { mondayOf } from '../utils/dateUtils';
+import { getCurrentWeekMonday } from '../utils/dateUtils';
 
-const getCurrentWeekMonday = () => mondayOf(new Date()).toISOString();
-
-// Project lifecycle — newProject / openProject / openFile / importFromJson /
+// Project lifecycle — newProject / openProject / importFromJson /
 // exportProject. Bulk loads go through the `replaceProject` seam (ADR-0002
 // Project shape). View settings are per-user and applied separately from the
 // View setters bag; exports do NOT carry View (ADR-0002).
@@ -63,24 +61,6 @@ export const useProjectLifecycle = (deps) => {
     return true;
   }, [replaceProject, setHistory, applyOwnViewSettings, setFileHandle]);
 
-  const openFile = useCallback(async () => {
-    try {
-      const [handle] = await window.showOpenFilePicker();
-      const file = await handle.getFile();
-      const content = JSON.parse(await file.text());
-      setFileHandle(handle);
-      const project = validateProject(
-        { ...content, id: crypto.randomUUID() },
-        { fallbackTitle: t('project.fallbackTitle') },
-      );
-      replaceProject(project);
-      if (setHistory) setHistory(project.history);
-      return true;
-    } catch {
-      return false;
-    }
-  }, [t, replaceProject, setHistory, setFileHandle]);
-
   const importFromJson = useCallback((content, id = crypto.randomUUID()) => {
     const project = validateProject(
       { ...content, id },
@@ -112,11 +92,5 @@ export const useProjectLifecycle = (deps) => {
     }
   }, []);
 
-  const deleteProject = useCallback((idToDelete) => {
-    return deleteProjectFromLS(idToDelete);
-  }, []);
-
-  const getProjectList = useCallback(() => loadProjectList(), []);
-
-  return { newProject, openProject, openFile, importFromJson, exportProject, deleteProject, getProjectList };
+  return { newProject, openProject, importFromJson, exportProject };
 };

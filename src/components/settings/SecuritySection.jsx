@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { Check, Shield, ShieldCheck, ShieldOff, AlertTriangle } from 'lucide-react';
 import { PasswordConfirmModal } from '../dialogs';
+import { securityErrorMessage } from '../../utils/securityErrorMessage';
 
 const SecuritySection = ({
   user,
@@ -74,7 +75,7 @@ const SecuritySection = ({
     const password = await requirePassword(t('settings.security.changeEmail'));
     const { error } = await onUpdateEmail(newEmail.trim(), password);
     if (error) {
-      setEmailError(error.message || error);
+      setEmailError(securityErrorMessage(error.message, t));
       return;
     }
     setEmailSuccess(true);
@@ -97,7 +98,7 @@ const SecuritySection = ({
     const oldPassword = await requirePassword(t('settings.security.changePassword'));
     const { error } = await onUpdatePassword(newPassword, oldPassword);
     if (error) {
-      setPasswordError(error.message || error);
+      setPasswordError(securityErrorMessage(error.message, t));
       return;
     }
     setPasswordSuccess(true);
@@ -111,12 +112,12 @@ const SecuritySection = ({
     setMfaError('');
     const result = await onEnrollMfa();
     if (result.error) {
-      setMfaError(result.error);
+      setMfaError(securityErrorMessage(result.error, t));
       return;
     }
     setMfaEnrolling(result);
     setMfaCode('');
-  }, [onEnrollMfa]);
+  }, [onEnrollMfa, t]);
 
   const handleVerifyMfa = useCallback(async () => {
     setMfaError('');
@@ -133,12 +134,15 @@ const SecuritySection = ({
   }, [mfaCode, mfaEnrolling, onVerifyMfa, onGetMfaFactors]);
 
   const handleUnenrollMfa = useCallback(async (factorId) => {
+    setMfaError('');
     await requirePassword(t('settings.security.disable2FA'));
     const { error } = await onUnenrollMfa(factorId);
-    if (!error) {
-      const factors = await onGetMfaFactors();
-      setMfaFactors(factors || []);
+    if (error) {
+      setMfaError(securityErrorMessage(error, t));
+      return;
     }
+    const factors = await onGetMfaFactors();
+    setMfaFactors(factors || []);
   }, [onUnenrollMfa, onGetMfaFactors, requirePassword, t]);
 
   // Delete account
@@ -288,7 +292,6 @@ const SecuritySection = ({
                   {t('settings.security.verify')}
                 </button>
               </div>
-              {mfaError && <p className="text-xs text-red-500">{mfaError}</p>}
             </div>
           ) : (
             <div className="ml-7">
@@ -301,6 +304,7 @@ const SecuritySection = ({
               </button>
             </div>
           )}
+          {mfaError && <p className="ml-7 mt-2 text-xs text-red-500">{mfaError}</p>}
         </div>
 
         {/* Delete Account */}

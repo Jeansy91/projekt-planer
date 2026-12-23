@@ -1,5 +1,5 @@
 import { useState, useCallback } from 'react';
-import { compactStagingRow, getStagingTasks } from '../utils/staging';
+import { compactTeamStaging } from '../utils/staging';
 
 export const useDeleteWorkflow = (tasks, teams, setTasks, editingTaskId, setEditingTaskId, deleteTask, viewStartDateIso) => {
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
@@ -38,13 +38,7 @@ export const useDeleteWorkflow = (tasks, teams, setTasks, editingTaskId, setEdit
     if (deletedTask && !deletedTask.laneId && deletedTask.teamId) {
       const team = teams.find(tm => tm.id === deletedTask.teamId);
       if (team && team.viewMode === 'swimlane') {
-        setTasks(prev => {
-          const staging = getStagingTasks(prev, deletedTask.teamId);
-          if (staging.length === 0) return prev;
-          const compacted = compactStagingRow(staging, viewStartDateIso);
-          const updateMap = new Map(compacted.map(c => [c.id, c.startDate]));
-          return prev.map(tk => updateMap.has(tk.id) ? { ...tk, startDate: updateMap.get(tk.id) } : tk);
-        });
+        setTasks(prev => compactTeamStaging(prev, deletedTask.teamId, viewStartDateIso));
       }
     }
   }, [tasks, teams, editingTaskId, setEditingTaskId, deleteTask, setTasks, viewStartDateIso]);

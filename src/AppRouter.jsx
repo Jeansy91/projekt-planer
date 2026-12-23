@@ -16,11 +16,12 @@ import { AuthModal } from './components/dialogs';
 const AppRouter = () => {
   const navigate = useNavigate();
   const location = useLocation();
-  const { theme, setTheme, resolvedTheme } = useTheme();
+  const { theme, setTheme } = useTheme();
   const auth = useAuth();
   const { isAvailable: isCloudAvailable, isChecked: isCloudAvailabilityChecked } = useCloudAvailability();
   const { user, profile, isAuthenticated, mfaRequired, isSupabaseConfigured, passwordRecovery, checkEmailExists, signInWithPassword, signUp, signOut, resetPasswordForEmail, updatePassword, updateEmail, updateProfile, uploadAvatar, removeAvatar, deleteAccount, getMfaFactors, enrollMfa, verifyMfa, unenrollMfa, verifyPassword } = auth;
   const sbProject = useSupabaseProject(user);
+  const [projectLoadAttempt, setProjectLoadAttempt] = useState(0);
 
   const [showAuthModal, setShowAuthModal] = useState(false);
   const [inviteEmail, setInviteEmail] = useState(null);
@@ -168,7 +169,12 @@ const AppRouter = () => {
         />
         <Route
           path="/project/:projectId"
-          element={<App auth={auth} sbProject={sbProject} theme={theme} onThemeChange={setTheme} isCloudAvailable={isCloudAvailable} isCloudAvailabilityChecked={isCloudAvailabilityChecked} />}
+          element={<App
+            // A retry remounts the whole page: some hooks bind to DOM nodes on mount only,
+            // and the load error view replaces those nodes.
+            key={projectLoadAttempt}
+            onRetryLoad={() => setProjectLoadAttempt(n => n + 1)}
+            auth={auth} sbProject={sbProject} theme={theme} onThemeChange={setTheme} isCloudAvailable={isCloudAvailable} isCloudAvailabilityChecked={isCloudAvailabilityChecked} />}
         />
         {isAuthenticated && (
           <Route

@@ -1,7 +1,8 @@
 import { useCallback } from 'react';
 import { supabase } from '../utils/supabase';
-import { fromDbTeams, fromDbTasks } from '../utils/supabaseMappers';
+import { fromDbTeams, fromDbTasks, toDbTask, toDbTeam, toDbLane } from '../utils/supabaseMappers';
 import * as members from '../utils/supabaseMembers';
+import { MAX_HISTORY } from '../utils/historyCore';
 
 // Throw on Supabase errors so callers (withRetry) can catch and retry
 const throwOnError = ({ data, error }, operation) => {
@@ -13,30 +14,34 @@ export const useSupabaseProject = (user) => {
   const loadProject = useCallback(async (projectId) => {
     if (!supabase || !user) return null;
 
-    const { data: project } = await supabase.from('projects').select('*').eq('id', projectId).single();
-    if (!project) return null;
+    const projectResult = await supabase.from('projects').select('*').eq('id', projectId).single();
+    // No row (missing or hidden by RLS) or an id that is not a UUID: there is no such project
+    if (['PGRST116', '22P02'].includes(projectResult.error?.code)) return null;
+    const project = throwOnError(projectResult, 'loadProject');
 
-    const { data: dbTeams } = await supabase.from('teams').select('*').eq('project_id', projectId);
+    const dbTeams = throwOnError(
+      await supabase.from('teams').select('*').eq('project_id', projectId), 'loadTeams');
     const teamIds = (dbTeams || []).map(t => t.id);
 
     let dbLanes = [];
     if (teamIds.length > 0) {
-      const { data } = await supabase.from('lanes').select('*').in('team_id', teamIds);
-      dbLanes = data || [];
+      dbLanes = throwOnError(
+        await supabase.from('lanes').select('*').in('team_id', teamIds), 'loadLanes') || [];
     }
 
-    const { data: dbTasks } = await supabase.from('tasks').select('*').eq('project_id', projectId);
+    const dbTasks = throwOnError(
+      await supabase.from('tasks').select('*').eq('project_id', projectId), 'loadTasks');
 
     // Determine current user's role
     let role = 'viewer';
     if (project.owner_id === user.id) {
       role = 'owner';
     } else {
-      const { data: membership } = await supabase
+      const membership = throwOnError(await supabase
         .from('project_members')
         .select('role')
         .match({ project_id: projectId, user_id: user.id })
-        .maybeSingle();
+        .maybeSingle(), 'loadMembership');
       if (membership) role = membership.role;
     }
 
@@ -99,21 +104,7 @@ export const useSupabaseProject = (user) => {
   // Granular operations for realtime sync — all throw on error for retry
   const upsertTask = useCallback(async (task, projectId) => {
     if (!supabase) return;
-    throwOnError(await supabase.from('tasks').upsert({
-      id: task.id,
-      project_id: projectId,
-      title: task.title,
-      start_date: task.startDate,
-      duration: task.duration,
-      color: task.color,
-      team_id: task.teamId || null,
-      lane_id: task.laneId || null,
-      notes: task.notes || '',
-      position: task.position ?? 0,
-      todos: task.todos || [],
-      due_date: task.dueDate || null,
-      done: Boolean(task.done),
-    }), 'upsertTask');
+    throwOnError(await supabase.from('tasks').upsert({ ...toDbTask(task), project_id: projectId }), 'upsertTask');
   }, []);
 
   const removeTask = useCallback(async (taskId) => {
@@ -123,15 +114,7 @@ export const useSupabaseProject = (user) => {
 
   const upsertTeam = useCallback(async (team, projectId, position) => {
     if (!supabase) return;
-    throwOnError(await supabase.from('teams').upsert({
-      id: team.id,
-      project_id: projectId,
-      name: team.name,
-      color: team.color || 'blue',
-      icon: team.icon || 'users',
-      view_mode: team.viewMode || 'gantt',
-      position,
-    }), 'upsertTeam');
+    throwOnError(await supabase.from('teams').upsert({ ...toDbTeam(team), project_id: projectId, position }), 'upsertTeam');
   }, []);
 
   const removeTeam = useCallback(async (teamId) => {
@@ -141,12 +124,7 @@ export const useSupabaseProject = (user) => {
 
   const upsertLane = useCallback(async (lane, teamId, position) => {
     if (!supabase) return;
-    throwOnError(await supabase.from('lanes').upsert({
-      id: lane.id,
-      team_id: teamId,
-      name: lane.name,
-      position,
-    }), 'upsertLane');
+    throwOnError(await supabase.from('lanes').upsert({ ...toDbLane(lane), team_id: teamId, position }), 'upsertLane');
   }, []);
 
   const removeLane = useCallback(async (laneId) => {
@@ -242,12 +220,9 @@ export const useSupabaseProject = (user) => {
     // Upload teams
     if (teams.length > 0) {
       const dbTeams = teams.map((t, i) => ({
+        ...toDbTeam(t),
         id: mapId(t.id),
         project_id: project.id,
-        name: t.name,
-        color: t.color || 'blue',
-        icon: t.icon || 'users',
-        view_mode: t.viewMode || 'gantt',
         position: i,
       }));
       throwOnError(await supabase.from('teams').insert(dbTeams), 'uploadTeams');
@@ -255,9 +230,9 @@ export const useSupabaseProject = (user) => {
       // Upload lanes
       const dbLanes = teams.flatMap(t =>
         (t.lanes || []).map((l, i) => ({
+          ...toDbLane(l),
           id: mapId(l.id),
           team_id: mapId(t.id),
-          name: l.name,
           position: i,
         }))
       );
@@ -269,19 +244,11 @@ export const useSupabaseProject = (user) => {
     // Upload tasks
     if (tasks.length > 0) {
       const dbTasks = tasks.map(t => ({
+        ...toDbTask(t),
         id: mapId(t.id),
         project_id: project.id,
-        title: t.title,
-        start_date: t.startDate,
-        duration: t.duration,
-        color: t.color,
         team_id: mapId(t.teamId),
         lane_id: mapId(t.laneId),
-        notes: t.notes || '',
-        position: t.position ?? 0,
-        todos: t.todos || [],
-        due_date: t.dueDate || null,
-        done: Boolean(t.done),
       }));
       throwOnError(await supabase.from('tasks').insert(dbTasks), 'uploadTasks');
     }
@@ -323,7 +290,7 @@ export const useSupabaseProject = (user) => {
         .select('*')
         .eq('project_id', projectId)
         .order('created_at', { ascending: false })
-        .limit(200);
+        .limit(MAX_HISTORY);
       if (error) console.warn('[SupabaseProject] loadHistory failed:', error.message);
       return (data || []).map(row => ({
         id: row.id,

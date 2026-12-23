@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { supabase } from '../utils/supabase';
-import { fromDbTask, fromDbTeam } from '../utils/supabaseMappers';
+import { fromDbTask, fromDbTeams } from '../utils/supabaseMappers';
 import { useRealtimeChannel } from './useRealtimeChannel';
 import { createCloudSyncCoordinator } from '../utils/cloudSyncCoordinator';
 import { createResyncLoader } from '../utils/cloudSyncLoaders';
@@ -74,7 +74,7 @@ export const useCloudSync = ({
 
   // Resync loader — pure, lives in utils so it can be tested without React.
   const fetchAllForResync = useRef(
-    createResyncLoader({ supabase, mappers: { fromDbTask, fromDbTeam } })
+    createResyncLoader({ supabase, mappers: { fromDbTask, fromDbTeams } })
   ).current;
 
   const resyncFromDb = () => coordinatorRef.current.resync({ fetchAll: fetchAllForResync });

@@ -27,6 +27,8 @@ import { fingerprint } from './cloudSyncCore.js';
 // `changes.notes` holds plain text in from/to for display and the previous
 // stored value in `rawFrom` for reverting; older entries lack `rawFrom`.
 
+export const MAX_HISTORY = 200;
+
 export const TRACKED_TASK_FIELDS = ['title', 'notes', 'color', 'teamId', 'laneId', 'todos', 'dueDate', 'done'];
 // Older Tasks lack these fields; missing counts as empty.
 const EMPTY_VALUES = { todos: [], dueDate: null, done: false };

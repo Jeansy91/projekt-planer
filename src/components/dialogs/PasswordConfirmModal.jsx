@@ -1,6 +1,7 @@
 import { useState, useCallback, useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Lock } from 'lucide-react';
+import { securityErrorMessage } from '../../utils/securityErrorMessage';
 
 const PasswordConfirmModal = ({ open, title, email, onConfirm, onCancel }) => {
   const { t } = useTranslation();
@@ -24,7 +25,7 @@ const PasswordConfirmModal = ({ open, title, email, onConfirm, onCancel }) => {
     setLoading(true);
     const result = await onConfirm(password);
     if (result?.error) {
-      setError(result.error === 'invalid_password' ? t('settings.security.wrongPassword') : (result.error || t('settings.security.wrongPassword')));
+      setError(securityErrorMessage(result.error, t));
       setLoading(false);
     }
   }, [password, loading, onConfirm, t]);

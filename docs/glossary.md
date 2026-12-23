@@ -37,7 +37,7 @@ The top-level container. Holds Tasks, Teams, Lanes, a title, and shared/per-user
 _Avoid_: Plan, workspace.
 
 **Staging**:
-A row above the Gantt grid where Tasks live before they have a date. Distinct from Lanes — staging is positional, not Team-scoped.
+A per-Team row below the Lanes of a swimlane Team, holding the Team's Tasks that have no Lane. Staged Tasks have a start date like any other Task and are packed one after another. Distinct from Lanes.
 _Avoid_: Backlog, inbox.
 
 **Unassigned group**:
@@ -50,7 +50,7 @@ The state machine in `useDragDrop` that owns drag lifecycle (mousedown / mousemo
 A pure function `projectDrag(allTasks, dragOp) → nextTasks` that produces the complete next Task state for a drag. Owns geometric delta application, team/lane reassignment, collision resolution (swimlane push, staging compaction, gantt insertion), and source-container fallout. Both the live drag preview and the commit at drop call it with the same `dragOp` so the user sees exactly what gets saved. Gantt `position` re-indexing is a commit-only normalization layered on top. Lane push/clamp helpers (`resolvePushOnMove`, `resolvePushOnResize`, `clampResizeLeft`, `resolvePushBlock`) and the week-index math live as private internals inside `utils/dragProjection.js` — they have no other callers.
 
 **Staging utils**:
-The cross-cutting helpers for the **Staging** row. `getStagingTasks(tasks, teamId)` returns staging Tasks of a Team sorted by `startDate`; `compactStagingRow(stagingTasks, anchorDate)` packs them contiguously from an anchor. Used by Drag projection, by `useTaskActions` when a new Staging Task is added, by `useDeleteWorkflow` after a Staging delete, and by App after a Team rename. Lives in `utils/staging.js`.
+The cross-cutting helpers for the **Staging** row. `getStagingTasks(tasks, teamId)` returns staging Tasks of a Team sorted by `startDate`; `compactStagingRow(stagingTasks, anchorDate)` packs them contiguously from an anchor. Used by Drag projection, by `useTaskActions` when a new Staging Task is added, by `useDeleteWorkflow` after a Staging delete, and by App when the View's start date or the Teams change. Lives in `utils/staging.js`.
 
 **History entry**:
 One observable change to the Project, recorded for Undo/Redo and cross-session history. Shape: `{id, timestamp, userId, action, entityType, entityId, entityName, changes}` where `action ∈ {created, updated, deleted, moved, resized}` and `entityType ∈ {task, team, lane, project}`. `changes` maps field → `{from, to}`; for `deleted` entries it also carries `_snapshot` (the full entity payload) so the deletion is reversible cross-session (a deleted Lane's snapshot also carries its `teamId` and `index`). For `notes`, `from`/`to` are plain text for display and `rawFrom` keeps the previous formatted value for restoring. Schema and pure operations on it live in **History core**.
@@ -79,7 +79,7 @@ The Supabase channel subscription. Owns transport — subscribe, presence, recon
 The bidirectional sync invariant. Owns the diff (local → DB), the flush, the Pending flush map, and the Echo filter. Consumes raw events from the Realtime channel. Implemented by the **Cloud sync coordinator**.
 
 **Cloud sync coordinator**:
-The plain-JS object that implements Cloud sync. Owns per-kind baselines, the Pending flush registry, debounce timers, in-flight promise gates, and cross-kind flush ordering (Teams flush before Tasks so foreign keys resolve). Constructed with `sbProject` and React mutators (`applyTasks`, `applyTeams`, `applyTitle`); exposes `noteLocalChange(kind, current)`, `onRemoteEvent(kind, event)`, `resync(loaders)`, `reset()`, `dispose()`. Kinds are `task`, `team` (owns Lanes as children), and `title`. The `useCloudSync` hook is a thin React binding around it. Tested without React via in-memory mutators + a stub `sbProject`.
+The plain-JS object that implements Cloud sync. Owns per-kind baselines, the Pending flush registry, debounce timers, in-flight promise gates, and cross-kind flush ordering (Teams flush before Tasks so foreign keys resolve). Constructed with `sbProject` and React mutators (`applyTasks`, `applyTeams`, `applyTitle`); exposes `noteLocalChange(kind, current)`, `onRemoteEvent(kind, event)`, `resync(loaders)`, `dispose()`. Kinds are `task`, `team` (owns Lanes as children), and `title`. The `useCloudSync` hook is a thin React binding around it. Tested without React via in-memory mutators + a stub `sbProject`.
 
 **Resync**:
 A full reload of Tasks/Teams/Lanes from the DB, triggered on focus, visibility change, network online, or reconnect. Marks all loaded ids as remote so the next local change diff doesn't echo them back.
@@ -92,7 +92,7 @@ A diff that would remove ≥50% of Teams or Lanes (minimum 3) with no compensati
 - A **Project** has many **Teams** and many **Tasks**.
 - A **Team** has many **Lanes**.
 - A **Task** belongs to one **Project**, optionally one **Team**, optionally one **Lane**.
-- A **Task** without a date lives in **Staging**; with a date, on the Gantt grid.
+- A **Task** of a swimlane **Team** without a **Lane** lives in that Team's **Staging** row.
 - **Cloud sync** consumes events from **Realtime channel**; **Realtime channel** does not know about **Cloud sync**.
 - **Pending flushes** and **Echoes** are matched by **Fingerprint**, not by id alone.
 
@@ -104,4 +104,4 @@ A diff that would remove ≥50% of Teams or Lanes (minimum 3) with no compensati
 ## Flagged ambiguities
 
 - "Sync" used to mean both **Realtime channel** transport and **Cloud sync** logic. Resolved: these are distinct modules.
-- "Lane" used to mean both **Lane** (row within a Team) and **Staging** (positional row above the grid). Resolved: Staging is its own concept.
+- "Lane" used to mean both **Lane** (row within a Team) and **Staging** (per-Team row for Tasks without a Lane). Resolved: Staging is its own concept.

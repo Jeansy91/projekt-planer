@@ -1,5 +1,5 @@
 import { useMemo, useCallback } from 'react';
-import { getWeekNumber, mondayOf } from '../utils/dateUtils';
+import { getWeekNumber, mondayOf, MS_PER_WEEK } from '../utils/dateUtils';
 
 export const useCalendarData = (viewStartDateIso, weeksShown, currentLocale, setViewStartDate) => {
   const viewStartDate = useMemo(() => new Date(viewStartDateIso), [viewStartDateIso]);
@@ -70,7 +70,7 @@ export const useCalendarData = (viewStartDateIso, weeksShown, currentLocale, set
   const currentWeekIdx = useMemo(() => {
     const todayMonday = mondayOf(new Date());
     const diffMs = todayMonday.getTime() - new Date(viewStartDate).getTime();
-    const idx = Math.round(diffMs / (7 * 24 * 60 * 60 * 1000));
+    const idx = Math.round(diffMs / MS_PER_WEEK);
     return idx >= 0 && idx < weeksShown ? idx : -1;
   }, [viewStartDate, weeksShown]);
 

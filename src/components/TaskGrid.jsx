@@ -9,8 +9,6 @@ import { getTeamIcon } from './dialogs/TeamDetailModal';
 
 const TaskGrid = ({
   groups,
-  tasks,
-  teams,
   viewStartDate,
   dragState,
   dragStartedRef,
@@ -30,9 +28,6 @@ const TaskGrid = ({
   onResizeRight,
   onResizeTouchLeft,
   onResizeTouchRight,
-  onSelectTask,
-  onSelectToggle,
-  onShiftSelect,
   onTaskClick,
   onAddTask,
   onAddStagingTask,
@@ -42,7 +37,6 @@ const TaskGrid = ({
   onMoveLane,
   onEditTeam,
   onShowTaskOverview,
-  weekData,
   rowHeight,
   rowGap,
   canEdit = true
@@ -266,8 +260,6 @@ const TaskGrid = ({
             {!collapsed && (group.viewMode || 'gantt') === 'swimlane' && (
               <SwimlaneView
                 group={group}
-                tasks={tasks}
-                teams={teams}
                 viewStartDate={viewStartDate}
                 weeksShown={weeksShown}
                 containerWidth={containerWidth}
@@ -282,9 +274,6 @@ const TaskGrid = ({
                 onResizeRight={onResizeRight}
                 onResizeTouchLeft={onResizeTouchLeft}
                 onResizeTouchRight={onResizeTouchRight}
-                onSelectTask={onSelectTask}
-                onSelectToggle={onSelectToggle}
-                onShiftSelect={onShiftSelect}
                 onTaskClick={onTaskClick}
                 onAddLane={onAddLane}
                 onDeleteLane={onDeleteLane}
@@ -294,7 +283,6 @@ const TaskGrid = ({
                 laneDrag={laneDrag}
                 laneDragTarget={laneDragTarget}
                 rowHeight={rowHeight}
-                rowGap={rowGap}
                 canEdit={canEdit}
               />
             )}
