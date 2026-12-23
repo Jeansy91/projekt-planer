@@ -31,16 +31,37 @@ const center = async (locator) => {
 
 // Input goes through the browser, so hit testing, scrolling and the events
 // following a touch behave as on a real touch screen.
-async function touchDrag(page, from, to) {
+async function touchDrag(page, from, to, endType = 'touchEnd') {
   const cdp = await page.context().newCDPSession(page);
   const send = (type, touchPoints) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints });
   await send('touchStart', [from]);
   for (let step = 1; step <= 10; step++) {
     await send('touchMove', [{ x: from.x + (to.x - from.x) * step / 10, y: from.y + (to.y - from.y) * step / 10 }]);
   }
-  await send('touchEnd', []);
+  await send(endType, []);
   await cdp.detach();
 }
+
+// Seeded instead of typed in, so the task stands still: the details panel stays
+// closed. The task starts four weeks in, because drags in these tests go
+// leftwards: a rightward one can trigger the browser's swipe-back navigation.
+async function seedTask(page) {
+  await page.goto('/');
+  await page.evaluate(() => {
+    const day = 24 * 60 * 60 * 1000;
+    const tasks = [{ id: 'dragged', title: 'Dragged', teamId: null, color: 'blue', duration: 2, position: 0, startDate: new Date().toISOString() }];
+    localStorage.setItem('planner_project_e2e-test', JSON.stringify(
+      { id: 'e2e-test', title: 'Test Project', teams: [], tasks, viewStartDate: new Date(Date.now() - 28 * day).toISOString(), weeksShown: 12 }));
+  });
+  await page.goto('/project/e2e-test');
+  const task = page.locator('[data-task-id]');
+  await expect(task).toBeVisible();
+  // Bars must not still be sliding into place when a finger is put on them
+  await page.addStyleTag({ content: '[data-task-id] { transition: none !important; }' });
+  return task;
+}
+
+const weekLabels = (page) => page.locator('[data-testid="calendar-header"]').textContent();
 
 const storedTask = (page) => page.evaluate(() => JSON.parse(localStorage.getItem('planner_project_e2e-test')).tasks[0]);
 
@@ -92,4 +113,57 @@ test('should_scroll_when_swiping_outside_of_tasks', async ({ page }) => {
   await touchDrag(page, { x: 500, y: 500 }, { x: 500, y: 250 });
 
   await expect.poll(async () => (await addButton.boundingBox()).y).toBeLessThan(before);
+});
+
+test('should_keep_the_weeks_still_while_a_task_is_dragged_by_touch', async ({ page }) => {
+  const task = await seedTask(page);
+  const { startDate } = await storedTask(page);
+  const weeks = await weekLabels(page);
+
+  const from = await center(task);
+  await touchDrag(page, from, { x: from.x - 250, y: from.y });
+
+  await expect.poll(async () => (await storedTask(page)).startDate < startDate).toBe(true);
+  expect(await weekLabels(page)).toBe(weeks);
+});
+
+test('should_swipe_weeks_on_the_empty_grid_after_a_task_was_dragged_into_a_lane', async ({ page }) => {
+  const { staged, lane } = await createStagingTask(page);
+  const from = await center(staged);
+  await touchDrag(page, from, { x: from.x, y: (await center(lane)).y });
+  await expect(lane.locator('[data-task-id]')).toHaveCount(1);
+  const weeks = await weekLabels(page);
+
+  await touchDrag(page, { x: 500, y: 500 }, { x: 200, y: 500 });
+
+  await expect.poll(() => weekLabels(page)).not.toBe(weeks);
+});
+
+test('should_not_move_a_task_when_the_touch_is_cancelled', async ({ page }) => {
+  const task = await seedTask(page);
+  const { startDate } = await storedTask(page);
+  const before = await task.boundingBox();
+
+  const from = await center(task);
+  await touchDrag(page, from, { x: from.x - 250, y: from.y }, 'touchCancel');
+
+  await expect.poll(async () => (await task.boundingBox()).x).toBe(before.x);
+  // Longer than the save debounce
+  await page.waitForTimeout(800);
+  expect((await storedTask(page)).startDate).toBe(startDate);
+});
+
+test('should_zoom_by_pinching_on_the_empty_grid', async ({ page }) => {
+  await setupProject(page);
+  const zoom = page.locator('[data-testid="zoom-btn"]');
+  await expect(zoom).toContainText('12');
+
+  const cdp = await page.context().newCDPSession(page);
+  const send = (type, touchPoints) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints });
+  const fingers = (gap) => [{ x: 500 - gap, y: 450, id: 1 }, { x: 500 + gap, y: 450, id: 2 }];
+  await send('touchStart', fingers(150));
+  for (let gap = 140; gap >= 40; gap -= 20) await send('touchMove', fingers(gap));
+  await send('touchEnd', []);
+
+  await expect(zoom).not.toContainText('12');
 });

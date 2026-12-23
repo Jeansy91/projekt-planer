@@ -159,6 +159,14 @@ export const useDragDrop = ({
       });
     };
 
+    const endDrag = () => {
+      setHoverTarget(null);
+      setDragPreview(null);
+      setDragState(null);
+      dragStartedRef.current = false;
+      setTimeout(() => { suppressClearRef.current = false; }, 50);
+    };
+
     const handleMouseUp = () => {
       const wasResize = dragState.type.startsWith('resize-');
       const resizeTaskId = wasResize ? dragState.taskIds[0] : null;
@@ -181,16 +189,11 @@ export const useDragDrop = ({
         }
       } catch (err) { console.error('Drop error:', err); }
 
-      setHoverTarget(null);
-      setDragPreview(null);
-
       if (wasResize && resizeTaskId != null) {
         onResizeCommit?.({ taskId: resizeTaskId });
       }
 
-      setDragState(null);
-      dragStartedRef.current = false;
-      setTimeout(() => { suppressClearRef.current = false; }, 50);
+      endDrag();
     };
 
     const handleTouchMove = (e) => {
@@ -212,6 +215,8 @@ export const useDragDrop = ({
     window.addEventListener('mouseup', handleMouseUp);
     touchSource.addEventListener('touchmove', handleTouchMove, { passive: false });
     touchSource.addEventListener('touchend', handleTouchEnd);
+    // The browser took the touch over: drop the preview without committing
+    touchSource.addEventListener('touchcancel', endDrag);
 
     return () => {
       document.removeEventListener('selectstart', preventSelect);
@@ -219,6 +224,7 @@ export const useDragDrop = ({
       window.removeEventListener('mouseup', handleMouseUp);
       touchSource.removeEventListener('touchmove', handleTouchMove);
       touchSource.removeEventListener('touchend', handleTouchEnd);
+      touchSource.removeEventListener('touchcancel', endDrag);
     };
   }, [dragState, weeksShown, setTasks, tasks, teams, containerWidth, dragPreview, hoverTarget]);
 

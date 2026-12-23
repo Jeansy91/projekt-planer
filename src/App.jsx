@@ -270,7 +270,7 @@ const App = ({ auth, sbProject, theme, onThemeChange, isCloudAvailable, isCloudA
     navigate(`/project/${project.id}`, { replace: true });
   };
 
-  useViewGestures({ containerRef, setWeeksShown, shiftViewRef, maxWeeks });
+  useViewGestures({ containerRef, setWeeksShown, shiftViewRef, maxWeeks, canEdit });
 
   // ── Click outside handlers ────────────────────────────────────────────
   useEffect(() => {
