@@ -14,6 +14,8 @@ const openFile = async (page) => {
   await page.click('[data-testid="landing-open-project"]');
   await page.click('[data-testid="open-project-file"]');
   await expect(taskBar(page, 'When Opened')).toBeVisible();
+  // Opening writes the file once; a test that changes it on disk must not race that
+  await expect.poll(() => readFile(page)).toContain('viewStartDate');
 };
 
 const writeFile = (page, taskTitle) => page.evaluate(async (title) => {
