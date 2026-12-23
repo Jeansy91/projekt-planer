@@ -505,7 +505,7 @@ const App = ({ auth, sbProject, theme, onThemeChange, isCloudAvailable, isCloudA
 
           <div ref={containerRef} data-testid="calendar-grid" onMouseDown={handleCanvasMouseDown}
             aria-busy={isProjectLoading}
-            className="relative flex-1 min-h-0 overflow-auto scroll-smooth">
+            className="relative flex-1 min-h-0 overflow-auto scroll-smooth touch-pan-y touch-pinch-zoom">
             <div className="relative px-4 pt-2 pb-4 bg-grid dark:bg-slate-800 min-h-full">
               <div className="absolute top-0 bottom-0 left-4 right-4 flex pointer-events-none">
                 {Array.from({ length: weeksShown }).map((_, i) => (
