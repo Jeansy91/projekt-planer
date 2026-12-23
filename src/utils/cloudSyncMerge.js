@@ -115,6 +115,24 @@ export const dropMissingReferences = (task, teams) => {
 
 const sortByPosition = (list) => [...list].sort((a, b) => (a.position ?? 0) - (b.position ?? 0));
 
+// Stored positions count only while they match the list: Lanes from the first
+// load or added locally have none, and a local reorder leaves them outdated.
+// Otherwise the index is the position.
+const placeLane = (lanes, lane) => {
+  const stored = lanes.every((l, i) => l.position != null && (i === 0 || lanes[i - 1].position < l.position));
+  const from = lanes.findIndex(l => l.id === lane.id);
+  const others = lanes
+    .map((l, i) => ({ lane: l, position: stored ? l.position : i, index: i }))
+    .filter(o => o.lane.id !== lane.id);
+  const target = lane.position ?? Infinity;
+  // On a tie the moved Lane goes after the one it moves past.
+  const at = others.findIndex(o => o.position > target
+    || (o.position === target && (from === -1 || from > o.index)));
+  const result = others.map(o => o.lane);
+  result.splice(at === -1 ? result.length : at, 0, lane);
+  return result;
+};
+
 /** Apply a remote Lane event to a list of Teams. */
 export const applyLaneChange = (teams, { eventType, lane, oldId }) => {
   if (eventType === 'DELETE') {
@@ -124,7 +142,7 @@ export const applyLaneChange = (teams, { eventType, lane, oldId }) => {
   const laneData = { id: lane.id, name: lane.name, position: lane.position };
   return teams.map(t => {
     const others = (t.lanes || []).filter(l => l.id !== lane.id);
-    if (t.id === lane.teamId) return { ...t, lanes: sortByPosition([...others, laneData]) };
+    if (t.id === lane.teamId) return { ...t, lanes: placeLane(t.lanes || [], laneData) };
     return others.length === (t.lanes || []).length ? t : { ...t, lanes: others };
   });
 };

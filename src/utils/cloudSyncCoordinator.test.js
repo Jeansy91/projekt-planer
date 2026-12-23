@@ -879,3 +879,53 @@ describe('cloudSyncCoordinator — refused bulk delete', () => {
     expect(onSaveResult).toHaveBeenLastCalledWith(true);
   });
 });
+
+describe('cloudSyncCoordinator — lane order on remote events', () => {
+  useQuietFakeTimers();
+
+  const lane = (id, position) => ({ id, name: id, teamId: 't1', position });
+  const names = (mutators) => mutators.state().teams[0].lanes.map(l => l.name);
+  // Lanes from the first load and locally added ones carry no position.
+  const threeLanes = () => makeApp({ teams: [mkTeam('t1', { lanes: [mkLane('a'), mkLane('b'), mkLane('c')] })] });
+
+  it('should_keep_the_order_when_a_lane_without_a_position_is_renamed_remotely', async () => {
+    const { mutators, coord, sbProject } = threeLanes();
+    coord.onRemoteEvent('lane', { eventType: 'UPDATE', lane: { ...lane('b', 1), name: 'B' } });
+    coord.noteLocalChange('team', mutators.state().teams);
+    await settle();
+
+    expect(names(mutators)).toEqual(['a', 'B', 'c']);
+    expect(sbProject.upsertLane).not.toHaveBeenCalled();
+  });
+
+  it('should_keep_the_order_after_a_local_reorder_left_positions_outdated', async () => {
+    const lanes = [mkLane('a', { position: 0 }), mkLane('b', { position: 1 }), mkLane('c', { position: 2 })];
+    const { mutators, coord, edit } = makeApp({ teams: [mkTeam('t1', { lanes })] });
+    edit('team', [mkTeam('t1', { lanes: [lanes[2], lanes[0], lanes[1]] })]);
+    await settle();
+
+    coord.onRemoteEvent('lane', { eventType: 'UPDATE', lane: { ...lane('a', 1), name: 'A' } });
+
+    expect(names(mutators)).toEqual(['c', 'A', 'b']);
+  });
+
+  it('should_follow_a_remote_reorder_in_any_order_of_events', async () => {
+    const events = [lane('c', 0), lane('a', 1), lane('b', 2)];
+    for (const order of [[0, 1, 2], [2, 1, 0], [1, 2, 0]]) {
+      const { mutators, coord, sbProject } = threeLanes();
+      order.forEach(i => coord.onRemoteEvent('lane', { eventType: 'UPDATE', lane: events[i] }));
+      coord.noteLocalChange('team', mutators.state().teams);
+      await settle();
+
+      expect(names(mutators)).toEqual(['c', 'a', 'b']);
+      expect(sbProject.upsertLane).not.toHaveBeenCalled();
+    }
+  });
+
+  it('should_insert_a_remote_lane_at_its_position_among_lanes_without_one', () => {
+    const { mutators, coord } = threeLanes();
+    coord.onRemoteEvent('lane', { eventType: 'INSERT', lane: lane('d', 3) });
+
+    expect(names(mutators)).toEqual(['a', 'b', 'c', 'd']);
+  });
+});
