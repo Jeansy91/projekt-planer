@@ -219,6 +219,16 @@ const revertLaneEntry = (teams, entry, history) => {
     : t));
 };
 
+// Index of the newest entry recorded together with history[idx]: one action can
+// record several, with the same timestamp and user. Their order among each other
+// carries no meaning, so restoring to one of them means the state after all.
+export const commitStartIndex = (history, idx) => {
+  const { timestamp, userId } = history[idx];
+  let start = idx;
+  while (timestamp && start > 0 && history[start - 1].timestamp === timestamp && history[start - 1].userId === userId) start--;
+  return start;
+};
+
 // Reconstruct project state at a specific history entry by reverse-applying
 // all more recent entries from the current state. Works cross-session because
 // it relies only on persisted history entries (not in-memory snapshots).
@@ -233,7 +243,8 @@ export const reconstructStateAt = (targetEntryId, history, currentSnapshot) => {
   const taskIds = new Set(tasks.map(t => t.id));
   const teamIds = new Set(teams.map(t => t.id));
 
-  for (let i = 0; i < targetIdx; i++) {
+  const newerCount = commitStartIndex(history, targetIdx);
+  for (let i = 0; i < newerCount; i++) {
     const entry = history[i];
     if (entry.entityType === 'task') {
       if (entry.action === 'created') {

@@ -138,6 +138,21 @@ describe('reconstructStateAt', () => {
   });
 });
 
+describe('restoring to an action with several entries', () => {
+  const at = (timestamp, id, entityId) => ({
+    id, timestamp, userId: 'u', action: 'updated', entityType: 'task', entityId,
+    changes: { title: { from: `${entityId} old`, to: `${entityId} new` } },
+  });
+  const history = [at('2026-01-03', 'e3', 'c'), at('2026-01-02', 'e2b', 'b'), at('2026-01-02', 'e2a', 'a')];
+  const current = snap(['a', 'b', 'c'].map(id => task(id, { title: `${id} new` })));
+
+  it.each(['e2a', 'e2b'])('should_keep_the_whole_action_when_restoring_to_%s', (id) => {
+    const restored = reconstructStateAt(id, history, current);
+
+    expect(restored.tasks.map(t => t.title)).toEqual(['a new', 'b new', 'c old']);
+  });
+});
+
 describe('restoring lanes', () => {
   const lane = (id, name = `Lane ${id}`) => ({ id, name });
   const swim = (id, lanes) => team(id, { viewMode: 'swimlane', lanes });
