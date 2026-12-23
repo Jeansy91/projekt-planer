@@ -10,7 +10,7 @@ vi.mock('react-i18next', () => {
 
 afterEach(cleanup);
 
-const setup = async (onGetMfaFactors) => {
+const setup = async (onGetMfaFactors, overrides = {}) => {
   const props = {
     show: false,
     user: { id: 'u1' },
@@ -19,9 +19,11 @@ const setup = async (onGetMfaFactors) => {
     onSignOut: vi.fn(async () => {}),
     onVerifyMfa: vi.fn(async () => ({ error: null })),
     onGetMfaFactors,
+    ...overrides,
   };
-  await act(async () => { render(<AuthModal {...props} />); });
-  return props;
+  let view;
+  await act(async () => { view = render(<AuthModal {...props} />); });
+  return { ...props, rerender: view.rerender };
 };
 
 const click = async (element) => { await act(async () => { fireEvent.click(element); }); };
@@ -50,6 +52,29 @@ describe('AuthModal 2FA challenge', () => {
     fireEvent.change(codeInput(), { target: { value: '123456' } });
     await click(button('settings.security.verify'));
     expect(props.onVerifyMfa).toHaveBeenCalledWith('f1', '123456');
+  });
+
+  it('should retry the 2FA check itself when that failed', async () => {
+    const load = vi.fn(async () => []);
+    const onRetryMfaCheck = vi.fn(async () => {});
+    await setup(load, { onRetryMfaCheck });
+    expect(screen.queryByText('auth.mfaLoadFailed')).not.toBeNull();
+    expect(button('a11y.close')).toBeNull();
+    await click(button('auth.retry'));
+    expect(onRetryMfaCheck).toHaveBeenCalledTimes(1);
+    expect(load).not.toHaveBeenCalled();
+  });
+
+  it('should ask for the code once the repeated check asks for 2FA', async () => {
+    const { rerender, ...props } = await setup(vi.fn(async () => verified), { onRetryMfaCheck: vi.fn() });
+    await act(async () => { rerender(<AuthModal {...props} onRetryMfaCheck={undefined} />); });
+    expect(codeInput()).not.toBeNull();
+  });
+
+  it('should close once the repeated check needs no 2FA', async () => {
+    const { rerender, ...props } = await setup(vi.fn(), { onRetryMfaCheck: vi.fn() });
+    await act(async () => { rerender(<AuthModal {...props} mfaRequired={false} onRetryMfaCheck={undefined} />); });
+    expect(screen.queryByTestId('auth-modal')).toBeNull();
   });
 
   it('should allow signing out when the factors cannot be loaded', async () => {

@@ -8,6 +8,15 @@ export const useAuth = () => {
   const [loading, setLoading] = useState(true);
   const [passwordRecovery, setPasswordRecovery] = useState(false);
   const [mfaRequired, setMfaRequired] = useState(false);
+  const [mfaCheckFailed, setMfaCheckFailed] = useState(false);
+  // Only the newest auth event may change the state
+  const eventSeqRef = useRef(0);
+  const sessionRef = useRef(null);
+  // User held in state, and user whose 2FA status is known
+  const publishedIdRef = useRef(null);
+  const checkedIdRef = useRef(null);
+  // Token of the session restored at startup; it is dropped if 2FA is missing
+  const restoredTokenRef = useRef(null);
   const recoveryHandledRef = useRef(false);
   const mfaJustVerifiedRef = useRef(false);
 
@@ -26,6 +35,107 @@ export const useAuth = () => {
     return created;
   }, []);
 
+  const forgetUser = useCallback(() => {
+    publishedIdRef.current = null;
+    checkedIdRef.current = null;
+    setUser(null);
+    setProfile(null);
+    setMfaRequired(false);
+    setMfaCheckFailed(false);
+  }, []);
+
+  const clearAuth = useCallback(() => {
+    eventSeqRef.current += 1;
+    sessionRef.current = null;
+    forgetUser();
+    setLoading(false);
+  }, [forgetUser]);
+
+  // Synchronous up to the first query, see onAuthStateChange below
+  const handleSession = useCallback((event, session) => {
+    const u = session?.user;
+    if (!u) {
+      clearAuth();
+      return Promise.resolve();
+    }
+    const seq = ++eventSeqRef.current;
+    const isLatest = () => seq === eventSeqRef.current;
+    sessionRef.current = session;
+    if (event === 'INITIAL_SESSION') restoredTokenRef.current = session.access_token;
+
+    const publish = (required, failed) => {
+      publishedIdRef.current = u.id;
+      setUser(u);
+      setMfaRequired(required);
+      setMfaCheckFailed(failed);
+    };
+    const settle = (required) => {
+      checkedIdRef.current = u.id;
+      publish(required, false);
+    };
+
+    const wasMfaJustVerified = event === 'MFA_CHALLENGE_VERIFIED' && mfaJustVerifiedRef.current;
+    if (wasMfaJustVerified) {
+      mfaJustVerifiedRef.current = false;
+      settle(false);
+    } else if (publishedIdRef.current === u.id) {
+      // Already on screen (e.g. token refresh): no flicker while checking again
+      setUser(u);
+    } else {
+      // Not signed in before the check is done, and nothing of a previous account stays
+      forgetUser();
+    }
+
+    // Defer all Supabase queries to break out of the lock
+    return (async () => {
+      try {
+        if (!wasMfaJustVerified) {
+          let aal = null;
+          try {
+            const { data, error } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
+            if (error) throw error;
+            aal = data;
+          } catch (err) {
+            console.error('MFA check failed:', err);
+          }
+          if (!isLatest()) return;
+
+          if (!aal) {
+            // Unknown is not "no 2FA". An earlier answer for this user stays valid.
+            if (checkedIdRef.current !== u.id) {
+              publish(true, true);
+              return;
+            }
+          } else if (aal.nextLevel === 'aal2' && aal.currentLevel === 'aal1') {
+            if (session.access_token === restoredTokenRef.current) {
+              await supabase.auth.signOut();
+              clearAuth();
+              return;
+            }
+            settle(true);
+          } else {
+            settle(false);
+          }
+        }
+        const p = await fetchOrCreateProfile(u);
+        if (!isLatest()) return;
+        setProfile(p);
+        if (p?.email) {
+          await supabase.rpc('resolve_pending_invites', { p_user_id: u.id, p_email: p.email });
+        }
+      } catch (err) {
+        console.error('Auth state post-processing failed:', err);
+      } finally {
+        if (isLatest()) setLoading(false);
+      }
+    })();
+  }, [fetchOrCreateProfile, forgetUser, clearAuth]);
+
+  const retryMfaCheck = useCallback(
+    () => handleSession('MFA_CHECK_RETRY', sessionRef.current),
+    [handleSession],
+  );
+
   useEffect(() => {
     if (!isSupabaseConfigured) { setLoading(false); return; }
 
@@ -34,60 +144,16 @@ export const useAuth = () => {
     // callbacks via Promise.all — if the callback is async and makes Supabase
     // queries inside, those queries queue behind the lock held by the caller
     // (e.g. mfa.verify), causing a deadlock. All Supabase queries are deferred
-    // to a fire-and-forget IIFE instead.
+    // to a fire-and-forget IIFE in handleSession instead.
     const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
       if (event === 'PASSWORD_RECOVERY' && !recoveryHandledRef.current) {
         setPasswordRecovery(true);
       }
-      const u = session?.user ?? null;
-      setUser(u);
-
-      if (u) {
-        const wasMfaJustVerified = mfaJustVerifiedRef.current;
-        if (wasMfaJustVerified) {
-          mfaJustVerifiedRef.current = false;
-          setMfaRequired(false);
-        }
-
-        // Defer all Supabase queries to break out of the lock
-        (async () => {
-          try {
-            if (!wasMfaJustVerified) {
-              const { data: aal } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
-              if (aal?.nextLevel === 'aal2' && aal?.currentLevel === 'aal1') {
-                if (event === 'INITIAL_SESSION') {
-                  await supabase.auth.signOut();
-                  setUser(null);
-                  setProfile(null);
-                  setMfaRequired(false);
-                  setLoading(false);
-                  return;
-                }
-                setMfaRequired(true);
-              } else {
-                setMfaRequired(false);
-              }
-            }
-            const p = await fetchOrCreateProfile(u);
-            setProfile(p);
-            if (p?.email) {
-              await supabase.rpc('resolve_pending_invites', { p_user_id: u.id, p_email: p.email });
-            }
-          } catch (err) {
-            console.error('Auth state post-processing failed:', err);
-          } finally {
-            setLoading(false);
-          }
-        })();
-      } else {
-        setProfile(null);
-        setMfaRequired(false);
-        setLoading(false);
-      }
+      handleSession(event, session);
     });
 
     return () => subscription.unsubscribe();
-  }, [fetchOrCreateProfile]);
+  }, [handleSession]);
 
   const checkEmailExists = useCallback(async (email) => {
     if (!supabase) return { exists: false, error: null };
@@ -154,10 +220,8 @@ export const useAuth = () => {
   const signOut = useCallback(async () => {
     if (!supabase) return;
     await supabase.auth.signOut();
-    setUser(null);
-    setProfile(null);
-    setMfaRequired(false);
-  }, []);
+    clearAuth();
+  }, [clearAuth]);
 
   const updateProfile = useCallback(async (updates) => {
     if (!supabase || !user) return;
@@ -197,10 +261,9 @@ export const useAuth = () => {
     if (!supabase || !user) return { error: 'not_configured' };
     const { errorCode } = await invokeFunction('delete-account', { password });
     if (errorCode) return { error: errorCode };
-    setUser(null);
-    setProfile(null);
+    clearAuth();
     return { error: null };
-  }, [user]);
+  }, [user, clearAuth]);
 
   // MFA helpers
   // Enrollment uses edge function (bypasses mfa_allow_low_aal restriction)
@@ -251,6 +314,8 @@ export const useAuth = () => {
     // Only fully authenticated if no MFA challenge pending
     isAuthenticated: !!user && !mfaRequired,
     mfaRequired,
+    mfaCheckFailed,
+    retryMfaCheck,
     isSupabaseConfigured,
     passwordRecovery,
     checkEmailExists,
