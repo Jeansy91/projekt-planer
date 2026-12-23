@@ -103,7 +103,8 @@ export const useDragDrop = ({
       startY: e.clientY,
       sourceContainer,
       originalLaneId: task.laneId || null,
-      originalTeamId: task.teamId || null
+      originalTeamId: task.teamId || null,
+      touchTarget: e.touchTarget
     });
   };
 
@@ -203,17 +204,21 @@ export const useDragDrop = ({
       handleMouseUp({ clientX: touch?.clientX ?? 0, clientY: touch?.clientY ?? 0 });
     };
 
+    // Touch events stay with the element the finger started on. The preview can
+    // remove it from the DOM (staging -> lane), so they no longer reach window.
+    const touchSource = dragState.touchTarget || window;
+
     window.addEventListener('mousemove', handleMouseMove);
     window.addEventListener('mouseup', handleMouseUp);
-    window.addEventListener('touchmove', handleTouchMove, { passive: false });
-    window.addEventListener('touchend', handleTouchEnd);
+    touchSource.addEventListener('touchmove', handleTouchMove, { passive: false });
+    touchSource.addEventListener('touchend', handleTouchEnd);
 
     return () => {
       document.removeEventListener('selectstart', preventSelect);
       window.removeEventListener('mousemove', handleMouseMove);
       window.removeEventListener('mouseup', handleMouseUp);
-      window.removeEventListener('touchmove', handleTouchMove);
-      window.removeEventListener('touchend', handleTouchEnd);
+      touchSource.removeEventListener('touchmove', handleTouchMove);
+      touchSource.removeEventListener('touchend', handleTouchEnd);
     };
   }, [dragState, weeksShown, setTasks, tasks, teams, containerWidth, dragPreview, hoverTarget]);
 
@@ -223,7 +228,7 @@ export const useDragDrop = ({
     e.preventDefault();
     const touch = e.touches[0];
     handleMouseDown(
-      { clientX: touch.clientX, clientY: touch.clientY, ctrlKey: false, metaKey: false, stopPropagation: () => {}, preventDefault: () => {} },
+      { clientX: touch.clientX, clientY: touch.clientY, touchTarget: e.target, ctrlKey: false, metaKey: false, stopPropagation: () => {}, preventDefault: () => {} },
       task, type, selectedTaskIds
     );
   };
