@@ -183,3 +183,20 @@ test('should_scroll_calendar_forward_when_shift_wheel_used_on_mac', async ({ pag
   const newKW = await getFirstKW();
   expect(newKW).toBeGreaterThan(initialKW);
 });
+
+test('should_keep_density_when_another_project_is_opened', async ({ page }) => {
+  await setupProject(page);
+  await page.click('[data-testid="density-btn"]');
+  await page.click('[data-testid="density-option-dense"]');
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('user_density'))).toBe('2');
+
+  await page.evaluate(() => localStorage.setItem('planner_project_other', JSON.stringify(
+    { id: 'other', title: 'Other', teams: [], tasks: [], density: 0, viewStartDate: new Date().toISOString(), weeksShown: 12 })));
+  await page.goto('/project/other');
+  await page.click('[data-testid="add-task-null"]');
+  await page.fill('[data-testid="task-name-input"]', 'Still Dense');
+  await page.keyboard.press('Enter');
+
+  expect((await page.locator('[data-task-id]').boundingBox()).height).toBe(22);
+  expect(await page.evaluate(() => localStorage.getItem('user_density'))).toBe('2');
+});
