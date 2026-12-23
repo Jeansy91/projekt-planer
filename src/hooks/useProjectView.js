@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { fingerprint } from '../utils/cloudSyncCore';
-import { getWeekNumber, getDateOfISOWeek } from '../utils/dateUtils';
+import { mondayOf } from '../utils/dateUtils';
 
 // Per-user, per-project **View** (docs/glossary.md → View, ADR-0002). Owns the local
 // state and the debounced cloud write to `user_project_settings`. The cloud
@@ -15,10 +15,7 @@ import { getWeekNumber, getDateOfISOWeek } from '../utils/dateUtils';
 
 const DEBOUNCE = 500;
 
-const getCurrentWeekMonday = () => {
-  const today = new Date();
-  return getDateOfISOWeek(getWeekNumber(today), today.getFullYear()).toISOString();
-};
+const getCurrentWeekMonday = () => mondayOf(new Date()).toISOString();
 
 export const useProjectViewState = () => {
   const [viewStartDate, setViewStartDate] = useState(getCurrentWeekMonday);
