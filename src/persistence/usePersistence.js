@@ -23,17 +23,18 @@ export const usePersistence = ({
   includeHistoryInFile,
 }) => {
   const adapterRef = useRef(null);
-  const prevTypeRef = useRef(null);
-  const prevFileHandleRef = useRef(null);
-  const prevIncludeHistoryRef = useRef(null);
 
-  if (prevTypeRef.current !== storageType || prevFileHandleRef.current !== fileHandle || prevIncludeHistoryRef.current !== includeHistoryInFile) {
-    adapterRef.current?.destroy();
-    adapterRef.current = createAdapter(storageType, { fileHandle, setSaveStatus, includeHistoryInFile });
-    prevTypeRef.current = storageType;
-    prevFileHandleRef.current = fileHandle;
-    prevIncludeHistoryRef.current = includeHistoryInFile;
-  }
+  // Declared before the save effect, so that effect already sees the new adapter.
+  // The cleanup writes a pending save to the target it was scheduled for, on a
+  // change of target and on unmount. A file write keeps running after unmount.
+  useEffect(() => {
+    const adapter = createAdapter(storageType, { fileHandle, setSaveStatus, includeHistoryInFile });
+    adapterRef.current = adapter;
+    return () => {
+      adapter?.flush();
+      adapter?.destroy();
+    };
+  }, [storageType, fileHandle, includeHistoryInFile]);
 
   const { projectId, projectTitle, tasks, teams, unassignedGroupCollapsed, viewStartDate, weeksShown, density, history } = state;
   useEffect(() => {
@@ -49,9 +50,5 @@ export const usePersistence = ({
       window.removeEventListener('beforeunload', handler);
       window.removeEventListener('focus', handler);
     };
-  }, []);
-
-  useEffect(() => {
-    return () => adapterRef.current?.destroy();
   }, []);
 };

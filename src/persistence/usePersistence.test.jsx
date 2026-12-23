@@ -1,0 +1,95 @@
+// @vitest-environment jsdom
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { useEffect, useState } from 'react';
+import { act, cleanup, render, renderHook } from '@testing-library/react';
+import { usePersistence } from './usePersistence';
+import { loadProjectFromLS, loadProjectList, deleteProjectFromLS } from '../utils/localStorage';
+
+vi.mock('../utils/historyDB', () => ({ saveHistory: vi.fn(async () => {}), deleteHistory: vi.fn(async () => {}) }));
+
+const stateWith = (projectTitle) => ({ projectId: 'P1', projectTitle, tasks: [], teams: [] });
+
+const fakeFileHandle = () => {
+  const writes = [];
+  return {
+    writes,
+    createWritable: async () => ({ write: async (data) => { writes.push(JSON.parse(data)); }, close: async () => {} }),
+  };
+};
+
+const renderPersistence = (props) => renderHook((p) => usePersistence(p), {
+  initialProps: {
+    state: stateWith('Plan'), storageType: 'local', fileHandle: null,
+    setSaveStatus: vi.fn(), initialLoadDone: { current: true }, includeHistoryInFile: false,
+    ...props,
+  },
+});
+
+describe('usePersistence — pending saves', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    localStorage.clear();
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.useRealTimers();
+  });
+
+  it('should_write_a_pending_save_when_unmounted', () => {
+    const { unmount } = renderPersistence();
+    unmount();
+    expect(loadProjectFromLS('P1')?.title).toBe('Plan');
+  });
+
+  it('should_write_before_the_next_view_reads_the_project_list', () => {
+    let leave;
+    let listed;
+    const Project = () => {
+      usePersistence({
+        state: stateWith('Plan'), storageType: 'local', fileHandle: null,
+        setSaveStatus: () => {}, initialLoadDone: { current: true },
+      });
+      return null;
+    };
+    const Router = () => {
+      const [isHome, setIsHome] = useState(false);
+      leave = () => setIsHome(true);
+      useEffect(() => { if (isHome) listed = loadProjectList(); }, [isHome]);
+      return isHome ? null : <Project />;
+    };
+    render(<Router />);
+    act(() => leave());
+    expect(listed.map(p => p.title)).toEqual(['Plan']);
+  });
+
+  it('should_not_bring_back_a_project_deleted_after_leaving', () => {
+    const { unmount } = renderPersistence();
+    unmount();
+    deleteProjectFromLS('P1');
+    vi.advanceTimersByTime(5000);
+    expect(loadProjectFromLS('P1')).toBeNull();
+  });
+
+  it('should_complete_a_pending_file_write_when_unmounted', async () => {
+    const fileHandle = fakeFileHandle();
+    const { unmount } = renderPersistence({ storageType: 'file', fileHandle });
+    unmount();
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(fileHandle.writes.map(w => w.projectTitle)).toEqual(['Plan']);
+  });
+
+  it('should_write_a_pending_save_to_the_previous_target_when_the_target_changes', async () => {
+    const first = fakeFileHandle();
+    const second = fakeFileHandle();
+    const props = {
+      state: stateWith('Plan'), storageType: 'file', fileHandle: first,
+      setSaveStatus: vi.fn(), initialLoadDone: { current: true }, includeHistoryInFile: false,
+    };
+    const { rerender } = renderPersistence(props);
+    rerender({ ...props, fileHandle: second });
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(first.writes).toHaveLength(1);
+    expect(second.writes).toHaveLength(0);
+  });
+});
