@@ -34,6 +34,16 @@ export const loadHistory = async (projectId) => {
   });
 };
 
+// File handles of opened files share the store under their own keys, which needs no schema change
+const fileHandleKey = (projectId) => `fileHandle:${projectId}`;
+
+export const saveFileHandle = (projectId, handle) => saveHistory(fileHandleKey(projectId), handle);
+
+export const loadFileHandle = async (projectId) => {
+  const stored = await loadHistory(fileHandleKey(projectId));
+  return stored.getFile ? stored : null;
+};
+
 export const deleteHistory = async (projectId) => {
   const db = await openDB();
   return new Promise((resolve, reject) => {

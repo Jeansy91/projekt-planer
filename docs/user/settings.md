@@ -31,7 +31,7 @@ Choose the default row height: **Comfortable**, **Compact** or **Dense**. This i
 
 ### Change email
 
-Enter the new address under **New Email Address** and click **Update Email**. A confirmation link is sent to the new address.
+Enter the new address under **New Email Address** and click **Update Email**, then confirm with your current password. The new address takes effect immediately; no confirmation email is sent. Use it the next time you sign in.
 
 ### Change password
 
