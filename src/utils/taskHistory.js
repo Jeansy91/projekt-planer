@@ -1,7 +1,5 @@
-import { detectChanges, stampEntries } from './historyCore';
+import { detectChanges, stampEntries, MAX_HISTORY } from './historyCore';
 import { loadHistory, saveHistory } from './historyDB';
-
-const MAX_HISTORY = 200;
 
 /** History entries for one Task changed outside the project view. `before` is null for a new Task. */
 export const taskHistoryEntries = (before, after, userId) =>

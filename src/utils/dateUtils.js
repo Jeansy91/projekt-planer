@@ -28,3 +28,10 @@ export const isDateKey = (value) =>
 /** Monday of the week containing `date`, at local midnight. */
 export const mondayOf = (date) =>
   new Date(date.getFullYear(), date.getMonth(), date.getDate() - ((date.getDay() + 6) % 7));
+
+/** ISO timestamp of the current week's Monday: the default start of the View. */
+export const getCurrentWeekMonday = () => mondayOf(new Date()).toISOString();
+
+export const MS_PER_WEEK = 7 * 24 * 60 * 60 * 1000;
+
+export const dateLocale = (language) => (language === 'en' ? 'en-GB' : 'de-DE');

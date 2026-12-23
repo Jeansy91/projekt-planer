@@ -2,9 +2,7 @@ import { useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import { loadProjectFromLS, deleteProjectFromLS, loadProjectList } from '../utils/localStorage';
 import { validateProject } from '../utils/validateProject';
-import { mondayOf } from '../utils/dateUtils';
-
-const getCurrentWeekMonday = () => mondayOf(new Date()).toISOString();
+import { getCurrentWeekMonday } from '../utils/dateUtils';
 
 // Project lifecycle — newProject / openProject / openFile / importFromJson /
 // exportProject. Bulk loads go through the `replaceProject` seam (ADR-0002

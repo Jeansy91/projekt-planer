@@ -1,8 +1,7 @@
 import { useRef, useCallback, useState, useEffect } from 'react';
-import { detectChanges, reconstructStateAt, stampEntries } from '../utils/historyCore';
+import { detectChanges, reconstructStateAt, stampEntries, MAX_HISTORY } from '../utils/historyCore';
 
 const MAX_UNDO = 50;
-const MAX_HISTORY = 200;
 const DEBOUNCE_MS = 800;
 
 export const useUndoRedo = (tasks, teams, setTasks, setTeams, projectId, projectTitle, setProjectTitle, setHistory, user, onHistoryCommit, onHistoryDelete, historyRef) => {
