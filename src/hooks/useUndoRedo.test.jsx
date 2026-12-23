@@ -67,6 +67,46 @@ describe('useUndoRedo — debounced commits', () => {
     expect(result.current.history).toHaveLength(0);
   });
 
+  it('should_record_the_next_change_after_a_suppressed_update_that_changed_nothing', () => {
+    const { result } = setup({ initialTasks: [task('a', { title: 'A' })] });
+    act(() => {
+      result.current.undo.suppressDetection();
+      result.current.setTasks(prev => prev);
+    });
+    act(() => { result.current.setTasks([task('a', { title: 'B' })]); });
+    act(() => { vi.advanceTimersByTime(900); });
+
+    expect(result.current.history).toHaveLength(1);
+    expect(result.current.undo.undoDepth).toBe(1);
+  });
+
+  it('should_keep_a_pending_change_when_an_update_that_changes_nothing_is_suppressed', () => {
+    const { result } = setup({ initialTasks: [task('a', { title: 'A' })] });
+    act(() => { result.current.setTasks([task('a', { title: 'B' })]); });
+    act(() => {
+      result.current.undo.suppressDetection();
+      result.current.setTasks(prev => prev);
+    });
+    act(() => { vi.advanceTimersByTime(900); });
+
+    expect(result.current.history).toHaveLength(1);
+    expect(result.current.history[0].changes.title).toEqual({ from: 'A', to: 'B' });
+  });
+
+  it('should_suppress_only_the_automatic_change_while_a_change_is_pending', () => {
+    const { result } = setup({ initialTasks: [task('a', { title: 'A' })] });
+    act(() => { result.current.setTasks([task('a', { title: 'B' })]); });
+    act(() => {
+      result.current.undo.suppressDetection();
+      result.current.setTasks(prev => [...prev, task('remote')]);
+    });
+    act(() => { vi.advanceTimersByTime(900); });
+
+    expect(result.current.history).toHaveLength(1);
+    expect(result.current.history[0]).toMatchObject({ entityId: 'a', changes: { title: { from: 'A', to: 'B' } } });
+    expect(result.current.undo.undoDepth).toBe(1);
+  });
+
   it('flushPending commits without waiting for the debounce', () => {
     const { result } = setup();
     act(() => { result.current.setTasks([task('a')]); });
