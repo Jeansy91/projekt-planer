@@ -453,3 +453,86 @@ describe('cloudSyncCoordinator — partially successful flush', () => {
     expect(mutators.state().tasks[0].title).toBe('theirs');
   });
 });
+
+describe('cloudSyncCoordinator — resending unsaved changes', () => {
+  useQuietFakeTimers();
+
+  const failedTaskEdit = async (options) => {
+    const app = makeApp({ tasks: [mkTask('a')], teams: [mkTeam('t1')], ...options });
+    app.sbProject.upsertTask.mockImplementation(offline);
+    app.edit('task', [mkTask('a', { title: 'mine' })]);
+    await settle();
+    app.sbProject.upsertTask.mockReset().mockImplementation(async () => {});
+    return app;
+  };
+
+  it('should_resend_failed_tasks_when_a_team_changes', async () => {
+    const { sbProject, edit, onSaveResult } = await failedTaskEdit();
+    edit('team', [mkTeam('t1', { name: 'renamed' })]);
+    await settle();
+
+    expect(written(sbProject.upsertTask)).toEqual(['a']);
+    expect(onSaveResult).toHaveBeenLastCalledWith(true);
+  });
+
+  it('should_resend_failed_tasks_when_the_title_changes', async () => {
+    const { sbProject, edit } = await failedTaskEdit();
+    edit('title', 'New');
+    await settle();
+
+    expect(written(sbProject.upsertTask)).toEqual(['a']);
+  });
+
+  it('should_resend_failed_teams_and_title_when_a_task_changes', async () => {
+    const { sbProject, edit, onSaveResult } = makeApp({ teams: [mkTeam('t1')] });
+    sbProject.upsertTeam.mockImplementation(offline);
+    sbProject.updateProjectSettings.mockImplementation(offline);
+    edit('team', [mkTeam('t1', { name: 'renamed' })]);
+    edit('title', 'New');
+    await settle();
+    sbProject.upsertTeam.mockReset().mockImplementation(async () => {});
+    sbProject.updateProjectSettings.mockReset().mockImplementation(async () => {});
+
+    edit('task', [mkTask('a')]);
+    await settle();
+
+    expect(written(sbProject.upsertTeam)).toEqual(['t1']);
+    expect(sbProject.updateProjectSettings).toHaveBeenCalledWith('P1', { title: 'New' });
+    expect(onSaveResult).toHaveBeenLastCalledWith(true);
+  });
+
+  it('should_not_retry_on_its_own_while_saving_keeps_failing', async () => {
+    const { sbProject, edit } = makeApp({ teams: [mkTeam('t1')] });
+    sbProject.upsertTask.mockImplementation(offline);
+    sbProject.upsertTeam.mockImplementation(offline);
+    sbProject.updateProjectSettings.mockImplementation(offline);
+    edit('team', [mkTeam('t1', { name: 'renamed' })]);
+    edit('task', [mkTask('a')]);
+    edit('title', 'New');
+    await vi.advanceTimersByTimeAsync(60_000);
+    const sent = () => [sbProject.upsertTask, sbProject.upsertTeam, sbProject.updateProjectSettings]
+      .map(m => m.mock.calls.length);
+    const after = sent();
+
+    await vi.advanceTimersByTimeAsync(60_000);
+
+    expect(sent()).toEqual(after);
+  });
+
+  it('should_clear_the_save_error_when_the_failed_change_is_undone', async () => {
+    const { edit, onSaveResult, sbProject } = await failedTaskEdit();
+    edit('task', [mkTask('a')]);
+    await settle();
+
+    expect(sbProject.upsertTask).not.toHaveBeenCalled();
+    expect(onSaveResult).toHaveBeenLastCalledWith(true);
+  });
+
+  it('should_not_resend_for_a_viewer_when_something_else_changes', async () => {
+    const { sbProject, edit } = await failedTaskEdit({ canWrite: () => false });
+    edit('team', [mkTeam('t1', { collapsed: true })]);
+    await settle();
+
+    expect(sbProject.upsertTask).not.toHaveBeenCalled();
+  });
+});

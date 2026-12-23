@@ -11,7 +11,9 @@ import {
 // binding around it. See docs/glossary.md → "Cloud sync coordinator".
 //
 // Construction:
-//   createCloudSyncCoordinator({ sbProject, mutators, suppressDetection, onSaveResult })
+//   createCloudSyncCoordinator({ sbProject, mutators, suppressDetection, onSaveResult, canWrite })
+//
+// `canWrite()` is false for viewers: nothing they did not change is sent again.
 //
 // `onSaveResult(allSaved)` is called after each flush; `allSaved` is false while
 // the latest flush of any kind has failed.
@@ -44,7 +46,9 @@ const withRetry = async (fn) => {
   }
 };
 
-export const createCloudSyncCoordinator = ({ sbProject, mutators, suppressDetection, onSaveResult }) => {
+export const createCloudSyncCoordinator = ({
+  sbProject, mutators, suppressDetection, onSaveResult, canWrite = () => true,
+}) => {
   const registry = createPendingFlushRegistry();
 
   // Baselines — last DB-confirmed state per kind. null = not yet initialized.
@@ -290,7 +294,9 @@ export const createCloudSyncCoordinator = ({ sbProject, mutators, suppressDetect
   };
 
   const runTaskFlush = async () => {
-    // Cross-kind ordering: Teams flush before Tasks so FKs resolve.
+    // Cross-kind ordering: Teams flush before Tasks so FKs resolve. Teams that
+    // failed to save go first as well.
+    if (canWrite()) enqueue('team', flushTeams);
     if (inFlight.team) await inFlight.team;
     enqueue('task', flushTasks);
     await inFlight.task;
@@ -333,18 +339,29 @@ export const createCloudSyncCoordinator = ({ sbProject, mutators, suppressDetect
       return;
     }
 
-    if (kind === 'task') {
-      scheduleTaskFlush();
-    } else if (kind === 'team') {
-      enqueue('team', flushTeams);
-    } else if (kind === 'title') {
-      if (current === baselines.title) return;
+    if (kind === 'team') enqueue('team', flushTeams);
+    if (kind === 'title' && current !== baselines.title) {
       registry.add('title', projectId, current);
       scheduleTitleFlush();
     }
+    // A change of any kind also sends what failed to save before. Only changes
+    // and a Resync do so, never a failed flush itself.
+    if (kind === 'task' || canWrite()) scheduleTaskFlush();
+    if (kind !== 'title' && canWrite()) retryTitle();
+  };
+
+  const retryTitle = () => {
+    const pending = latest.title !== null && latest.title !== baselines.title;
+    if ((pending || failing.has('title')) && !timers.titleDebounce) scheduleTitleFlush();
   };
 
   // ─── Receive (DB → local) ───────────────────────────────────────────
+
+  // The state an event leads to counts as seen before React reports it.
+  const keepLatest = (kind, next) => {
+    if (latest[kind] !== null) latest[kind] = next;
+    return next;
+  };
 
   // Task policy.
   const applyTaskEvent = ({ eventType, task, oldId }) => {
@@ -355,7 +372,7 @@ export const createCloudSyncCoordinator = ({ sbProject, mutators, suppressDetect
         if (baselines.task) {
           baselines.task = baselines.task.filter(t => t.id !== id);
         }
-        return prev.filter(t => t.id !== id);
+        return keepLatest('task', prev.filter(t => t.id !== id));
       });
       return;
     }
@@ -378,7 +395,7 @@ export const createCloudSyncCoordinator = ({ sbProject, mutators, suppressDetect
         if (eventType === 'INSERT' && !had) baselines.task = [...baseline, task];
         else if (eventType === 'UPDATE' && had) baselines.task = baseline.map(t => t.id === task.id ? { ...t, ...task } : t);
       }
-      return next;
+      return keepLatest('task', next);
     });
   };
 
@@ -391,7 +408,7 @@ export const createCloudSyncCoordinator = ({ sbProject, mutators, suppressDetect
         if (baselines.team) {
           baselines.team = baselines.team.filter(t => t.id !== id);
         }
-        return prev.filter(t => t.id !== id);
+        return keepLatest('team', prev.filter(t => t.id !== id));
       });
       return;
     }
@@ -432,7 +449,7 @@ export const createCloudSyncCoordinator = ({ sbProject, mutators, suppressDetect
             .sort((a, b) => (a.position ?? 0) - (b.position ?? 0));
         }
       }
-      return next;
+      return keepLatest('team', next);
     });
   };
 
@@ -447,7 +464,7 @@ export const createCloudSyncCoordinator = ({ sbProject, mutators, suppressDetect
             lanes: (t.lanes || []).filter(l => l.id !== id),
           }));
         }
-        return prev.map(t => ({ ...t, lanes: (t.lanes || []).filter(l => l.id !== id) }));
+        return keepLatest('team', prev.map(t => ({ ...t, lanes: (t.lanes || []).filter(l => l.id !== id) })));
       });
       return;
     }
@@ -498,7 +515,7 @@ export const createCloudSyncCoordinator = ({ sbProject, mutators, suppressDetect
       if (baselines.team) {
         baselines.team = next.map(t => ({ ...t, lanes: [...(t.lanes || [])] }));
       }
-      return next;
+      return keepLatest('team', next);
     });
   };
 
@@ -507,6 +524,7 @@ export const createCloudSyncCoordinator = ({ sbProject, mutators, suppressDetect
     if (registry.isEcho('title', projectId, project.title)) return;
     if (baselines.title === project.title) return;
     baselines.title = project.title;
+    if (latest.title !== null) latest.title = project.title;
     mutators.applyTitle(project.title);
   };
 
