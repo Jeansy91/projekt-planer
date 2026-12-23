@@ -1,5 +1,7 @@
 import { describe, it, expect } from 'vitest';
-import { fromDbTask, fromDbTaskChange } from './supabaseMappers';
+import {
+  fromDbTask, fromDbTaskChange, fromDbTeam, fromDbLane, toDbTask, toDbTeam, toDbLane,
+} from './supabaseMappers';
 
 describe('task mapping', () => {
   it('maps todos, due date and done with empty defaults', () => {
@@ -12,5 +14,40 @@ describe('task mapping', () => {
     const task = fromDbTaskChange({ id: 'a', title: 'T' });
     expect(task).not.toHaveProperty('todos');
     expect(task).not.toHaveProperty('notes');
+  });
+});
+
+describe('row mapping', () => {
+  const task = {
+    id: 'task', title: 'T', startDate: '2026-01-05T00:00:00.000Z', duration: 3, color: 'red',
+    teamId: 'team', laneId: 'lane', notes: 'N', position: 4, todos: [{ id: 'todo' }],
+    dueDate: '2026-02-01', done: true,
+  };
+
+  it('round trips a task', () => {
+    expect(fromDbTask(toDbTask(task))).toStrictEqual(task);
+  });
+
+  it('writes empty values for missing optional task fields', () => {
+    expect(toDbTask({ id: 'a' })).toMatchObject({
+      team_id: null, lane_id: null, notes: '', position: 0, todos: [], due_date: null, done: false,
+    });
+  });
+
+  it('round trips a team, apart from the collapsed state that is not written', () => {
+    const team = { id: 'team', name: 'A', color: 'red', icon: 'star', viewMode: 'list' };
+    expect(fromDbTeam({ ...toDbTeam(team), position: 2 }))
+      .toStrictEqual({ ...team, collapsed: undefined, position: 2 });
+  });
+
+  it('writes team defaults', () => {
+    expect(toDbTeam({ id: 'a', name: 'A' }))
+      .toStrictEqual({ id: 'a', name: 'A', color: 'blue', icon: 'users', view_mode: 'gantt' });
+  });
+
+  it('round trips a lane', () => {
+    const lane = { id: 'lane', name: 'L' };
+    expect(fromDbLane({ ...toDbLane(lane), team_id: 'team', position: 1 }))
+      .toStrictEqual({ ...lane, teamId: 'team', position: 1 });
   });
 });

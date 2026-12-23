@@ -1,6 +1,6 @@
 import { useCallback } from 'react';
 import { supabase } from '../utils/supabase';
-import { fromDbTeams, fromDbTasks } from '../utils/supabaseMappers';
+import { fromDbTeams, fromDbTasks, toDbTask, toDbTeam, toDbLane } from '../utils/supabaseMappers';
 import * as members from '../utils/supabaseMembers';
 
 // Throw on Supabase errors so callers (withRetry) can catch and retry
@@ -99,21 +99,7 @@ export const useSupabaseProject = (user) => {
   // Granular operations for realtime sync — all throw on error for retry
   const upsertTask = useCallback(async (task, projectId) => {
     if (!supabase) return;
-    throwOnError(await supabase.from('tasks').upsert({
-      id: task.id,
-      project_id: projectId,
-      title: task.title,
-      start_date: task.startDate,
-      duration: task.duration,
-      color: task.color,
-      team_id: task.teamId || null,
-      lane_id: task.laneId || null,
-      notes: task.notes || '',
-      position: task.position ?? 0,
-      todos: task.todos || [],
-      due_date: task.dueDate || null,
-      done: Boolean(task.done),
-    }), 'upsertTask');
+    throwOnError(await supabase.from('tasks').upsert({ ...toDbTask(task), project_id: projectId }), 'upsertTask');
   }, []);
 
   const removeTask = useCallback(async (taskId) => {
@@ -123,15 +109,7 @@ export const useSupabaseProject = (user) => {
 
   const upsertTeam = useCallback(async (team, projectId, position) => {
     if (!supabase) return;
-    throwOnError(await supabase.from('teams').upsert({
-      id: team.id,
-      project_id: projectId,
-      name: team.name,
-      color: team.color || 'blue',
-      icon: team.icon || 'users',
-      view_mode: team.viewMode || 'gantt',
-      position,
-    }), 'upsertTeam');
+    throwOnError(await supabase.from('teams').upsert({ ...toDbTeam(team), project_id: projectId, position }), 'upsertTeam');
   }, []);
 
   const removeTeam = useCallback(async (teamId) => {
@@ -141,12 +119,7 @@ export const useSupabaseProject = (user) => {
 
   const upsertLane = useCallback(async (lane, teamId, position) => {
     if (!supabase) return;
-    throwOnError(await supabase.from('lanes').upsert({
-      id: lane.id,
-      team_id: teamId,
-      name: lane.name,
-      position,
-    }), 'upsertLane');
+    throwOnError(await supabase.from('lanes').upsert({ ...toDbLane(lane), team_id: teamId, position }), 'upsertLane');
   }, []);
 
   const removeLane = useCallback(async (laneId) => {
@@ -242,12 +215,9 @@ export const useSupabaseProject = (user) => {
     // Upload teams
     if (teams.length > 0) {
       const dbTeams = teams.map((t, i) => ({
+        ...toDbTeam(t),
         id: mapId(t.id),
         project_id: project.id,
-        name: t.name,
-        color: t.color || 'blue',
-        icon: t.icon || 'users',
-        view_mode: t.viewMode || 'gantt',
         position: i,
       }));
       throwOnError(await supabase.from('teams').insert(dbTeams), 'uploadTeams');
@@ -255,9 +225,9 @@ export const useSupabaseProject = (user) => {
       // Upload lanes
       const dbLanes = teams.flatMap(t =>
         (t.lanes || []).map((l, i) => ({
+          ...toDbLane(l),
           id: mapId(l.id),
           team_id: mapId(t.id),
-          name: l.name,
           position: i,
         }))
       );
@@ -269,19 +239,11 @@ export const useSupabaseProject = (user) => {
     // Upload tasks
     if (tasks.length > 0) {
       const dbTasks = tasks.map(t => ({
+        ...toDbTask(t),
         id: mapId(t.id),
         project_id: project.id,
-        title: t.title,
-        start_date: t.startDate,
-        duration: t.duration,
-        color: t.color,
         team_id: mapId(t.teamId),
         lane_id: mapId(t.laneId),
-        notes: t.notes || '',
-        position: t.position ?? 0,
-        todos: t.todos || [],
-        due_date: t.dueDate || null,
-        done: Boolean(t.done),
       }));
       throwOnError(await supabase.from('tasks').insert(dbTasks), 'uploadTasks');
     }
