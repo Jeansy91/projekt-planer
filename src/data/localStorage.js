@@ -22,6 +22,8 @@ export const loadProjectFromLS = (id) => {
   return raw ? JSON.parse(raw) : null;
 };
 
+export const hasProjectInLS = (id) => localStorage.getItem(`${LS_PREFIX}${id}`) !== null;
+
 export const loadProjectList = () =>
   JSON.parse(localStorage.getItem(LS_LIST_KEY) || '[]');
 

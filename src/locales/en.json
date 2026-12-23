@@ -14,7 +14,8 @@
   },
   "saveError": {
     "message": "Your changes could not be saved. Keep this tab open.",
-    "localHint": "The browser storage may be full. Export the project to secure your data."
+    "localHint": "The browser storage may be full. Export the project to secure your data.",
+    "deleted": "This project was deleted in another tab. Changes are no longer saved. Export the project if you want to keep it."
   },
   "offline": {
     "cloudUnavailable": "Cloud projects are temporarily unavailable. Check your internet connection and try again.",

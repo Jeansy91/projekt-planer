@@ -3,7 +3,8 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { useEffect, useState } from 'react';
 import { act, cleanup, render, renderHook } from '@testing-library/react';
 import { usePersistence } from './usePersistence';
-import { loadProjectFromLS, loadProjectList, deleteProjectFromLS } from '../data/localStorage';
+import { loadProjectFromLS, loadProjectList, deleteProjectFromLS, saveProjectToLS } from '../data/localStorage';
+import { saveHistory } from '../data/historyDB';
 
 vi.mock('../data/historyDB', () => ({ saveHistory: vi.fn(async () => {}), deleteHistory: vi.fn(async () => {}) }));
 
@@ -91,5 +92,49 @@ describe('usePersistence — pending saves', () => {
     await vi.advanceTimersByTimeAsync(5000);
     expect(first.writes).toHaveLength(1);
     expect(second.writes).toHaveLength(0);
+  });
+});
+
+describe('usePersistence — project deleted in another tab', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    localStorage.clear();
+    saveHistory.mockClear();
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.useRealTimers();
+  });
+
+  const props = (projectTitle, setSaveStatus) => ({
+    state: { ...stateWith(projectTitle), history: [] }, storageType: 'local', fileHandle: null,
+    setSaveStatus, initialLoadDone: { current: true }, includeHistoryInFile: false,
+  });
+
+  it('should_not_recreate_a_saved_project_and_report_it', () => {
+    const setSaveStatus = vi.fn();
+    const { rerender } = renderPersistence(props('Plan', setSaveStatus));
+    vi.advanceTimersByTime(500);
+    deleteProjectFromLS('P1');
+    saveHistory.mockClear();
+
+    rerender(props('Edited', setSaveStatus));
+    vi.advanceTimersByTime(500);
+
+    expect(loadProjectFromLS('P1')).toBeNull();
+    expect(loadProjectList()).toEqual([]);
+    expect(saveHistory).not.toHaveBeenCalled();
+    expect(setSaveStatus).toHaveBeenLastCalledWith('deleted');
+  });
+
+  it('should_not_recreate_an_opened_project_that_was_not_saved_again_yet', () => {
+    saveProjectToLS('P1', 'Plan', [], []);
+    const { unmount } = renderPersistence(props('Plan', vi.fn()));
+    deleteProjectFromLS('P1');
+    unmount();
+
+    expect(loadProjectFromLS('P1')).toBeNull();
+    expect(loadProjectList()).toEqual([]);
   });
 });

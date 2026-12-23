@@ -37,6 +37,9 @@ export const usePersistence = ({
   }, [storageType, fileHandle, includeHistoryInFile]);
 
   const { projectId, projectTitle, tasks, teams, unassignedGroupCollapsed, viewStartDate, weeksShown, density, history } = state;
+  // An opened project counts as stored before its first save
+  useEffect(() => { adapterRef.current?.watch?.(projectId); }, [projectId, storageType]);
+
   useEffect(() => {
     if (!initialLoadDone?.current) return;
     adapterRef.current?.save(state);
