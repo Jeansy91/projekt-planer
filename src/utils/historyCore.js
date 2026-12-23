@@ -21,6 +21,9 @@ import { fingerprint } from './cloudSyncCore.js';
 //
 // `changes._snapshot` is required on 'deleted' entries to make them reversible
 // cross-session (`reconstructStateAt` reads it to re-materialize the entity).
+// A deleted Lane's snapshot is {id, name, teamId, index}; older entries lack
+// `index`. A Lane moved between Teams is recorded as 'deleted' plus 'created'
+// with the same id and timestamp.
 
 export const TRACKED_TASK_FIELDS = ['title', 'notes', 'color', 'teamId', 'laneId', 'todos', 'dueDate', 'done'];
 // Older Tasks lack these fields; missing counts as empty.
@@ -134,7 +137,7 @@ export const detectChanges = (prev, next, { projectId } = {}) => {
       if (!nextLaneMap.has(lane.id)) {
         entries.push({
           action: 'deleted', entityType: 'lane', entityId: lane.id, entityName: lane.name,
-          changes: { _snapshot: { id: lane.id, name: lane.name, teamId: prevTeam.id } },
+          changes: { _snapshot: { id: lane.id, name: lane.name, teamId: prevTeam.id, index: prevTeam.lanes.indexOf(lane) } },
         });
       }
     }
@@ -173,6 +176,42 @@ export const stampEntries = (rawEntries, { userId, now } = {}) => {
     userId: userId ?? null,
     ...e,
   }));
+};
+
+const hasLane = (team, laneId) => (team.lanes || []).some(l => l.id === laneId);
+
+const withoutLane = (teams, laneId) =>
+  teams.map(t => (hasLane(t, laneId) ? { ...t, lanes: t.lanes.filter(l => l.id !== laneId) } : t));
+
+const revertLaneEntry = (teams, entry, history) => {
+  const isMove = history.some(e =>
+    e.entityType === 'lane' && e.entityId === entry.entityId && e.timestamp === entry.timestamp
+    && e.action !== entry.action && (e.action === 'created' || e.action === 'deleted'));
+
+  if (entry.action === 'created') {
+    // Reverting the 'deleted' half of a move puts the Lane back.
+    return isMove ? teams : withoutLane(teams, entry.entityId);
+  }
+
+  if (entry.action === 'deleted') {
+    const snapshot = entry.changes?._snapshot;
+    if (!snapshot) return teams;
+    const { teamId, index, ...lane } = snapshot;
+    const team = teams.find(t => t.id === teamId);
+    if (!team || hasLane(team, lane.id)) return teams;
+    if (!isMove && teams.some(t => hasLane(t, lane.id))) return teams;
+    return withoutLane(teams, lane.id).map(t => {
+      if (t.id !== teamId) return t;
+      const lanes = [...(t.lanes || [])];
+      lanes.splice(index ?? lanes.length, 0, lane);
+      return { ...t, lanes };
+    });
+  }
+
+  const from = entry.changes?.name?.from;
+  return teams.map(t => (hasLane(t, entry.entityId)
+    ? { ...t, lanes: t.lanes.map(l => (l.id === entry.entityId ? { ...l, name: from } : l)) }
+    : t));
 };
 
 // Reconstruct project state at a specific history entry by reverse-applying
@@ -225,11 +264,17 @@ export const reconstructStateAt = (targetEntryId, history, currentSnapshot) => {
           return reverted;
         });
       }
+    } else if (entry.entityType === 'lane') {
+      teams = revertLaneEntry(teams, entry, history);
     } else if (entry.entityType === 'project' && entry.action === 'updated') {
       const from = entry.changes?.title?.from;
       if (from !== undefined) title = from;
     }
   }
+
+  // E.g. the Team of a deleted Lane could not be restored.
+  const laneIds = new Set(teams.flatMap(t => (t.lanes || []).map(l => l.id)));
+  tasks = tasks.map(t => (t.laneId && !laneIds.has(t.laneId) ? { ...t, laneId: null } : t));
 
   return { tasks, teams, title };
 };
