@@ -178,3 +178,49 @@ describe('usePersistence — leaving with a pending history entry', () => {
     expect(loadProjectFromLS('P1').tasks).toHaveLength(1);
   });
 });
+
+describe('usePersistence — opened file', () => {
+  beforeEach(() => vi.useFakeTimers());
+
+  afterEach(() => {
+    cleanup();
+    vi.useRealTimers();
+  });
+
+  const content = { viewStartDate: '2020-01-06', weeksShown: 8, history: [] };
+  const state = {
+    ...stateWith('Plan'), history: [], viewStartDate: '2025-01-06', weeksShown: 12, density: 0,
+    teams: [{ id: 's', viewMode: 'swimlane' }],
+    tasks: [{ id: 'a', teamId: 's', laneId: null, duration: 1, startDate: '2020-01-06T00:00:00.000Z' }],
+  };
+  const open = () => {
+    const fileHandle = fakeFileHandle();
+    const props = {
+      state, storageType: 'file', fileHandle, openedFile: { handle: fileHandle, content },
+      setSaveStatus: vi.fn(), initialLoadDone: { current: true }, includeHistoryInFile: true,
+    };
+    return { ...renderPersistence(props), props, writes: fileHandle.writes };
+  };
+
+  it('should_not_write_the_file_without_a_change', async () => {
+    const { rerender, unmount, props, writes } = open();
+    // Automatic updates after loading: copied list, rebased staging row, density of the user
+    rerender({ ...props, state: { ...state, density: 1, tasks: [{ ...state.tasks[0], startDate: '2025-01-06T00:00:00.000Z' }] } });
+    await vi.advanceTimersByTimeAsync(5000);
+    window.dispatchEvent(new Event('beforeunload'));
+    unmount();
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(writes).toEqual([]);
+  });
+
+  it('should_keep_the_view_values_of_the_file_until_the_view_changes', async () => {
+    const { rerender, props, writes } = open();
+    rerender({ ...props, state: { ...state, projectTitle: 'Renamed' } });
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(writes.at(-1)).toMatchObject({ projectTitle: 'Renamed', viewStartDate: '2020-01-06', weeksShown: 8, history: [] });
+
+    rerender({ ...props, state: { ...state, weeksShown: 26 } });
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(writes.at(-1)).toMatchObject({ projectTitle: 'Plan', viewStartDate: '2020-01-06', weeksShown: 26 });
+  });
+});

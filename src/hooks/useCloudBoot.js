@@ -10,6 +10,7 @@ export const useCloudBoot = ({
   setCloudOwnerId, setProjectRole, setStorageType,
   viewStartDateIso, openProject, newProject, importFromJson, setFileHandle,
   onAskIncludeHistory,
+  onFileOpened,
   suppressDetection,
   seedTitleBaseline,
 }) => {
@@ -32,8 +33,10 @@ export const useCloudBoot = ({
     try {
       handle = await loadFileHandle(urlProjectId);
       if (handle && await handle.queryPermission({ mode: 'readwrite' }) === 'granted') {
-        importFromJson(JSON.parse(await (await handle.getFile()).text()), urlProjectId);
+        const content = JSON.parse(await (await handle.getFile()).text());
+        importFromJson(content, urlProjectId);
         setFileHandle(handle);
+        onFileOpened?.(handle, content);
         setStorageType('file');
         setIsProjectLoading(false);
         return;
@@ -99,6 +102,7 @@ export const useCloudBoot = ({
         importFromJson(location.state.openFileData, urlProjectId);
         // Restore file handle for auto-save
         setFileHandle(handle);
+        onFileOpened?.(handle, location.state.openFileData);
         setStorageType('file');
       } else {
         // After a reload the state still holds the content as it was when opened: never show that

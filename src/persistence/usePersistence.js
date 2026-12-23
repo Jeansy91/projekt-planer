@@ -6,10 +6,10 @@ import { createFileSystemAdapter } from './fileSystemPersist';
 // Cloud sync lives in useCloudSync and is wired separately — it is not an adapter
 // because it owns bidirectional state (Pending flushes, Echo filter) that has no
 // analogue in the disk adapters.
-const createAdapter = (storageType, { fileHandle, setSaveStatus, includeHistoryInFile }) => {
+const createAdapter = (storageType, { fileHandle, setSaveStatus, includeHistoryInFile, opened }) => {
   switch (storageType) {
     case 'local': return createLocalStorageAdapter(setSaveStatus);
-    case 'file':  return createFileSystemAdapter(fileHandle, setSaveStatus, includeHistoryInFile);
+    case 'file':  return createFileSystemAdapter(fileHandle, setSaveStatus, includeHistoryInFile, opened);
     default:      return null;
   }
 };
@@ -22,6 +22,7 @@ export const usePersistence = ({
   initialLoadDone,
   includeHistoryInFile,
   historyRef,
+  openedFile,
 }) => {
   const adapterRef = useRef(null);
   const savedStateRef = useRef(null);
@@ -30,7 +31,9 @@ export const usePersistence = ({
   // The cleanup writes a pending save to the target it was scheduled for, on a
   // change of target and on unmount. A file write keeps running after unmount.
   useEffect(() => {
-    const adapter = createAdapter(storageType, { fileHandle, setSaveStatus, includeHistoryInFile });
+    // The handle and the loaded state arrive in the same render
+    const opened = openedFile && openedFile.handle === fileHandle ? { content: openedFile.content, state } : null;
+    const adapter = createAdapter(storageType, { fileHandle, setSaveStatus, includeHistoryInFile, opened });
     adapterRef.current = adapter;
     savedStateRef.current = null;
     return () => {
