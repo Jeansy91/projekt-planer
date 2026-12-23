@@ -214,6 +214,12 @@ export const useAuth = () => {
     if (!supabase) return { error: { message: 'Supabase not configured' } };
     const { errorCode } = await invokeFunction('change-email', { newEmail, password });
     if (errorCode) return { error: { message: errorCode } };
+    // The session still holds the old address. The change stands even if renewing it fails.
+    try {
+      await supabase.auth.refreshSession();
+    } catch (err) {
+      console.error('Refreshing the session failed:', err);
+    }
     return { error: null };
   }, []);
 

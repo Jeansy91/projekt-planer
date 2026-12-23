@@ -4,7 +4,7 @@ import { act, renderHook } from '@testing-library/react';
 import { useAuth } from './useAuth';
 
 const sb = vi.hoisted(() => ({
-  getSession: vi.fn(), invoke: vi.fn(), getAal: vi.fn(), signOut: vi.fn(), verify: vi.fn(), profile: vi.fn(), authListener: null,
+  getSession: vi.fn(), invoke: vi.fn(), getAal: vi.fn(), signOut: vi.fn(), verify: vi.fn(), profile: vi.fn(), refresh: vi.fn(), authListener: null,
 }));
 
 vi.mock('../data/supabase', () => {
@@ -23,6 +23,7 @@ vi.mock('../data/supabase', () => {
           return { data: { subscription: { unsubscribe: () => {} } } };
         },
         signOut: sb.signOut,
+        refreshSession: sb.refresh,
         mfa: {
           getAuthenticatorAssuranceLevel: sb.getAal,
           challenge: async () => ({ data: { id: 'c1' }, error: null }),
@@ -65,6 +66,7 @@ beforeEach(() => {
   sb.getAal.mockReset().mockResolvedValue(level('aal1', 'aal1'));
   sb.signOut.mockReset().mockResolvedValue({ error: null });
   sb.verify.mockReset();
+  sb.refresh.mockReset().mockResolvedValue({ error: null });
   sb.profile.mockReset().mockResolvedValue({ data: { id: 'u1' }, error: null });
   withSession();
 });
@@ -404,5 +406,48 @@ describe('useAuth 2FA check', () => {
     await verify(result);
     expect(result.current.mfaRequired).toBe(true);
     expect(result.current.isAuthenticated).toBe(false);
+  });
+});
+
+describe('useAuth updateEmail', () => {
+  const update = async (result) => {
+    let value;
+    await act(async () => { value = await result.current.updateEmail('new@b.c', 'pw'); });
+    return value;
+  };
+
+  it('should show the new address without asking for 2FA again', async () => {
+    sb.getAal.mockResolvedValue(level('aal2', 'aal2'));
+    succeed();
+    const { result, renders } = watch();
+    await emit('SIGNED_IN', { access_token: 't1', user: { id: 'u1', email: 'old@b.c' } });
+    sb.refresh.mockImplementation(async () => {
+      sb.authListener('TOKEN_REFRESHED', { access_token: 't2', user: { id: 'u1', email: 'new@b.c' } });
+      return { error: null };
+    });
+    renders.length = 0;
+    expect(await update(result)).toStrictEqual({ error: null });
+    expect(result.current.user.email).toBe('new@b.c');
+    expect(renders.every((auth) => auth.isAuthenticated && !auth.mfaRequired && !auth.loading)).toBe(true);
+  });
+
+  it.each([
+    ['returns an error', () => sb.refresh.mockResolvedValue({ error: new Error('offline') })],
+    ['throws', () => sb.refresh.mockRejectedValue(new Error('offline'))],
+  ])('should still succeed when renewing the session %s', async (_label, fail) => {
+    succeed();
+    fail();
+    const { result } = watch();
+    await emit('SIGNED_IN');
+    expect(await update(result)).toStrictEqual({ error: null });
+    expect(sb.refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it('should not renew the session when the change is rejected', async () => {
+    dataError();
+    const { result } = watch();
+    await emit('SIGNED_IN');
+    await update(result);
+    expect(sb.refresh).not.toHaveBeenCalled();
   });
 });
