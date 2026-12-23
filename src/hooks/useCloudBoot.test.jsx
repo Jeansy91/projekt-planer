@@ -12,7 +12,7 @@ const deferred = () => {
   return { promise, resolve, reject };
 };
 
-const setup = ({ sbProject, openProject = () => false, state } = {}) => {
+const setup = ({ sbProject, openProject = () => false, importFromJson = vi.fn(), state } = {}) => {
   const calls = [];
   const rec = (name) => (...args) => calls.push([name, ...args]);
   const params = {
@@ -24,7 +24,7 @@ const setup = ({ sbProject, openProject = () => false, state } = {}) => {
     setViewStartDate: rec('setViewStartDate'), setWeeksShown: rec('setWeeksShown'),
     setCloudOwnerId: rec('setCloudOwnerId'), setProjectRole: rec('setProjectRole'),
     setStorageType: rec('setStorageType'),
-    viewStartDateIso: '2025-01-06', openProject, newProject: vi.fn(), importFromJson: vi.fn(),
+    viewStartDateIso: '2025-01-06', openProject, newProject: vi.fn(), importFromJson,
     setFileHandle: vi.fn(), seedTitleBaseline: rec('seedTitleBaseline'),
   };
   const wrapper = ({ children }) => (
@@ -83,5 +83,25 @@ describe('useCloudBoot loading state', () => {
   it('should_not_report_loading_for_a_new_local_project', () => {
     const { result } = setup({ sbProject: {}, state: { newLocal: true } });
     expect(result.current.isProjectLoading).toBe(false);
+  });
+});
+
+describe('useCloudBoot reload with leftover navigation state', () => {
+  it('should_prefer_the_stored_project_over_newLocal_state', () => {
+    const { calls } = setup({ sbProject: {}, openProject: () => true, state: { newLocal: true } });
+    expect(calls).toEqual([['setStorageType', 'local']]);
+  });
+
+  it('should_prefer_the_stored_project_over_importedJson_state', () => {
+    const importFromJson = vi.fn();
+    setup({ sbProject: {}, openProject: () => true, importFromJson, state: { importedJson: { tasks: [] } } });
+    expect(importFromJson).not.toHaveBeenCalled();
+  });
+
+  it.each(['importedJson', 'openFileData'])('should_import_%s_under_the_url_id', (key) => {
+    const importFromJson = vi.fn();
+    const content = { tasks: [] };
+    setup({ sbProject: {}, importFromJson, state: { [key]: content } });
+    expect(importFromJson).toHaveBeenCalledWith(content, 'p1');
   });
 });

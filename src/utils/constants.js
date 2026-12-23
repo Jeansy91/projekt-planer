@@ -20,9 +20,6 @@ export const taskBarStyle = (color) => ({
 export const taskBarTextClass = (color) => `text-${color}-950 dark:text-white`;
 
 export const MIN_WEEKS = 4;
-export const MAX_WEEKS = 52;
-export const ROW_HEIGHT = 36;
-export const ROW_GAP = 8;
 
 export const DENSITY_LEVELS = [
   { key: 'comfortable', rowHeight: 36, rowGap: 8 },
