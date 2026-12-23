@@ -32,7 +32,8 @@ const SecuritySection = ({
   const [passwordSuccess, setPasswordSuccess] = useState(false);
 
   // 2FA
-  const [mfaFactors, setMfaFactors] = useState([]);
+  // undefined = loading, null = could not be loaded
+  const [mfaFactors, setMfaFactors] = useState();
   const [mfaEnrolling, setMfaEnrolling] = useState(null);
   const [mfaCode, setMfaCode] = useState('');
   const [mfaError, setMfaError] = useState('');
@@ -48,8 +49,14 @@ const SecuritySection = ({
   // Password confirm modal
   const [passwordModal, setPasswordModal] = useState(null);
 
+  const loadMfaFactors = useCallback(async () => {
+    setMfaFactors(undefined);
+    const factors = await onGetMfaFactors().catch(() => null);
+    setMfaFactors(factors);
+  }, [onGetMfaFactors]);
+
   useEffect(() => {
-    onGetMfaFactors?.().then(factors => setMfaFactors(factors || []));
+    loadMfaFactors();
   }, []);
 
   const requirePassword = useCallback((title) => {
@@ -129,9 +136,8 @@ const SecuritySection = ({
     }
     setMfaEnrolling(null);
     setMfaCode('');
-    const factors = await onGetMfaFactors();
-    setMfaFactors(factors || []);
-  }, [mfaCode, mfaEnrolling, onVerifyMfa, onGetMfaFactors]);
+    await loadMfaFactors();
+  }, [mfaCode, mfaEnrolling, onVerifyMfa, loadMfaFactors]);
 
   const handleUnenrollMfa = useCallback(async (factorId) => {
     setMfaError('');
@@ -141,9 +147,8 @@ const SecuritySection = ({
       setMfaError(securityErrorMessage(error, t));
       return;
     }
-    const factors = await onGetMfaFactors();
-    setMfaFactors(factors || []);
-  }, [onUnenrollMfa, onGetMfaFactors, requirePassword, t]);
+    await loadMfaFactors();
+  }, [onUnenrollMfa, loadMfaFactors, requirePassword, t]);
 
   // Delete account
   const handleDeleteAccount = useCallback(async () => {
@@ -160,7 +165,7 @@ const SecuritySection = ({
     navigate('/');
   }, [onDeleteAccount, onSignOut, navigate, requirePassword, t]);
 
-  const hasMfa = mfaFactors.some(f => f.status === 'verified');
+  const hasMfa = !!mfaFactors?.some(f => f.status === 'verified');
   const confirmWord = t('settings.security.confirmWord');
 
   return (
@@ -236,7 +241,17 @@ const SecuritySection = ({
             </div>
           </div>
 
-          {hasMfa ? (
+          {mfaFactors === undefined ? null : mfaFactors === null ? (
+            <div role="alert" className="ml-7 space-y-2">
+              <p className="text-xs text-red-500">{t('settings.security.mfaStatusFailed')}</p>
+              <button
+                onClick={loadMfaFactors}
+                className="h-8 px-3 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-600 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 rounded-lg text-xs font-medium transition-colors"
+              >
+                {t('settings.security.retry')}
+              </button>
+            </div>
+          ) : hasMfa ? (
             <div className="ml-7 space-y-2">
               <p className="text-xs text-emerald-600 font-medium flex items-center gap-1"><ShieldCheck size={12} /> {t('settings.security.twoFactorEnabled')}</p>
               {mfaFactors.filter(f => f.status === 'verified').map(f => (

@@ -20,6 +20,7 @@ const AuthModal = ({ show, onClose, user, profile, mfaRequired, passwordRecovery
   const [error, setError] = useState(null);
   const [mfaFactorId, setMfaFactorId] = useState(null);
   const [mfaCode, setMfaCode] = useState('');
+  const [mfaAttempt, setMfaAttempt] = useState(0);
 
   useEffect(() => {
     if (passwordRecovery) {
@@ -35,16 +36,15 @@ const AuthModal = ({ show, onClose, user, profile, mfaRequired, passwordRecovery
       setMfaCode('');
       setError(null);
       setLoading(true);
-      onGetMfaFactors?.().then(factors => {
-        const verified = factors?.filter(f => f.status === 'verified');
-        if (verified?.length > 0) {
-          setMfaFactorId(verified[0].id);
-          setStep('mfa');
-        }
+      // Without a factor the challenge stays up and offers a retry, it is never skipped
+      const showChallenge = (factors) => {
+        setMfaFactorId(factors?.find(f => f.status === 'verified')?.id ?? null);
+        setStep('mfa');
         setLoading(false);
-      }).catch(() => setLoading(false));
+      };
+      onGetMfaFactors?.().then(showChallenge, () => showChallenge(null));
     }
-  }, [mfaRequired, user]);
+  }, [mfaRequired, user, mfaAttempt]);
 
   useEffect(() => {
     if (!show || !initialEmail || user) return;
@@ -178,7 +178,8 @@ const AuthModal = ({ show, onClose, user, profile, mfaRequired, passwordRecovery
 
   const renderStep = () => {
     if (step === 'mfa') {
-      return <MfaStep mfaCode={mfaCode} setMfaCode={setMfaCode} error={error} loading={loading} onSubmit={handleMfaSubmit} onSignOut={handleMfaSignOut} />;
+      return <MfaStep mfaCode={mfaCode} setMfaCode={setMfaCode} error={error} loading={loading} onSubmit={handleMfaSubmit} onSignOut={handleMfaSignOut}
+        onRetry={mfaFactorId ? undefined : () => setMfaAttempt(n => n + 1)} />;
     }
     if (step === 'newPassword') {
       return <NewPasswordStep email={email} password={password} setPassword={setPassword} passwordConfirm={passwordConfirm} setPasswordConfirm={setPasswordConfirm} error={error} loading={loading} onSubmit={handleNewPasswordSubmit} />;
