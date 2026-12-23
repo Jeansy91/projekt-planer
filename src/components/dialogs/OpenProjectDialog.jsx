@@ -2,7 +2,7 @@ import React from 'react';
 import { X, FolderOpen, Upload, Trash2, Cloud, Database, Share2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
-const OpenProjectDialog = ({ show, onClose, localProjects, onLoad, onDelete, onFileInput, onFileOpen, isFileSystemApiSupported, fileInputRef, cloudProjects, onLoadCloud, onDeleteCloud }) => {
+const OpenProjectDialog = ({ show, onClose, localProjects, onLoad, onDelete, onFileOpen, isFileSystemApiSupported, fileInputRef, cloudProjects, onLoadCloud, onDeleteCloud }) => {
   const { t, i18n } = useTranslation();
   const currentLocale = i18n.language === 'en' ? 'en-GB' : 'de-DE';
   if (!show) return null;

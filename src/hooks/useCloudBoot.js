@@ -133,7 +133,7 @@ export const useCloudBoot = ({
       setProjectRole(data.role);
       setTeams(loadedTeams);
       setTasks(data.tasks);
-      // density is loaded by useUserSettings hook, not from project
+      // density is loaded by useUserDensity hook, not from project
       setStorageType('cloud');
       setIsProjectLoading(false);
     }).catch((err) => {

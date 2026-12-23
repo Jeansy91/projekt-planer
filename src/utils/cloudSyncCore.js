@@ -12,12 +12,6 @@ export const fingerprint = (value) => {
   return '{' + keys.map(k => JSON.stringify(k) + ':' + fingerprint(value[k])).join(',') + '}';
 };
 
-const stripVolatile = (task) => {
-  // Strip transient client-side fields that should never participate in equality.
-  // None today, but keeping the seam open.
-  return task;
-};
-
 export const diffTasks = (synced, current) => {
   const addSet = new Map(current.map(t => [t.id, t]));
   const subSet = new Map(synced.map(t => [t.id, t]));
@@ -26,7 +20,7 @@ export const diffTasks = (synced, current) => {
     removed: synced.filter(t => !addSet.has(t.id)),
     updated: current.filter(t => {
       const old = subSet.get(t.id);
-      return old && fingerprint(stripVolatile(old)) !== fingerprint(stripVolatile(t));
+      return old && fingerprint(old) !== fingerprint(t);
     }),
   };
 };
