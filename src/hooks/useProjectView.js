@@ -36,7 +36,8 @@ export const useProjectViewSave = ({
   collapsedTeamIds,
   unassignedCollapsed,
 }) => {
-  const lastFingerprintRef = useRef(null);
+  // The view last seen, together with the project it belongs to
+  const lastSeenRef = useRef(null);
   const timerRef = useRef(null);
   const pendingSaveRef = useRef(null);
 
@@ -46,12 +47,10 @@ export const useProjectViewSave = ({
     const settings = { viewStartDate, weeksShown, collapsedTeamIds, unassignedCollapsed };
     const fp = fingerprint(settings);
 
-    if (lastFingerprintRef.current === null) {
-      lastFingerprintRef.current = fp;
-      return;
-    }
-    if (lastFingerprintRef.current === fp) return;
-    lastFingerprintRef.current = fp;
+    const last = lastSeenRef.current;
+    lastSeenRef.current = { projectId, fp };
+    // The first view of a project is the loaded one, not a change
+    if (last?.projectId !== projectId || last.fp === fp) return;
 
     if (timerRef.current) clearTimeout(timerRef.current);
     // Bound to the project and values it was scheduled for
@@ -69,10 +68,5 @@ export const useProjectViewSave = ({
     if (!timerRef.current) return;
     clearTimeout(timerRef.current);
     pendingSaveRef.current();
-  }, [projectId]);
-
-  useEffect(() => {
-    // Reset fingerprint on project switch so the first save after load is treated as init.
-    lastFingerprintRef.current = null;
   }, [projectId]);
 };

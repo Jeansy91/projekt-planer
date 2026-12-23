@@ -230,3 +230,15 @@ for (const [width, layout] of [[390, 'O'], [700, 'O'], [1024, 'O'], [1041, 'O'],
     expect(await panelLayouts(page)).toBe(layout.repeat(30));
   });
 }
+
+test('should_keep_the_time_range_when_the_side_panel_narrows_the_grid', async ({ page }) => {
+  await page.setViewportSize({ width: 1100, height: 800 });
+  await setupProject(page);
+  await page.click('[data-testid="zoom-btn"]');
+  await page.click('[data-testid="zoom-option-52"]');
+
+  await createAndSelectTask(page, 'Range Task');
+  await page.click('[data-testid="close-details-btn"]');
+
+  await expect(page.locator('[data-testid="zoom-btn"]')).toContainText('52');
+});

@@ -22,9 +22,7 @@ describe('useProjectViewSave — leaving', () => {
     vi.useRealTimers();
   });
 
-  // The first change after opening is taken as the initial state
   const changeView = (rerender) => {
-    rerender({ projectId: 'p1', weeksShown: 16 });
     rerender({ projectId: 'p1', weeksShown: 20 });
   };
 
@@ -46,5 +44,42 @@ describe('useProjectViewSave — leaving', () => {
     rerender({ projectId: 'p2', weeksShown: 20 });
 
     expect(sbProject.saveUserProjectSettings).toHaveBeenCalledExactlyOnceWith(...expected);
+  });
+});
+
+describe('useProjectViewSave — loading', () => {
+  let sbProject;
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    sbProject = { saveUserProjectSettings: vi.fn(async () => {}) };
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.useRealTimers();
+  });
+
+  const settings = (weeksShown) => ({ viewStartDate: '2026-01-05', weeksShown, collapsedTeamIds, unassignedCollapsed: false });
+
+  it('should_save_the_first_change_but_not_the_loaded_view', () => {
+    const { rerender } = renderViewSave(sbProject);
+    vi.advanceTimersByTime(600);
+    expect(sbProject.saveUserProjectSettings).not.toHaveBeenCalled();
+
+    rerender({ projectId: 'p1', weeksShown: 16 });
+    vi.advanceTimersByTime(600);
+    expect(sbProject.saveUserProjectSettings).toHaveBeenCalledExactlyOnceWith('p1', settings(16));
+  });
+
+  it('should_save_the_first_change_but_not_the_loaded_view_after_a_project_switch', () => {
+    const { rerender } = renderViewSave(sbProject);
+    rerender({ projectId: 'p2', weeksShown: 26 });
+    vi.advanceTimersByTime(600);
+    expect(sbProject.saveUserProjectSettings).not.toHaveBeenCalled();
+
+    rerender({ projectId: 'p2', weeksShown: 16 });
+    vi.advanceTimersByTime(600);
+    expect(sbProject.saveUserProjectSettings).toHaveBeenCalledExactlyOnceWith('p2', settings(16));
   });
 });

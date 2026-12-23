@@ -124,11 +124,13 @@ const App = ({ auth, sbProject, theme, onThemeChange, isCloudAvailable, isCloudA
   // Not containerWidth: opening the panel changes it, which would flip the choice back
   const { containerWidth: splitWidth } = useContainerResize(splitContainerRef);
 
+  // Width of the grid without the side panel (2px border): opening the panel must not cut the range
+  const fullGridWidth = splitWidth > 0 ? splitWidth - 2 - scrollbarWidth : 0;
   const maxWeeks = useMemo(() => {
-    if (containerWidth > 0 && containerWidth < 480) return 12;
-    if (containerWidth > 0 && containerWidth < 768) return 26;
+    if (fullGridWidth > 0 && fullGridWidth < 480) return 12;
+    if (fullGridWidth > 0 && fullGridWidth < 768) return 26;
     return 52;
-  }, [containerWidth]);
+  }, [fullGridWidth]);
 
   useEffect(() => {
     if (weeksShown > maxWeeks) setWeeksShown(maxWeeks);

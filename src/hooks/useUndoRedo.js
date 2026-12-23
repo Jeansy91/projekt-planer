@@ -11,6 +11,8 @@ export const useUndoRedo = (tasks, teams, setTasks, setTeams, projectId, project
   const redoStackRef = useRef([]);
 
   const skipDetectionRef = useRef(false);
+  const [suppressions, setSuppressions] = useState(0);
+  const seenStateRef = useRef({ tasks: null, teams: null, title: null });
   const historySnapshotRef = useRef({ tasks: null, teams: null, title: null });
   const debounceRef = useRef(null);
   const pendingStateRef = useRef(null);
@@ -97,8 +99,15 @@ export const useUndoRedo = (tasks, teams, setTasks, setTeams, projectId, project
   }, [projectId]);
 
   useEffect(() => {
+    const seen = seenStateRef.current;
+    seenStateRef.current = { tasks, teams, title: projectTitle };
+
     if (skipDetectionRef.current) {
       skipDetectionRef.current = false;
+      // The suppressed update changed nothing: a pending change stays pending
+      if (seen.tasks === tasks && seen.teams === teams && seen.title === projectTitle) return;
+      // A pending change is from before the automatic one: record it on its own
+      flushPending();
       historySnapshotRef.current = { tasks, teams, title: projectTitle };
       return;
     }
@@ -120,7 +129,7 @@ export const useUndoRedo = (tasks, teams, setTasks, setTeams, projectId, project
       historySnapshotRef.current = pending;
       pendingStateRef.current = null;
     }, DEBOUNCE_MS);
-  }, [tasks, teams, projectTitle]);
+  }, [tasks, teams, projectTitle, suppressions]);
 
   // Commit the pending entry when the project or the page is left. setHistory no
   // longer renders then, so historyRef gets the entry for usePersistence to save.
@@ -193,8 +202,11 @@ export const useUndoRedo = (tasks, teams, setTasks, setTeams, projectId, project
     setVersion(v => v + 1);
   }, [setTasks, setTeams, setProjectTitle, setHistory, projectId]);
 
+  // Call together with the automatic update. The counter runs the detection even
+  // if that update changes nothing, so the flag never swallows a later change.
   const suppressDetection = useCallback(() => {
     skipDetectionRef.current = true;
+    setSuppressions(n => n + 1);
   }, []);
 
   const restoreToEntry = useCallback((entryId) => {

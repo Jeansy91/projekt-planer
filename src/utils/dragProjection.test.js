@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, afterEach } from 'vitest';
 import { projectDrag, reindexGanttPositions } from './dragProjection';
 
 const iso = (d) => new Date(d).toISOString();
@@ -149,5 +149,47 @@ describe('reindexGanttPositions', () => {
     const next = reindexGanttPositions(tasks, null);
     expect(next.find(t => t.id === 'a').position).toBe(0);
     expect(next.find(t => t.id === 'b').position).toBe(5);
+  });
+});
+
+describe('projectDrag — start date of a pushed task across time zones', () => {
+  const timeZone = process.env.TZ;
+  afterEach(() => {
+    if (timeZone === undefined) delete process.env.TZ;
+    else process.env.TZ = timeZone;
+  });
+
+  // Pushes the blocker to the week of 2026-01-12, dates are written as a user in `writer` does
+  const pushInLane = (writer) => {
+    process.env.TZ = writer;
+    const monday = new Date(2026, 0, 5);
+    const lane = { teamId: 'T1', laneId: 'L1' };
+    const next = projectDrag([
+      mkTask('moved', { ...lane, startDate: monday.toISOString() }),
+      mkTask('blocker', { ...lane, startDate: monday.toISOString() }),
+    ], {
+      type: 'move',
+      taskIds: ['moved'],
+      initialStates: [{ id: 'moved', startDate: monday, duration: 1 }],
+      deltaWeeks: 0,
+      sourceContainer: { kind: 'lane', laneId: 'L1' },
+      targetContainer: { kind: 'lane', laneId: 'L1' },
+      teams: [{ id: 'T1', viewMode: 'swimlane', lanes: [{ id: 'L1' }] }],
+    });
+    return new Date(next.find(t => t.id === 'blocker').startDate);
+  };
+
+  const dayIn = (zone, date) => {
+    process.env.TZ = zone;
+    return date.toDateString();
+  };
+
+  it.each([
+    ['America/New_York', ['America/New_York', 'Europe/Berlin']],
+    ['Europe/Berlin', ['Europe/Berlin', 'Europe/London']],
+  ])('should_keep_a_pushed_task_on_monday_when_written_in_%s', (writer, readers) => {
+    const start = pushInLane(writer);
+
+    for (const reader of readers) expect(dayIn(reader, start)).toBe('Mon Jan 12 2026');
   });
 });

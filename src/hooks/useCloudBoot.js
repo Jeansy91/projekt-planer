@@ -133,7 +133,6 @@ export const useCloudBoot = ({
     setIsProjectLoading(true);
     sbProject.loadProject(urlProjectId).then(async (data) => {
       if (!data) { navigate('/', { replace: true }); return; }
-      suppressDetection?.();
 
       // Load per-user view settings (zoom, scroll position, collapsed teams)
       const userSettings = await sbProject.loadUserProjectSettings(urlProjectId);
@@ -157,6 +156,7 @@ export const useCloudBoot = ({
       // project was loading is flushed instead of adopted as the baseline.
       seedTitleBaseline?.(data.id, data.title);
       // Apply everything in one batch so a half loaded project is never shown.
+      suppressDetection?.();
       setProjectId(data.id);
       setProjectTitle(data.title);
       setCloudOwnerId(data.ownerId);

@@ -14,7 +14,7 @@ const deferred = () => {
   return { promise, resolve, reject };
 };
 
-const setup = ({ sbProject, openProject = () => false, importFromJson = vi.fn(), state } = {}) => {
+const setup = ({ sbProject, openProject = () => false, importFromJson = vi.fn(), state, suppressDetection } = {}) => {
   const calls = [];
   const rec = (name) => (...args) => calls.push([name, ...args]);
   const params = {
@@ -28,6 +28,7 @@ const setup = ({ sbProject, openProject = () => false, importFromJson = vi.fn(),
     setStorageType: rec('setStorageType'),
     viewStartDateIso: '2025-01-06', openProject, newProject: vi.fn(), importFromJson,
     setFileHandle: vi.fn(), seedTitleBaseline: rec('seedTitleBaseline'),
+    suppressDetection,
   };
   const wrapper = ({ children }) => (
     <MemoryRouter initialEntries={[{ pathname: '/project/p1', state }]}>{children}</MemoryRouter>
@@ -39,6 +40,18 @@ const setup = ({ sbProject, openProject = () => false, importFromJson = vi.fn(),
 const project = { id: 'p1', title: 'T', ownerId: 'o', role: 'editor', teams: [], tasks: [] };
 
 describe('useCloudBoot loading state', () => {
+  it('should_suppress_detection_only_when_the_loaded_project_is_applied', async () => {
+    const settings = deferred();
+    const sbProject = { loadProject: async () => project, loadUserProjectSettings: () => settings.promise };
+    const suppressDetection = vi.fn();
+    setup({ sbProject, suppressDetection });
+
+    await act(async () => {});
+    expect(suppressDetection).not.toHaveBeenCalled();
+    await act(async () => { settings.resolve(null); });
+    expect(suppressDetection).toHaveBeenCalledOnce();
+  });
+
   it('should_report_loading_until_all_cloud_state_is_applied', async () => {
     const load = deferred();
     const settings = deferred();
