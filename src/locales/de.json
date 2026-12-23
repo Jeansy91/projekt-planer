@@ -351,6 +351,7 @@
       "passwordMismatch": "Die Passwörter stimmen nicht überein.",
       "wrongPassword": "Das eingegebene Passwort ist falsch.",
       "passwordTooShort": "Mindestens 6 Zeichen erforderlich.",
+      "actionFailed": "Das hat nicht geklappt. Bitte versuche es erneut.",
       "twoFactor": "Zwei-Faktor-Authentifizierung",
       "twoFactorDesc": "Schütze dein Konto mit einem zusätzlichen Sicherheitsfaktor.",
       "enable2FA": "2FA aktivieren",

@@ -132,26 +132,22 @@ export const useAuth = () => {
       return { error };
     }
     // Normal flow — enforce old password via edge function
-    const { data, error } = await invokeFunction('change-password', { oldPassword, newPassword });
-    if (error || data?.error) {
-      return { error: { message: data?.error || error?.message } };
-    }
+    const { errorCode } = await invokeFunction('change-password', { oldPassword, newPassword });
+    if (errorCode) return { error: { message: errorCode } };
     return { error: null };
   }, []);
 
   const verifyPassword = useCallback(async (password) => {
     if (!supabase) return { error: 'not_configured' };
-    const { data, error } = await invokeFunction('change-password', { oldPassword: password, verifyOnly: true });
-    if (error || data?.error) return { error: data?.error || error?.message };
+    const { errorCode } = await invokeFunction('change-password', { oldPassword: password, verifyOnly: true });
+    if (errorCode) return { error: errorCode };
     return { error: null };
   }, []);
 
   const updateEmail = useCallback(async (newEmail, password) => {
     if (!supabase) return { error: { message: 'Supabase not configured' } };
-    const { data, error } = await invokeFunction('change-email', { newEmail, password });
-    if (error || data?.error) {
-      return { error: { message: data?.error || error?.message } };
-    }
+    const { errorCode } = await invokeFunction('change-email', { newEmail, password });
+    if (errorCode) return { error: { message: errorCode } };
     return { error: null };
   }, []);
 
@@ -199,15 +195,8 @@ export const useAuth = () => {
 
   const deleteAccount = useCallback(async (password) => {
     if (!supabase || !user) return { error: 'not_configured' };
-    const { data, error } = await invokeFunction('delete-account', { password });
-    if (error || data?.error) {
-      // On non-2xx, invoke returns data=null; the JSON body is in error.context
-      let code = data?.error;
-      if (!code && error?.context?.json) {
-        try { code = (await error.context.json())?.error; } catch { /* ignore */ }
-      }
-      return { error: code || error?.message };
-    }
+    const { errorCode } = await invokeFunction('delete-account', { password });
+    if (errorCode) return { error: errorCode };
     setUser(null);
     setProfile(null);
     return { error: null };
@@ -217,8 +206,8 @@ export const useAuth = () => {
   // Enrollment uses edge function (bypasses mfa_allow_low_aal restriction)
   const enrollMfa = useCallback(async () => {
     if (!supabase) return { error: 'not_configured' };
-    const { data, error } = await invokeFunction('enroll-mfa', { action: 'enroll' });
-    if (error || data?.error) return { error: data?.error || error?.message };
+    const { data, errorCode } = await invokeFunction('enroll-mfa', { action: 'enroll' });
+    if (errorCode) return { error: errorCode };
     return { ...data, error: null };
   }, []);
 
@@ -241,16 +230,16 @@ export const useAuth = () => {
   // List factors via edge function (admin API, bypasses AAL)
   const getMfaFactors = useCallback(async () => {
     if (!supabase) return [];
-    const { data, error } = await invokeFunction('enroll-mfa', { action: 'list' });
-    if (error || data?.error) return [];
+    const { data, errorCode } = await invokeFunction('enroll-mfa', { action: 'list' });
+    if (errorCode) return [];
     return data.factors || [];
   }, []);
 
   // Unenroll via edge function (admin API)
   const unenrollMfa = useCallback(async (factorId) => {
     if (!supabase) return { error: 'not_configured' };
-    const { data, error } = await invokeFunction('enroll-mfa', { action: 'unenroll', factorId });
-    if (error || data?.error) return { error: data?.error || error?.message };
+    const { errorCode } = await invokeFunction('enroll-mfa', { action: 'unenroll', factorId });
+    if (errorCode) return { error: errorCode };
     return { error: null };
   }, []);
 
