@@ -177,6 +177,21 @@ describe('usePersistence — leaving with a pending history entry', () => {
     expect(saveHistory).toHaveBeenLastCalledWith('P1', [expect.objectContaining({ action: 'created', entityId: 'a' })]);
     expect(loadProjectFromLS('P1').tasks).toHaveLength(1);
   });
+
+  it.each(['beforeunload', 'pagehide'])('should_save_the_debounced_entry_once_on_%s', (type) => {
+    const { result, unmount } = renderProject({ current: true });
+    act(() => { result.current.setTasks([{ id: 'a', title: 'A' }]); });
+    act(() => { vi.advanceTimersByTime(600); });
+    vi.mocked(saveHistory).mockClear();
+
+    // Nothing renders while the page unloads
+    window.dispatchEvent(new Event(type));
+    expect(saveHistory).toHaveBeenCalledExactlyOnceWith('P1', [expect.objectContaining({ action: 'created', entityId: 'a' })]);
+
+    act(() => { vi.advanceTimersByTime(5000); });
+    unmount();
+    expect(vi.mocked(saveHistory).mock.lastCall[1]).toHaveLength(1);
+  });
 });
 
 describe('usePersistence — opened file', () => {

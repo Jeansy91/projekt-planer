@@ -122,25 +122,29 @@ export const useUndoRedo = (tasks, teams, setTasks, setTeams, projectId, project
     }, DEBOUNCE_MS);
   }, [tasks, teams, projectTitle]);
 
-  // Flush pending history on focus/beforeunload so entries aren't lost
-  useEffect(() => {
-    const handler = () => flushPending();
-    window.addEventListener('beforeunload', handler);
-    window.addEventListener('focus', handler);
-    return () => {
-      window.removeEventListener('beforeunload', handler);
-      window.removeEventListener('focus', handler);
-    };
+  // Commit the pending entry when the project or the page is left. setHistory no
+  // longer renders then, so historyRef gets the entry for usePersistence to save.
+  const flushOnLeave = useCallback(() => {
+    const entries = flushPending();
+    if (entries && historyRef) historyRef.current = [...entries, ...historyRef.current].slice(0, MAX_HISTORY);
   }, [flushPending]);
 
-  // Commit the pending entry when the project is left. setHistory no longer runs
-  // then, so historyRef gets the entry for usePersistence to save.
-  const flushPendingRef = useRef(flushPending);
-  useEffect(() => { flushPendingRef.current = flushPending; }, [flushPending]);
-  useEffect(() => () => {
-    const entries = flushPendingRef.current();
-    if (entries && historyRef) historyRef.current = [...entries, ...historyRef.current].slice(0, MAX_HISTORY);
-  }, []);
+  // Flush pending history on focus/unload so entries aren't lost. Capture runs
+  // the unload flush before usePersistence saves, whoever registered first.
+  useEffect(() => {
+    window.addEventListener('beforeunload', flushOnLeave, true);
+    window.addEventListener('pagehide', flushOnLeave, true);
+    window.addEventListener('focus', flushPending);
+    return () => {
+      window.removeEventListener('beforeunload', flushOnLeave, true);
+      window.removeEventListener('pagehide', flushOnLeave, true);
+      window.removeEventListener('focus', flushPending);
+    };
+  }, [flushPending, flushOnLeave]);
+
+  const flushOnLeaveRef = useRef(flushOnLeave);
+  useEffect(() => { flushOnLeaveRef.current = flushOnLeave; }, [flushOnLeave]);
+  useEffect(() => () => flushOnLeaveRef.current(), []);
 
   const undo = useCallback(() => {
     flushPending();
