@@ -399,6 +399,7 @@ const ProjectHeader = ({
       </div>
 
       {saveStatus === 'error' && <SaveErrorBanner storageType={storageType} />}
+      {saveStatus === 'deleted' && <SaveErrorBanner message={t('saveError.deleted')} />}
     </header>
   );
 };

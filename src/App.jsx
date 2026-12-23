@@ -102,6 +102,7 @@ const App = ({ auth, sbProject, theme, onThemeChange, isCloudAvailable, isCloudA
   const [pendingHistoryAction, setPendingHistoryAction] = useState(null); // 'export' | 'newFile' | null
   const [cloudOwnerId, setCloudOwnerId] = useState(null);
   const [projectRole, setProjectRole] = useState(null); // 'owner' | 'admin' | 'editor' | 'viewer' | null
+  const [convertFailed, setConvertFailed] = useState(false);
 
   const splitContainerRef = useRef(null);
   const splitDividerRef = useRef(null);
@@ -216,7 +217,8 @@ const App = ({ auth, sbProject, theme, onThemeChange, isCloudAvailable, isCloudA
     historyLoadedRef.current = projectId;
 
     if (storageType === 'local') {
-      loadHistoryFromDB(projectId).then(h => setHistory(h || [])).catch(() => {});
+      // Nothing stored keeps an imported history. The new array triggers the save that stores it.
+      loadHistoryFromDB(projectId).then(h => setHistory(prev => (h.length ? h : [...prev]))).catch(() => {});
     } else if (storageType === 'cloud' && sbProject) {
       sbProject.loadHistory(projectId).then(h => setHistory(h || [])).catch(() => {});
     }
@@ -224,7 +226,7 @@ const App = ({ auth, sbProject, theme, onThemeChange, isCloudAvailable, isCloudA
   }, [storageType, projectId]);
 
   // Load project based on URL parameter
-  const { isProjectLoading, loadFailed } = useCloudBoot({
+  const { isProjectLoading, loadFailed, lostFile } = useCloudBoot({
     urlProjectId, user, sbProject, authLoading, isSupabaseConfigured, isCloudAvailable,
     isCloudAvailabilityChecked,
     setProjectId, setProjectTitle, setTasks, setTeams,
@@ -237,17 +239,26 @@ const App = ({ auth, sbProject, theme, onThemeChange, isCloudAvailable, isCloudA
   });
 
   // Nothing is editable until the project is fully loaded (title, teams and tasks are applied together)
-  const canEdit = !isProjectLoading && !loadFailed && (storageType !== 'cloud' || (projectRole !== 'viewer' && isCloudAvailable));
+  const canEdit = !isProjectLoading && !loadFailed && !lostFile && (storageType !== 'cloud' || (projectRole !== 'viewer' && isCloudAvailable));
 
   useKeyboardShortcuts(tasks, selectedTaskIds, setSelectedTaskIds, showDeleteConfirm, requestDeleteTasks, handleDuplicate, canEdit, undo, redo);
 
+  const convertingRef = useRef(false);
   const handleConvertToCloud = async () => {
-    if (!isCloudAvailable) return;
-    const result = await sbProject.uploadProject(
-      projectTitle, teams, tasks,
-      { viewStartDate: viewStartDateIso, weeksShown, density, unassignedGroupCollapsed }
-    );
-    if (!result) return;
+    if (!isCloudAvailable || convertingRef.current) return;
+    convertingRef.current = true;
+    setConvertFailed(false);
+    let result = null;
+    try {
+      result = await sbProject.uploadProject(
+        projectTitle, teams, tasks,
+        { viewStartDate: viewStartDateIso, weeksShown, density, unassignedGroupCollapsed }
+      );
+    } catch (err) {
+      console.error('Convert to cloud failed:', err);
+    }
+    convertingRef.current = false;
+    if (!result) { setConvertFailed(true); return; }
     const { project, idMap } = result;
 
     // Remap local state to new UUIDs (suppress undo detection for ID remapping)
@@ -423,6 +434,30 @@ const App = ({ auth, sbProject, theme, onThemeChange, isCloudAvailable, isCloudA
     );
   }
 
+  if (lostFile) {
+    const reconnect = async () => {
+      if (await lostFile.handle.requestPermission({ mode: 'readwrite' }) === 'granted') onRetryLoad();
+    };
+    return (
+      <main className="min-h-screen flex flex-col items-center justify-center gap-4 bg-slate-50 dark:bg-slate-900 p-6 text-center">
+        <div role="alert" className="flex flex-col items-center gap-4">
+          <h1 className="text-xl font-bold text-slate-900 dark:text-slate-100">{t('fileReconnect.title')}</h1>
+          <p className="max-w-md text-sm text-slate-500 dark:text-slate-400">{t(lostFile.handle ? 'fileReconnect.message' : 'fileReconnect.lostMessage')}</p>
+        </div>
+        <div className="flex flex-wrap justify-center gap-3">
+          {lostFile.handle && (
+            <button data-testid="reconnect-file-btn" onClick={reconnect} className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700">
+              {t('fileReconnect.reconnect')}
+            </button>
+          )}
+          <button onClick={() => navigate('/')} className="rounded-lg border border-slate-300 dark:border-slate-600 px-4 py-2 text-sm font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800">
+            {t('offline.backToProjects')}
+          </button>
+        </div>
+      </main>
+    );
+  }
+
   if (storageType === 'cloud' && !isCloudAvailable) {
     return (
       <main aria-live="polite" className="min-h-screen flex flex-col items-center justify-center gap-4 bg-slate-50 dark:bg-slate-900 p-6 text-center">
@@ -472,6 +507,12 @@ const App = ({ auth, sbProject, theme, onThemeChange, isCloudAvailable, isCloudA
         canRedo={canRedo}
         undoDepth={undoDepth}
       />
+
+      {convertFailed && (
+        <div className="mb-4 shrink-0">
+          <SaveErrorBanner message={t('cloud.convertFailed')} />
+        </div>
+      )}
 
       <DeleteConfirmDialog show={showDeleteConfirm}
         onClose={cancelDelete} onConfirm={handleConfirmDelete}

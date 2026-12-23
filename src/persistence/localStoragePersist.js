@@ -1,4 +1,4 @@
-import { saveProjectToLS } from '../data/localStorage';
+import { saveProjectToLS, hasProjectInLS } from '../data/localStorage';
 import { saveHistory } from '../data/historyDB';
 
 const DEBOUNCE_MS = 500;
@@ -6,10 +6,16 @@ const DEBOUNCE_MS = 500;
 export const createLocalStorageAdapter = (setSaveStatus) => {
   let timer = null;
   let latestState = null;
+  // Projects known to be stored: if one is gone, it was deleted elsewhere
+  const storedIds = new Set();
 
   const writeNow = () => {
     if (!latestState) return;
     const { projectId, projectTitle, tasks, teams, unassignedGroupCollapsed, viewStartDate, weeksShown, density, history } = latestState;
+    if (storedIds.has(projectId) && !hasProjectInLS(projectId)) {
+      setSaveStatus('deleted');
+      return;
+    }
     try {
       saveProjectToLS(projectId, projectTitle, tasks, teams, { unassignedGroupCollapsed, viewStartDate, weeksShown, density });
     } catch (err) {
@@ -17,6 +23,7 @@ export const createLocalStorageAdapter = (setSaveStatus) => {
       setSaveStatus('error');
       return;
     }
+    storedIds.add(projectId);
     setSaveStatus('idle');
     if (projectId && history) {
       saveHistory(projectId, history).catch(() => {});
@@ -24,6 +31,9 @@ export const createLocalStorageAdapter = (setSaveStatus) => {
   };
 
   return {
+    watch(projectId) {
+      if (hasProjectInLS(projectId)) storedIds.add(projectId);
+    },
     save(state) {
       latestState = state;
       if (timer) clearTimeout(timer);

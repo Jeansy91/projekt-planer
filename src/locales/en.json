@@ -14,7 +14,8 @@
   },
   "saveError": {
     "message": "Your changes could not be saved. Keep this tab open.",
-    "localHint": "The browser storage may be full. Export the project to secure your data."
+    "localHint": "The browser storage may be full. Export the project to secure your data.",
+    "deleted": "This project was deleted in another tab. Changes are no longer saved. Export the project if you want to keep it."
   },
   "offline": {
     "cloudUnavailable": "Cloud projects are temporarily unavailable. Check your internet connection and try again.",
@@ -26,6 +27,12 @@
     "failedTitle": "Project could not be loaded",
     "failedMessage": "Something went wrong while loading. Your saved data has not been changed.",
     "retry": "Try again"
+  },
+  "fileReconnect": {
+    "title": "File no longer connected",
+    "message": "After reloading, the planner needs access to the file again. Your file was not changed. If reconnecting does not work, open it again from the project overview.",
+    "lostMessage": "The connection to the file was lost. Your file was not changed. Open it again from the project overview.",
+    "reconnect": "Reconnect file"
   },
   "landing": {
     "welcome": "Welcome to Project Planner",
@@ -316,7 +323,8 @@
     "noCloudProjects": "No cloud projects found.",
     "newCloudProject": "Cloud Project",
     "newCloudProjectDesc": "Saves to the cloud, shareable with others",
-    "convertToCloud": "Convert to Cloud"
+    "convertToCloud": "Convert to Cloud",
+    "convertFailed": "The project could not be moved to the cloud. It stays on this device. Please try again."
   },
   "settings": {
     "title": "Settings",

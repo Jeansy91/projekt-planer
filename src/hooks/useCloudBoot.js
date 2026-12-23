@@ -1,6 +1,7 @@
 import { useRef, useEffect, useState } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
+import { loadFileHandle } from '../data/historyDB';
 
 export const useCloudBoot = ({
   urlProjectId, user, sbProject, authLoading, isSupabaseConfigured, isCloudAvailable, isCloudAvailabilityChecked,
@@ -23,6 +24,26 @@ export const useCloudBoot = ({
     return !!urlProjectId && !(s?.newLocal || s?.importedJson || s?.newFile || s?.openFileData);
   });
   const [loadFailed, setLoadFailed] = useState(false);
+  // Set when an opened file cannot be read again; without a handle it has to be picked anew
+  const [lostFile, setLostFile] = useState(null);
+
+  const reopenFile = async () => {
+    let handle = null;
+    try {
+      handle = await loadFileHandle(urlProjectId);
+      if (handle && await handle.queryPermission({ mode: 'readwrite' }) === 'granted') {
+        importFromJson(JSON.parse(await (await handle.getFile()).text()), urlProjectId);
+        setFileHandle(handle);
+        setStorageType('file');
+        setIsProjectLoading(false);
+        return;
+      }
+    } catch (error) {
+      console.error('Reading the file again failed:', error);
+    }
+    setLostFile({ handle });
+    setIsProjectLoading(false);
+  };
 
   useEffect(() => {
     if (urlBootDone.current || !urlProjectId) return;
@@ -72,15 +93,17 @@ export const useCloudBoot = ({
     // Handle pre-picked file from landing/dashboard
     if (location.state?.openFileData) {
       urlBootDone.current = true;
-      const handle = window.__pendingFileHandle || null;
+      const handle = window.__pendingFileHandle;
       delete window.__pendingFileHandle;
-      importFromJson(location.state.openFileData, urlProjectId);
       if (handle) {
+        importFromJson(location.state.openFileData, urlProjectId);
         // Restore file handle for auto-save
         setFileHandle(handle);
         setStorageType('file');
       } else {
-        setStorageType('local');
+        // After a reload the state still holds the content as it was when opened: never show that
+        setIsProjectLoading(true);
+        reopenFile();
       }
       return;
     }
@@ -144,5 +167,5 @@ export const useCloudBoot = ({
     });
   }, [urlProjectId, user, sbProject, authLoading, isCloudAvailable, isCloudAvailabilityChecked]);
 
-  return { isProjectLoading, loadFailed };
+  return { isProjectLoading, loadFailed, lostFile };
 };

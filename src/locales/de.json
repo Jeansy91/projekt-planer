@@ -14,7 +14,8 @@
   },
   "saveError": {
     "message": "Änderungen konnten nicht gespeichert werden. Lass diesen Tab geöffnet.",
-    "localHint": "Der Browserspeicher ist möglicherweise voll. Exportiere das Projekt, um deine Daten zu sichern."
+    "localHint": "Der Browserspeicher ist möglicherweise voll. Exportiere das Projekt, um deine Daten zu sichern.",
+    "deleted": "Dieses Projekt wurde in einem anderen Tab gelöscht. Änderungen werden nicht mehr gespeichert. Exportiere das Projekt, wenn du es behalten möchtest."
   },
   "offline": {
     "cloudUnavailable": "Cloud-Projekte sind gerade nicht erreichbar. Prüfe deine Internetverbindung und versuche es erneut.",
@@ -26,6 +27,12 @@
     "failedTitle": "Projekt konnte nicht geladen werden",
     "failedMessage": "Beim Laden ist ein Fehler aufgetreten. Deine gespeicherten Daten wurden nicht verändert.",
     "retry": "Erneut versuchen"
+  },
+  "fileReconnect": {
+    "title": "Datei nicht mehr verbunden",
+    "message": "Nach dem Neuladen braucht der Planer erneut Zugriff auf die Datei. Deine Datei wurde nicht verändert. Klappt das Verbinden nicht, öffne sie erneut über die Projektübersicht.",
+    "lostMessage": "Die Verbindung zur Datei ging verloren. Deine Datei wurde nicht verändert. Öffne sie erneut über die Projektübersicht.",
+    "reconnect": "Datei erneut verbinden"
   },
   "landing": {
     "welcome": "Willkommen beim Projekt-Planer",
@@ -316,7 +323,8 @@
     "noCloudProjects": "Keine Cloud-Projekte gefunden.",
     "newCloudProject": "Cloud-Projekt",
     "newCloudProjectDesc": "Speichert in der Cloud, teilbar mit anderen",
-    "convertToCloud": "In Cloud konvertieren"
+    "convertToCloud": "In Cloud konvertieren",
+    "convertFailed": "Das Projekt konnte nicht in die Cloud übertragen werden. Es bleibt lokal gespeichert. Bitte versuche es erneut."
   },
   "settings": {
     "title": "Einstellungen",
