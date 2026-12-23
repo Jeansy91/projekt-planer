@@ -438,11 +438,12 @@ const createProjectSync = ({
     if (registry.isEcho('task', task.id, task)) return;
 
     suppressDetection?.();
-    mutators.applyTasks(prev => {
+    mutators.applyTasks(once(prev => {
       const existing = prev.find(t => t.id === task.id);
       let next;
       if (eventType === 'INSERT') {
-        next = existing ? prev : [...prev, task];
+        // Missing locally but known to the DB means it was deleted here.
+        next = existing || baselines.task?.some(t => t.id === task.id) ? prev : [...prev, task];
       } else {
         next = existing ? prev.map(t => t.id === task.id ? { ...t, ...task } : t) : prev;
       }
@@ -453,7 +454,7 @@ const createProjectSync = ({
         else if (eventType === 'UPDATE' && had) baselines.task = baseline.map(t => t.id === task.id ? { ...t, ...task } : t);
       }
       return keepLatest('task', next);
-    });
+    }));
   };
 
   // Team policy — handles Team events AND Lane events (Lanes are children).
@@ -477,7 +478,7 @@ const createProjectSync = ({
     mutators.applyTeams(once(prev => {
       const existing = prev.find(t => t.id === team.id);
       const base = baselines.team?.find(t => t.id === team.id);
-      const inserted = eventType === 'INSERT' && !existing;
+      const inserted = eventType === 'INSERT' && !existing && !base;
       const moved = team.position !== positions.get(team.id);
       // A local order that is not saved yet stays.
       const unsavedOrder = orderDirty || (!!baselines.team && isReordered(baselines.team, prev));
@@ -511,16 +512,20 @@ const createProjectSync = ({
       if (registry.isEcho('lane', lane.id, lane)) return;
     }
 
+    // An update of a Lane the DB holds but the local state lost is older than
+    // that local delete.
     suppressDetection?.();
-    mutators.applyTeams(prev => {
+    mutators.applyTeams(once(prev => {
       const owner = prev.find(t => (t.lanes || []).some(l => l.id === lane?.id));
       const existing = owner?.lanes.find(l => l.id === lane.id);
+      const deleted = eventType !== 'DELETE' && !existing
+        && !!baselines.team && collectLanes(baselines.team).has(lane.id);
       const same = existing && owner.id === lane.teamId
         && existing.name === lane.name && existing.position === lane.position;
       // Only this Lane: unsaved local changes must stay out of the baseline.
       if (baselines.team) baselines.team = applyLaneChange(baselines.team, event);
-      return keepLatest('team', same ? prev : applyLaneChange(prev, event));
-    });
+      return keepLatest('team', same || deleted ? prev : applyLaneChange(prev, event));
+    }));
   };
 
   const applyProjectEvent = ({ project }) => {

@@ -1158,3 +1158,41 @@ describe('cloudSyncCoordinator — team order on remote events', () => {
     expect(mutators.state().teams.map(t => t.name)).toEqual(['b', 'A']);
   });
 });
+
+describe('cloudSyncCoordinator — remote update of a locally deleted object', () => {
+  useQuietFakeTimers();
+
+  const lane = { id: 'a', name: 'theirs', teamId: 't1', position: 0 };
+  const teams = [mkTeam('t1', { lanes: [mkLane('a')] }), mkTeam('t2')];
+
+  it('should_keep_an_unsaved_lane_delete', async () => {
+    const { mutators, coord, edit, sbProject } = makeApp({ teams });
+    edit('team', [mkTeam('t1'), teams[1]]);
+
+    coord.onRemoteEvent('lane', { eventType: 'UPDATE', lane });
+    coord.noteLocalChange('team', mutators.state().teams);
+    await settle();
+
+    expect(mutators.state().teams[0].lanes).toEqual([]);
+    expect(written(sbProject.removeLane)).toContain('a');
+  });
+
+  it('should_keep_unsaved_team_and_task_deletes', async () => {
+    const task = mkTask('x', { teamId: 't1' });
+    const { mutators, coord, edit, sbProject } = makeApp({ teams, tasks: [task] });
+    edit('task', []);
+    edit('team', [teams[1]]);
+
+    coord.onRemoteEvent('team', { eventType: 'UPDATE', team: { ...mkTeam('t1'), name: 'theirs', position: 0 } });
+    coord.onRemoteEvent('task', { eventType: 'UPDATE', task: { ...task, title: 'theirs' } });
+    coord.noteLocalChange('team', mutators.state().teams);
+    coord.noteLocalChange('task', mutators.state().tasks);
+    await settle();
+
+    expect(mutators.state().teams.map(t => t.id)).toEqual(['t2']);
+    expect(mutators.state().tasks).toEqual([]);
+    // Sent again if the update arrived while the delete was still running.
+    expect(written(sbProject.removeTeam)).toContain('t1');
+    expect(written(sbProject.removeTask)).toContain('x');
+  });
+});
