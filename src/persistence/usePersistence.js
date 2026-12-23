@@ -8,7 +8,7 @@ import { createFileSystemAdapter } from './fileSystemPersist';
 // analogue in the disk adapters.
 const createAdapter = (storageType, { fileHandle, setSaveStatus, includeHistoryInFile }) => {
   switch (storageType) {
-    case 'local': return createLocalStorageAdapter();
+    case 'local': return createLocalStorageAdapter(setSaveStatus);
     case 'file':  return createFileSystemAdapter(fileHandle, setSaveStatus, includeHistoryInFile);
     default:      return null;
   }

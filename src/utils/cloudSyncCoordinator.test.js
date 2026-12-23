@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { createCloudSyncCoordinator } from './cloudSyncCoordinator';
 
 // Stub sbProject — records ops; resolves immediately.
@@ -219,5 +219,90 @@ describe('cloudSyncCoordinator — title baseline', () => {
 
     // Assert
     expect(sbProject.updateProjectSettings).not.toHaveBeenCalled();
+  });
+});
+
+describe('cloudSyncCoordinator — save result', () => {
+  const task = { id: 'task1', title: 'A', startDate: '2026-01-05', duration: 1, color: 'blue', teamId: null, laneId: null, position: 0 };
+  const team = { id: 't1', name: 'A', color: 'blue', lanes: [] };
+  let coord, sbProject, onSaveResult;
+
+  const fail = async () => { throw new Error('offline'); };
+  const changeTask = async (title) => {
+    coord.noteLocalChange('task', [{ ...task, title }]);
+    await flush();
+  };
+
+  beforeEach(() => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    sbProject = makeStubProject();
+    onSaveResult = vi.fn();
+    coord = createCloudSyncCoordinator({
+      sbProject,
+      mutators: makeInMemoryMutators(),
+      suppressDetection: vi.fn(),
+      onSaveResult,
+    });
+    coord.setProjectId('P1');
+    coord.noteLocalChange('task', [task]);
+    coord.noteLocalChange('team', [team]);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('should_report_failure_after_retry_and_success_after_next_flush', async () => {
+    sbProject.upsertTask.mockImplementationOnce(fail).mockImplementationOnce(fail);
+    await changeTask('B');
+    expect(onSaveResult.mock.calls).toEqual([[false]]);
+
+    await changeTask('C');
+    expect(onSaveResult).toHaveBeenLastCalledWith(true);
+  });
+
+  it('should_report_success_when_the_retry_succeeds', async () => {
+    sbProject.upsertTask.mockImplementationOnce(fail);
+    await changeTask('B');
+    expect(onSaveResult.mock.calls).toEqual([[true]]);
+  });
+
+  it('should_keep_reporting_failure_while_another_kind_is_still_failing', async () => {
+    sbProject.upsertTask.mockImplementation(fail);
+    sbProject.updateProjectSettings.mockImplementation(fail);
+    coord.noteLocalChange('title', 'Old');
+    coord.noteLocalChange('title', 'New');
+    await changeTask('B');
+    await new Promise(r => setTimeout(r, 400));
+
+    sbProject.upsertTask.mockImplementation(async () => {});
+    await changeTask('C');
+    coord.noteLocalChange('team', [{ ...team, name: 'B' }]);
+    await flush();
+    expect(onSaveResult).toHaveBeenLastCalledWith(false);
+
+    sbProject.updateProjectSettings.mockImplementation(async () => {});
+    coord.noteLocalChange('title', 'Newer');
+    await new Promise(r => setTimeout(r, 700));
+    expect(onSaveResult).toHaveBeenLastCalledWith(true);
+  });
+
+  it('should_not_report_when_a_change_needs_no_database_write', async () => {
+    coord.noteLocalChange('team', [{ ...team, collapsed: true }]);
+    await flush();
+    expect(onSaveResult).not.toHaveBeenCalled();
+  });
+
+  it('should_ignore_the_result_of_a_flush_for_the_previous_project', async () => {
+    let reject;
+    sbProject.upsertTeam
+      .mockImplementationOnce(() => new Promise((_, r) => { reject = r; }))
+      .mockImplementationOnce(fail);
+    coord.noteLocalChange('team', [{ ...team, name: 'B' }]);
+    coord.setProjectId('P2');
+    reject(new Error('offline'));
+    await flush();
+    expect(onSaveResult).not.toHaveBeenCalled();
   });
 });

@@ -12,6 +12,10 @@
     "noCloudProjects": "No cloud projects yet.",
     "noLocalProjects": "No local projects yet."
   },
+  "saveError": {
+    "message": "Your changes could not be saved. Keep this tab open.",
+    "localHint": "The browser storage may be full. Export the project to secure your data."
+  },
   "offline": {
     "cloudUnavailable": "Cloud projects are temporarily unavailable. Check your internet connection and try again.",
     "cloudUnavailableTitle": "Project temporarily unavailable",

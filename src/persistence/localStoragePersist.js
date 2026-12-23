@@ -3,14 +3,21 @@ import { saveHistory } from '../utils/historyDB';
 
 const DEBOUNCE_MS = 500;
 
-export const createLocalStorageAdapter = () => {
+export const createLocalStorageAdapter = (setSaveStatus) => {
   let timer = null;
   let latestState = null;
 
   const writeNow = () => {
     if (!latestState) return;
     const { projectId, projectTitle, tasks, teams, unassignedGroupCollapsed, viewStartDate, weeksShown, density, history } = latestState;
-    saveProjectToLS(projectId, projectTitle, tasks, teams, { unassignedGroupCollapsed, viewStartDate, weeksShown, density });
+    try {
+      saveProjectToLS(projectId, projectTitle, tasks, teams, { unassignedGroupCollapsed, viewStartDate, weeksShown, density });
+    } catch (err) {
+      console.error('Saving to localStorage failed:', err);
+      setSaveStatus('error');
+      return;
+    }
+    setSaveStatus('idle');
     if (projectId && history) {
       saveHistory(projectId, history).catch(() => {});
     }

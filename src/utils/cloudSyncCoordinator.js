@@ -9,7 +9,10 @@ import { diffTasks, diffTeamsAndLanes, isSuspiciousBulkDelete } from './cloudSyn
 // binding around it. See docs/glossary.md → "Cloud sync coordinator".
 //
 // Construction:
-//   createCloudSyncCoordinator({ sbProject, mutators, suppressDetection })
+//   createCloudSyncCoordinator({ sbProject, mutators, suppressDetection, onSaveResult })
+//
+// `onSaveResult(allSaved)` is called after each flush; `allSaved` is false while
+// the latest flush of any kind has failed.
 //
 // `mutators` are React-setter-shaped functional updaters supplied by the hook:
 //   { applyTasks(fn), applyTeams(fn), applyTitle(value) }
@@ -33,7 +36,7 @@ const withRetry = async (fn) => {
   }
 };
 
-export const createCloudSyncCoordinator = ({ sbProject, mutators, suppressDetection }) => {
+export const createCloudSyncCoordinator = ({ sbProject, mutators, suppressDetection, onSaveResult }) => {
   const registry = createPendingFlushRegistry();
 
   // Baselines — last DB-confirmed state per kind. null = not yet initialized.
@@ -45,6 +48,21 @@ export const createCloudSyncCoordinator = ({ sbProject, mutators, suppressDetect
 
   let projectId = null;
   let resyncing = false;
+
+  // Save results per kind. Flushes of one kind can overlap, so only the
+  // latest one counts, and none that was started for another project.
+  const failing = new Set();
+  const latestFlush = { task: 0, team: 0, title: 0 };
+  const trackSave = (kind) => {
+    const flush = ++latestFlush[kind];
+    const flushedProjectId = projectId;
+    return (ok) => {
+      if (flush !== latestFlush[kind] || flushedProjectId !== projectId) return;
+      if (ok) failing.delete(kind);
+      else failing.add(kind);
+      onSaveResult?.(failing.size === 0);
+    };
+  };
 
   // DB-confirmed title reported by the boot path before the project id is
   // applied. Without it the first local title seen would be taken as the
@@ -64,6 +82,7 @@ export const createCloudSyncCoordinator = ({ sbProject, mutators, suppressDetect
     baselines.title = seededTitle && seededTitle.id === id ? seededTitle.title : null;
     seededTitle = null;
     registry.clearAll();
+    failing.clear();
   };
 
   // ─── Flush (local → DB) ─────────────────────────────────────────────
@@ -74,8 +93,10 @@ export const createCloudSyncCoordinator = ({ sbProject, mutators, suppressDetect
       ...diff.removed.map(t => withRetry(() => sbProject.removeTask(t.id))),
     ];
     if (ops.length === 0) return true;
-    const results = await Promise.all(ops);
-    return results.every(Boolean);
+    const report = trackSave('task');
+    const ok = (await Promise.all(ops)).every(Boolean);
+    report(ok);
+    return ok;
   };
 
   const flushTeamOps = async (diff, currentTeams) => {
@@ -102,8 +123,10 @@ export const createCloudSyncCoordinator = ({ sbProject, mutators, suppressDetect
       ops.push(withRetry(() => sbProject.upsertLane(l, l.teamId, l.position))));
 
     if (ops.length === 0) return true;
-    const results = await Promise.all(ops);
-    return results.every(Boolean);
+    const report = trackSave('team');
+    const ok = (await Promise.all(ops)).every(Boolean);
+    report(ok);
+    return ok;
   };
 
   // Latest known local state per kind — captured at noteLocalChange time so
@@ -184,7 +207,9 @@ export const createCloudSyncCoordinator = ({ sbProject, mutators, suppressDetect
       timers.titleDebounce = null;
       const title = latest.title;
       const pid = projectId;
+      const report = trackSave('title');
       const ok = await withRetry(() => sbProject.updateProjectSettings(pid, { title }));
+      report(ok);
       if (ok) baselines.title = title;
       registry.clearIfMatches('title', pid, title);
     }, TITLE_DEBOUNCE);

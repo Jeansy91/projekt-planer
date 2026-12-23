@@ -23,6 +23,7 @@ import { DENSITY_LEVELS } from './utils/constants';
 import { compactStagingRow, getStagingTasks } from './utils/staging';
 
 import ProjectHeader from './components/ProjectHeader';
+import SaveErrorBanner from './components/SaveErrorBanner';
 import CalendarHeader from './components/CalendarHeader';
 import TaskGrid from './components/TaskGrid';
 import TaskDetailsPanel from './components/TaskDetailsPanel';
@@ -167,6 +168,9 @@ const App = ({ auth, sbProject, theme, onThemeChange, isCloudAvailable, isCloudA
     }
   };
 
+  // A failed save belongs to the project and storage it happened in
+  useEffect(() => { setSaveStatus('idle'); }, [projectId, storageType]);
+
   // ── Cloud sync (bidirectional) ──────────────────────────────────────
   const cloudEnabled = storageType === 'cloud';
   const collapsedTeamIds = useMemo(() => teams.filter(t => t.collapsed).map(t => t.id), [teams]);
@@ -183,6 +187,7 @@ const App = ({ auth, sbProject, theme, onThemeChange, isCloudAvailable, isCloudA
     setTeams,
     setProjectTitle,
     suppressDetection,
+    onSaveResult: (allSaved) => setSaveStatus(allSaved ? 'idle' : 'error'),
   });
   useProjectViewSave({
     enabled: cloudEnabled,
@@ -416,6 +421,7 @@ const App = ({ auth, sbProject, theme, onThemeChange, isCloudAvailable, isCloudA
       <main aria-live="polite" className="min-h-screen flex flex-col items-center justify-center gap-4 bg-slate-50 dark:bg-slate-900 p-6 text-center">
         <h1 className="text-xl font-bold text-slate-900 dark:text-slate-100">{t('offline.cloudUnavailableTitle')}</h1>
         <p className="max-w-md text-sm text-slate-500 dark:text-slate-400">{t('offline.cloudUnavailableMessage')}</p>
+        {saveStatus === 'error' && <SaveErrorBanner storageType={storageType} />}
         <button onClick={() => navigate('/')} className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700">
           {t('offline.backToProjects')}
         </button>
