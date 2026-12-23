@@ -24,7 +24,7 @@ const validateTeams = (rawTeams) =>
 
 const validDate = (value) => (isDateKey(value) ? value : null);
 
-const validateTodos = (rawTodos) =>
+export const validateTodos = (rawTodos) =>
   (Array.isArray(rawTodos) ? rawTodos : [])
     .filter(todo => typeof todo?.id === 'string' && typeof todo.title === 'string')
     .map(({ id, title, status, dueDate }) => ({

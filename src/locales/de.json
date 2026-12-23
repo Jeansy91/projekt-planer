@@ -527,5 +527,51 @@
       "in_progress": "In Arbeit",
       "done": "Erledigt"
     }
+  },
+  "myTasks": {
+    "title": "Meine Aufgaben",
+    "personal": "Persönlich",
+    "today": "Heute",
+    "tomorrow": "Morgen",
+    "search": "Aufgaben durchsuchen",
+    "searchPlaceholder": "Suchen",
+    "loading": "Aufgaben werden geladen…",
+    "empty": "Noch keine Aufgaben. Plane oben deine erste ein.",
+    "noMatch": "Keine Aufgabe passt zu dieser Suche.",
+    "loadError": "Nicht alle Aufgaben konnten geladen werden.",
+    "retry": "Erneut versuchen",
+    "saveError": "Die Änderung konnte nicht gespeichert werden und wurde zurückgenommen.",
+    "readOnly": "Nur Lesezugriff auf dieses Projekt.",
+    "openInSchedule": "Im Zeitplan öffnen",
+    "toggleTodos": "Todo-Liste von {{title}}",
+    "next": "Als Nächstes: {{title}}",
+    "until": "bis {{date}}",
+    "todoSummary": "{{done}} von {{total}} Todos erledigt",
+    "grouping": {
+      "label": "Gruppierung",
+      "due": "Nach Termin",
+      "project": "Nach Projekt"
+    },
+    "groups": {
+      "overdue": "Überfällig",
+      "thisWeek": "Diese Woche",
+      "nextWeek": "Nächste Woche",
+      "later": "Später",
+      "noDate": "Ohne Termin",
+      "done": "Erledigt"
+    },
+    "quickAdd": {
+      "title": "Neue Aufgabe",
+      "placeholder": "Neue Aufgabe einplanen",
+      "target": "Projekt",
+      "submit": "Hinzufügen"
+    },
+    "quickDates": {
+      "today": "Heute",
+      "tomorrow": "Morgen",
+      "nextWeek": "Nächste Woche",
+      "noDate": "Kein Termin",
+      "barEnd": "Kein Termin (Balkenende)"
+    }
   }
 }

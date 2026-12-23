@@ -13,6 +13,8 @@ Projekt-Planer is an interactive project planner with a Gantt chart and a swimla
 - Zoom (4–52 weeks) and adjustable row density
 - Undo / redo and keyboard shortcuts
 - Rich-text notes per task
+- Todo lists with status, due date and progress per task
+- My tasks: overview of all projects plus personal tasks, grouped by due date or project
 - Dark mode
 - Storage in LocalStorage, a local file (File System Access API) or Supabase (cloud projects, sharing, collaboration)
 - Offline support: local projects stay available after the first successful load

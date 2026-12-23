@@ -431,6 +431,7 @@ const App = ({ auth, sbProject, theme, onThemeChange, isCloudAvailable, isCloudA
         onEditTitle={setIsEditingTitle} onSaveTitle={setProjectTitle}
         fileHandle={fileHandle} saveStatus={saveStatus} projectId={projectId}
         onHome={() => navigate('/')}
+        onMyTasks={() => navigate('/tasks')}
         onExport={handleExportRequest} onInfo={() => setShowInfoModal(true)} onHistory={() => {
           if (storageType === 'cloud' && sbProject) {
             sbProject.loadHistory(projectId).then(h => { setHistory(h || []); setShowHistoryModal(true); }).catch(() => setShowHistoryModal(true));

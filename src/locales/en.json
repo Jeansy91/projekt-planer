@@ -527,5 +527,51 @@
       "in_progress": "In progress",
       "done": "Done"
     }
+  },
+  "myTasks": {
+    "title": "My tasks",
+    "personal": "Personal",
+    "today": "Today",
+    "tomorrow": "Tomorrow",
+    "search": "Search tasks",
+    "searchPlaceholder": "Search",
+    "loading": "Loading tasks…",
+    "empty": "No tasks yet. Plan your first one above.",
+    "noMatch": "No task matches this search.",
+    "loadError": "Not all tasks could be loaded.",
+    "retry": "Try again",
+    "saveError": "The change could not be saved and was undone.",
+    "readOnly": "You only have read access to this project.",
+    "openInSchedule": "Open in schedule",
+    "toggleTodos": "Todo list of {{title}}",
+    "next": "Next: {{title}}",
+    "until": "until {{date}}",
+    "todoSummary": "{{done}} of {{total}} todos done",
+    "grouping": {
+      "label": "Grouping",
+      "due": "By due date",
+      "project": "By project"
+    },
+    "groups": {
+      "overdue": "Overdue",
+      "thisWeek": "This week",
+      "nextWeek": "Next week",
+      "later": "Later",
+      "noDate": "No due date",
+      "done": "Done"
+    },
+    "quickAdd": {
+      "title": "New task",
+      "placeholder": "Plan a new task",
+      "target": "Project",
+      "submit": "Add"
+    },
+    "quickDates": {
+      "today": "Today",
+      "tomorrow": "Tomorrow",
+      "nextWeek": "Next week",
+      "noDate": "No due date",
+      "barEnd": "No own date (end of bar)"
+    }
   }
 }

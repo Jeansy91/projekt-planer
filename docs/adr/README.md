@@ -7,3 +7,4 @@ Short records of decisions that shape the code, with the alternatives that were 
 | [0001](0001-no-occ-on-concurrent-edits.md) | No optimistic concurrency control on concurrent Task/Team/Lane edits |
 | [0002](0002-view-is-per-user-not-in-project-blob.md) | View settings are per-user, not part of a Project |
 | [0003](0003-action-hooks-stay-direct-no-intent-dispatcher.md) | Action hooks stay direct, no intent dispatcher |
+| [0004](0004-todos-as-jsonb-on-the-task.md) | Todos are stored as JSONB on the Task |

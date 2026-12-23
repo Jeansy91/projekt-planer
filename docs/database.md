@@ -43,6 +43,23 @@ Auto-populated on registration via trigger from `auth.users`.
 | `lane_id`                 | uuid → lanes    | NULL              | SET NULL on lane delete         |
 | `notes`                   | text            | ''                | Free-text notes                 |
 | `position`                | int             | 0                 | Order within team/lane          |
+| `todos`                   | jsonb           | '[]'              | Array of `{id, title, status, dueDate}` |
+| `due_date`                | date            | NULL              | Explicit deadline               |
+| `done`                    | boolean         | false             | Completion of a task without todos |
+| `created_at / updated_at` | timestamptz     | now()             | Auto-update via trigger         |
+
+### personal_tasks
+
+Tasks outside of any project.
+
+| Column                    | Type            | Default           | Description                     |
+|---------------------------|-----------------|-------------------|---------------------------------|
+| `id`                      | uuid            | gen_random_uuid() | Primary key                     |
+| `user_id`                 | uuid → profiles | auth.uid()        | Owner, CASCADE DELETE           |
+| `title`                   | text            | –                 | Task title                      |
+| `due_date`                | date            | NULL              | Deadline                        |
+| `done`                    | boolean         | false             | Completion without todos        |
+| `todos`                   | jsonb           | '[]'              | Same shape as `tasks.todos`     |
 | `created_at / updated_at` | timestamptz     | now()             | Auto-update via trigger         |
 
 ### project_history
@@ -70,6 +87,7 @@ Audit log for task and team changes. Written by the client SDK with debouncing. 
 | teams / lanes / tasks                 | ALL (write)              | Owner or editor/admin member          |
 | project_history                       | SELECT / INSERT / DELETE | Owner or editor/admin member          |
 | user_settings / user_project_settings | ALL                      | Own settings only                     |
+| personal_tasks                        | ALL                      | Owner only                            |
 | storage.objects (avatars)             | SELECT                   | Everyone (public bucket)              |
 | storage.objects (avatars)             | INSERT/UPDATE/DELETE     | Own folder only (`auth.uid()` prefix) |
 
@@ -103,6 +121,8 @@ Audit log for task and team changes. Written by the client SDK with debouncing. 
 | `20260324000001_history_delete_policy.sql`       | 2026-03-24 | Adds DELETE policy for `project_history` (for undo/redo sync)                                     |
 | `20260408000001_history_project_entity_type.sql` | 2026-04-08 | Allows `project` as history entity type                                                            |
 | `20260408000002_history_lane_entity_type.sql`    | 2026-04-08 | Allows `lane` as history entity type                                                               |
+| `20261208000001_security_hardening.sql`          | 2026-12-08 | Tightens RLS policies and RPCs                                                                    |
+| `20261223000001_task_planner.sql`                | 2026-12-23 | `todos`, `due_date`, `done` on tasks; table `personal_tasks` with owner-only RLS                  |
 
 ## Migration Workflow
 

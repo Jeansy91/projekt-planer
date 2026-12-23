@@ -33,3 +33,7 @@ export const addDays = (date, days) => {
 
 export const isDateKey = (value) =>
   typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) && toDateKey(parseDateKey(value)) === value;
+
+/** Monday of the week containing `date`, at local midnight. */
+export const mondayOf = (date) =>
+  new Date(date.getFullYear(), date.getMonth(), date.getDate() - ((date.getDay() + 6) % 7));

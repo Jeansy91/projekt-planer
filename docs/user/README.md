@@ -4,6 +4,7 @@ Projekt-Planer is an interactive project planner with a Gantt chart and a swimla
 
 - [Getting started](getting-started.md): storage modes, the first project and the layout of the interface
 - [Gantt chart](gantt.md): create, move, resize and select tasks
+- [My tasks](my-tasks.md): all tasks of all projects, personal tasks and due dates
 - [Swimlane view](swimlane.md): lanes, the staging row and moving tasks between lanes
 - [Teams](teams.md): create, rename, reorder and collapse teams
 - [Zoom & density](zoom-density.md): visible time range and row height

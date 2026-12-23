@@ -45,4 +45,10 @@ Clicking a task opens the detail panel on the right with the following fields:
 - **Start:** Calendar week start date
 - **Duration:** Number of weeks
 - **Team:** Team assignment
+- **Due by:** Optional deadline. Without it, the task is due on the last day of its bar
+- **Todo list:** Subtasks with status (open, in progress, done) and optional due date. Add one with Enter. Tasks without todos have a **Mark as done** button instead
 - **Notes:** Multi-line text field for comments
+
+## Progress in the bars
+
+A task with todos shows the share of done todos as the filled part of its bar, together with a count such as 1/3. Done tasks carry a check mark and a struck-through title. See also [My tasks](my-tasks.md).
