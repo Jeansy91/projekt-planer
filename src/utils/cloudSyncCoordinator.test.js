@@ -843,3 +843,39 @@ describe('cloudSyncCoordinator — resync with unsaved changes', () => {
     expect(sbProject.upsertTask).not.toHaveBeenCalled();
   });
 });
+
+describe('cloudSyncCoordinator — refused bulk delete', () => {
+  useQuietFakeTimers();
+
+  const teams = ['t1', 't2', 't3', 't4'].map(id => mkTeam(id));
+
+  it('should_report_that_a_refused_delete_is_not_saved', async () => {
+    const { onSaveResult, edit } = makeApp({ teams });
+    edit('team', [teams[0]]);
+    await settle();
+
+    expect(onSaveResult).toHaveBeenLastCalledWith(false);
+  });
+
+  it('should_withdraw_the_report_once_there_is_no_difference_left', async () => {
+    const { onSaveResult, sbProject, edit } = makeApp({ teams });
+    edit('team', [teams[0]]);
+    await settle();
+    edit('team', teams);
+    await settle();
+
+    expect(sbProject.removeTeam).not.toHaveBeenCalled();
+    expect(onSaveResult).toHaveBeenLastCalledWith(true);
+  });
+
+  it('should_withdraw_the_report_once_the_rest_is_saved', async () => {
+    const { onSaveResult, sbProject, edit } = makeApp({ teams });
+    edit('team', [teams[0]]);
+    await settle();
+    edit('team', [teams[0], teams[1], teams[2]]);
+    await settle();
+
+    expect(written(sbProject.removeTeam)).toEqual(['t4']);
+    expect(onSaveResult).toHaveBeenLastCalledWith(true);
+  });
+});

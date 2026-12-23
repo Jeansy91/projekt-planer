@@ -255,6 +255,8 @@ export const createCloudSyncCoordinator = ({
     if (isSuspiciousBulkDelete(diff, prev)) {
       console.warn('[CloudSync] Refusing suspicious bulk delete:',
         { removedTeams: diff.removedTeams.length, removedLanes: diff.removedLanes.length });
+      // Nothing of this state is saved, and the user has to know.
+      trackSave('team')(false);
       return;
     }
 
