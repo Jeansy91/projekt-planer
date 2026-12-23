@@ -6,6 +6,7 @@ const DEBOUNCE_MS = 500;
 export const useUserDensity = (density, setDensity, user, sbProject) => {
   const loadedRef = useRef(false);
   const debounceRef = useRef(null);
+  const pendingSaveRef = useRef(null);
   const prevDensityRef = useRef(null);
 
   // Load density on mount / user change
@@ -44,15 +45,20 @@ export const useUserDensity = (density, setDensity, user, sbProject) => {
     // Save to Supabase for authenticated users
     if (user && sbProject) {
       if (debounceRef.current) clearTimeout(debounceRef.current);
-      debounceRef.current = setTimeout(() => {
+      pendingSaveRef.current = () => {
         debounceRef.current = null;
         sbProject.saveUserSettings({ density });
-      }, DEBOUNCE_MS);
+      };
+      debounceRef.current = setTimeout(pendingSaveRef.current, DEBOUNCE_MS);
     }
   }, [density, user, sbProject]);
 
-  // Cleanup
+  // A pending save is written when the project is left
   useEffect(() => {
-    return () => { if (debounceRef.current) clearTimeout(debounceRef.current); };
+    return () => {
+      if (!debounceRef.current) return;
+      clearTimeout(debounceRef.current);
+      pendingSaveRef.current();
+    };
   }, []);
 };

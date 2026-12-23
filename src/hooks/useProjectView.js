@@ -38,6 +38,7 @@ export const useProjectViewSave = ({
 }) => {
   const lastFingerprintRef = useRef(null);
   const timerRef = useRef(null);
+  const pendingSaveRef = useRef(null);
 
   useEffect(() => {
     if (!enabled || !projectId) return;
@@ -53,19 +54,25 @@ export const useProjectViewSave = ({
     lastFingerprintRef.current = fp;
 
     if (timerRef.current) clearTimeout(timerRef.current);
-    timerRef.current = setTimeout(() => {
+    // Bound to the project and values it was scheduled for
+    pendingSaveRef.current = () => {
       timerRef.current = null;
       sbProject.saveUserProjectSettings(projectId, settings).catch(err =>
         console.warn('[ProjectView] Save failed:', err.message));
-    }, DEBOUNCE);
+    };
+    timerRef.current = setTimeout(pendingSaveRef.current, DEBOUNCE);
   }, [enabled, projectId, viewStartDate, weeksShown, collapsedTeamIds, unassignedCollapsed, sbProject]);
+
+  // A pending save is written when the project is left, before the next one
+  // schedules its own.
+  useEffect(() => () => {
+    if (!timerRef.current) return;
+    clearTimeout(timerRef.current);
+    pendingSaveRef.current();
+  }, [projectId]);
 
   useEffect(() => {
     // Reset fingerprint on project switch so the first save after load is treated as init.
     lastFingerprintRef.current = null;
   }, [projectId]);
-
-  useEffect(() => {
-    return () => { if (timerRef.current) clearTimeout(timerRef.current); };
-  }, []);
 };
