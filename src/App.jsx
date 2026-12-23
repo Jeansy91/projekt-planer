@@ -132,7 +132,7 @@ const App = ({ auth, sbProject, theme, onThemeChange, isCloudAvailable, isCloudA
   const {
     editingTaskId, setEditingTaskId,
     selectedTaskIds, setSelectedTaskIds,
-    handleSelectTask, handleSelectToggle, handleShiftSelect, handleTaskClick,
+    handleTaskClick,
   } = useTaskSelection(tasks);
 
   const handleResizeCommit = useCallback(({ taskId }) => {
@@ -495,7 +495,7 @@ const App = ({ auth, sbProject, theme, onThemeChange, isCloudAvailable, isCloudA
               </div>
 
               <TaskGrid
-                groups={groups} tasks={tasks} teams={teams}
+                groups={groups}
                 viewStartDate={viewStartDate} dragState={dragState} dragStartedRef={dragStartedRef}
                 dragPreview={dragPreview} hoverTarget={hoverTarget} getEffectiveTasks={getEffectiveTasks}
                 containerWidth={containerWidth} selectedTaskIds={selectedTaskIds} weeksShown={weeksShown}
@@ -505,12 +505,12 @@ const App = ({ auth, sbProject, theme, onThemeChange, isCloudAvailable, isCloudA
                 onMoveTeamUp={moveTeamUp} onMoveTeamDown={moveTeamDown}
                 onResizeLeft={handleResizeLeft} onResizeRight={handleResizeRight}
                 onResizeTouchLeft={handleResizeTouchLeft} onResizeTouchRight={handleResizeTouchRight}
-                onSelectTask={handleSelectTask} onSelectToggle={handleSelectToggle} onShiftSelect={handleShiftSelect} onTaskClick={handleTaskClick}
+                onTaskClick={handleTaskClick}
                 onAddTask={handleAddTask} onAddStagingTask={handleAddStagingTask}
                 onAddLane={addLane} onDeleteLane={deleteLane} onRenameLane={renameLane} onMoveLane={moveLane}
                 onEditTeam={(group) => setEditingTeam(group)}
                 onShowTaskOverview={(group) => setTaskOverviewTeam(group)}
-                weekData={weekData} rowHeight={rowHeight} rowGap={rowGap}
+                rowHeight={rowHeight} rowGap={rowGap}
                 canEdit={canEdit} />
             </div>
           </div>

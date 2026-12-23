@@ -1,4 +1,5 @@
 import { colors } from './constants';
+import { createTask } from './createTask';
 import { mondayOf, parseDateKey } from './dateUtils';
 import { fingerprint } from './cloudSyncCore';
 
@@ -22,19 +23,13 @@ export const toItem = (task, { source, projectId = null, projectName = null, can
 });
 
 /** A Task created from the overview: one week long, in the week of its due date, without team. */
-export const createProjectTask = ({ title, dueDate, siblings, today = new Date() }) => ({
-  id: crypto.randomUUID(),
+export const createProjectTask = ({ title, dueDate, siblings, today = new Date() }) => createTask({
   title,
   startDate: mondayOf(dueDate ? parseDateKey(dueDate) : today).toISOString(),
   duration: 1,
   color: colors[siblings.length % colors.length],
-  teamId: null,
-  laneId: null,
-  notes: '',
   position: siblings.filter(t => !t.teamId).reduce((max, t) => Math.max(max, t.position ?? 0), -1) + 1,
-  todos: [],
   dueDate,
-  done: false,
 });
 
 export const createPersonalTask = ({ title, dueDate }) => ({

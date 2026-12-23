@@ -69,6 +69,6 @@ export const useTaskSelection = (tasks) => {
   return {
     editingTaskId, setEditingTaskId,
     selectedTaskIds, setSelectedTaskIds,
-    handleSelectTask, handleSelectToggle, handleShiftSelect, handleTaskClick,
+    handleTaskClick,
   };
 };

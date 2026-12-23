@@ -14,6 +14,22 @@ export const fromDbTask = (row) => ({
   done: Boolean(row.done),
 });
 
+/** Map a local Task to its row, without `project_id`. */
+export const toDbTask = (task) => ({
+  id: task.id,
+  title: task.title,
+  start_date: task.startDate,
+  duration: task.duration,
+  color: task.color,
+  team_id: task.teamId || null,
+  lane_id: task.laneId || null,
+  notes: task.notes || '',
+  position: task.position ?? 0,
+  todos: task.todos || [],
+  due_date: task.dueDate || null,
+  done: Boolean(task.done),
+});
+
 // Postgres leaves large unchanged values out of a change event. Dropping those
 // keys keeps the local value when the event is merged into the Task.
 export const fromDbTaskChange = (row) => {
@@ -34,12 +50,27 @@ export const fromDbTeam = (row) => ({
   position: row.position,
 });
 
+/** Map a local team to its row, without `project_id` and `position`. */
+export const toDbTeam = (team) => ({
+  id: team.id,
+  name: team.name,
+  color: team.color || 'blue',
+  icon: team.icon || 'users',
+  view_mode: team.viewMode || 'gantt',
+});
+
 /** Map a single Supabase lane row to local state shape. */
 export const fromDbLane = (row) => ({
   id: row.id,
   teamId: row.team_id,
   name: row.name,
   position: row.position,
+});
+
+/** Map a local lane to its row, without `team_id` and `position`. */
+export const toDbLane = (lane) => ({
+  id: lane.id,
+  name: lane.name,
 });
 
 /** Map Supabase team + lane rows to local teams array (sorted, with nested lanes). */

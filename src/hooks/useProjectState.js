@@ -7,7 +7,7 @@ import { useTranslation } from 'react-i18next';
 //
 // Individual setters are exposed for action hooks (per ADR-0003). The
 // `replaceProject(project)` seam exists for bulk loads (newProject, openProject,
-// openFile, importFromJson) so the Project shape is set in one call rather than
+// importFromJson) so the Project shape is set in one call rather than
 // scattered across several setter invocations.
 export const useProjectState = () => {
   const { t } = useTranslation();
