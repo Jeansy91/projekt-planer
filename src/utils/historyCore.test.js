@@ -83,6 +83,12 @@ describe('todo, due date and done tracking', () => {
     expect(restored).toMatchObject({ todos: [], dueDate: null, done: false });
   });
 
+  it('keeps null as the previous value of an assignment', () => {
+    const [entry] = detectChanges(snap([task('a')]), snap([task('a', { teamId: 't' })]));
+    expect(entry.changes.teamId).toEqual({ from: null, to: 't' });
+    expect(entry.changes.teamId.from).toBeNull();
+  });
+
   it('keeps todos in the snapshot of a deleted task', () => {
     const [del] = detectChanges(snap([task('a', { todos })]), snap([]));
     expect(del.changes._snapshot.todos).toEqual(todos);

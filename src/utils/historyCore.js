@@ -65,8 +65,8 @@ export const detectChanges = (prev, next, { projectId } = {}) => {
       changes.duration = { from: prevTask.duration, to: nextTask.duration };
     }
     for (const key of TRACKED_TASK_FIELDS) {
-      const from = prevTask[key] ?? EMPTY_VALUES[key];
-      const to = nextTask[key] ?? EMPTY_VALUES[key];
+      const from = prevTask[key] ?? EMPTY_VALUES[key] ?? null;
+      const to = nextTask[key] ?? EMPTY_VALUES[key] ?? null;
       // By content: todos are arrays and get a new reference on every reload.
       if (from === to || (key === 'todos' && fingerprint(from) === fingerprint(to))) continue;
       if (key === 'notes') {
