@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
-  fromDbTask, fromDbTaskChange, fromDbTeam, fromDbLane, toDbTask, toDbTeam, toDbLane,
+  fromDbTask, fromDbTaskChange, fromDbTeam, fromDbTeams, fromDbLane, toDbTask, toDbTeam, toDbLane,
 } from './supabaseMappers';
 
 describe('task mapping', () => {
@@ -49,5 +49,26 @@ describe('row mapping', () => {
     const lane = { id: 'lane', name: 'L' };
     expect(fromDbLane({ ...toDbLane(lane), team_id: 'team', position: 1 }))
       .toStrictEqual({ ...lane, teamId: 'team', position: 1 });
+  });
+});
+
+describe('team assembly', () => {
+  it('nests sorted lanes without their position into sorted teams', () => {
+    const teams = [
+      { id: 'tm2', name: 'Beta', color: 'g', icon: null, view_mode: 'list', collapsed: true, position: 1 },
+      { id: 'tm1', name: 'Alpha', color: 'b', icon: 'star', view_mode: 'swimlane', collapsed: false, position: 0 },
+    ];
+    const lanes = [
+      { id: 'l2', team_id: 'tm1', name: 'Lane 2', position: 1 },
+      { id: 'l1', team_id: 'tm1', name: 'Lane 1', position: 0 },
+    ];
+
+    expect(fromDbTeams(teams, lanes)).toStrictEqual([
+      {
+        id: 'tm1', name: 'Alpha', color: 'b', icon: 'star', viewMode: 'swimlane', collapsed: false, position: 0,
+        lanes: [{ id: 'l1', name: 'Lane 1' }, { id: 'l2', name: 'Lane 2' }],
+      },
+      { id: 'tm2', name: 'Beta', color: 'g', icon: null, viewMode: 'list', collapsed: true, position: 1, lanes: [] },
+    ]);
   });
 });

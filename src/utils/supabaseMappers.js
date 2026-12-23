@@ -73,8 +73,12 @@ export const toDbLane = (lane) => ({
   name: lane.name,
 });
 
-/** Map Supabase team + lane rows to local teams array (sorted, with nested lanes). */
-export const fromDbTeams = (dbTeams, dbLanes) =>
+/**
+ * Map Supabase team + lane rows to local teams array (sorted, with nested lanes).
+ * Resync keeps the lane position because the Cloud sync coordinator compares and
+ * sorts by it when a remote Lane event arrives; the initial load leaves it out.
+ */
+export const fromDbTeams = (dbTeams, dbLanes, { keepLanePosition = false } = {}) =>
   dbTeams
     .sort((a, b) => a.position - b.position)
     .map(t => ({
@@ -82,7 +86,7 @@ export const fromDbTeams = (dbTeams, dbLanes) =>
       lanes: dbLanes
         .filter(l => l.team_id === t.id)
         .sort((a, b) => a.position - b.position)
-        .map(l => ({ id: l.id, name: l.name })),
+        .map(l => ({ id: l.id, name: l.name, ...(keepLanePosition && { position: l.position }) })),
     }));
 
 /** Map Supabase task rows to local tasks array (sorted by position). */
