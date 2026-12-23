@@ -9,7 +9,7 @@ import NewPasswordStep from './NewPasswordStep';
 import MfaStep from './MfaStep';
 import ProfileView from './ProfileView';
 
-const AuthModal = ({ show, onClose, user, profile, mfaRequired, passwordRecovery, initialEmail, onCheckEmail, onSignIn, onSignUp, onSignOut, onResetPassword, onUpdatePassword, onUpdateProfile, onGetMfaFactors, onVerifyMfa }) => {
+const AuthModal = ({ show, onClose, user, profile, mfaRequired, passwordRecovery, initialEmail, onCheckEmail, onSignIn, onSignUp, onSignOut, onResetPassword, onUpdatePassword, onUpdateProfile, onGetMfaFactors, onVerifyMfa, onRetryMfaCheck }) => {
   const { t } = useTranslation();
   const [step, setStep] = useState('email');
   const [email, setEmail] = useState('');
@@ -35,6 +35,13 @@ const AuthModal = ({ show, onClose, user, profile, mfaRequired, passwordRecovery
     if (mfaRequired && user) {
       setMfaCode('');
       setError(null);
+      // The check itself failed: there is no factor to ask for until it succeeds
+      if (onRetryMfaCheck) {
+        setMfaFactorId(null);
+        setStep('mfa');
+        setLoading(false);
+        return;
+      }
       setLoading(true);
       // Without a factor the challenge stays up and offers a retry, it is never skipped
       const showChallenge = (factors) => {
@@ -44,7 +51,12 @@ const AuthModal = ({ show, onClose, user, profile, mfaRequired, passwordRecovery
       };
       onGetMfaFactors?.().then(showChallenge, () => showChallenge(null));
     }
-  }, [mfaRequired, user, mfaAttempt]);
+  }, [mfaRequired, user, mfaAttempt, !!onRetryMfaCheck]);
+
+  // The challenge can also end without this dialog, by a later check or in another tab
+  useEffect(() => {
+    if (!mfaRequired) setStep(current => (current === 'mfa' ? 'email' : current));
+  }, [mfaRequired]);
 
   useEffect(() => {
     if (!show || !initialEmail || user) return;
@@ -119,6 +131,12 @@ const AuthModal = ({ show, onClose, user, profile, mfaRequired, passwordRecovery
     onClose();
   };
 
+  const handleRetryMfaCheck = async () => {
+    setLoading(true);
+    await onRetryMfaCheck();
+    setLoading(false);
+  };
+
   const handleRegisterSubmit = async (e) => {
     e.preventDefault();
     if (!displayName.trim() || !password) return;
@@ -179,7 +197,7 @@ const AuthModal = ({ show, onClose, user, profile, mfaRequired, passwordRecovery
   const renderStep = () => {
     if (step === 'mfa') {
       return <MfaStep mfaCode={mfaCode} setMfaCode={setMfaCode} error={error} loading={loading} onSubmit={handleMfaSubmit} onSignOut={handleMfaSignOut}
-        onRetry={mfaFactorId ? undefined : () => setMfaAttempt(n => n + 1)} />;
+        onRetry={onRetryMfaCheck ? handleRetryMfaCheck : mfaFactorId ? undefined : () => setMfaAttempt(n => n + 1)} />;
     }
     if (step === 'newPassword') {
       return <NewPasswordStep email={email} password={password} setPassword={setPassword} passwordConfirm={passwordConfirm} setPasswordConfirm={setPasswordConfirm} error={error} loading={loading} onSubmit={handleNewPasswordSubmit} />;

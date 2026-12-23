@@ -98,4 +98,23 @@ describe('enroll-mfa', () => {
     expect(res.status).toBe(503);
     expect(await res.json()).toEqual({ error: 'MFA check failed' });
   });
+
+  it('should answer list with the TOTP factors only', async () => {
+    factors = [{ id: FACTOR, factor_type: 'totp', status: 'verified' }, { id: VICTIM, factor_type: 'phone' }];
+    const res = await call('aal1', { action: 'list' });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ factors: [factors[0]] });
+  });
+
+  it.each([
+    ['answers with an error', async () => json({}, 500)],
+    ['is unreachable', async () => { throw new TypeError('fetch failed'); }],
+    ['answers with something that is no list', async () => json({ factors: [] })],
+    ['answers with something that is no JSON', async () => new Response('<html>')],
+  ])('should fail list with 503 when the admin API %s', async (_label, respond) => {
+    vi.stubGlobal('fetch', respond);
+    const res = await call('aal1', { action: 'list' });
+    expect(res.status).toBe(503);
+    expect(await res.json()).toEqual({ error: 'MFA check failed' });
+  });
 });
