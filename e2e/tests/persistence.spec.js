@@ -179,3 +179,38 @@ test('should_keep_edits_of_an_imported_project_after_reload', async ({ page }) =
   await expect(page.locator('[data-task-id]').filter({ hasText: 'Added After Import' })).toBeVisible();
   expect(await storedProjects(page)).toHaveLength(1);
 });
+
+// Deleted by another tab, which does not touch the navigation state of this one
+const deleteStoredProjects = (page) => page.evaluate(() => Object.keys(localStorage)
+  .filter(k => k.startsWith('planner_project')).forEach(k => localStorage.removeItem(k)));
+
+test('should_not_recreate_a_deleted_new_local_project_on_reload', async ({ page }) => {
+  await page.goto('/');
+  await page.click('[data-testid="landing-new-project"]');
+  await page.click('[data-testid="new-project-local"]');
+  await addTask(page, 'Deleted Elsewhere');
+  await waitForStoredTask(page, 'Deleted Elsewhere');
+  await deleteStoredProjects(page);
+
+  await page.reload();
+
+  await expect(page.locator('[data-testid="landing-new-project"]')).toBeVisible();
+  expect(await storedProjects(page)).toEqual([]);
+});
+
+test('should_not_recreate_a_deleted_imported_project_on_reload', async ({ page }) => {
+  await page.goto('/');
+  await page.locator('input[type="file"]').setInputFiles({
+    name: 'import.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify({ projectTitle: 'Imported', teams: [], tasks: [] })),
+  });
+  await addTask(page, 'Added After Import');
+  await waitForStoredTask(page, 'Added After Import');
+  await deleteStoredProjects(page);
+
+  await page.reload();
+
+  await expect(page.locator('[data-testid="landing-new-project"]')).toBeVisible();
+  expect(await storedProjects(page)).toEqual([]);
+});
