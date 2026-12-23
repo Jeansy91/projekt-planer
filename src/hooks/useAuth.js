@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { supabase, isSupabaseConfigured } from '../utils/supabase';
+import { invokeFunction } from '../utils/invokeFunction';
 
 export const useAuth = () => {
   const [user, setUser] = useState(null);
@@ -131,11 +132,7 @@ export const useAuth = () => {
       return { error };
     }
     // Normal flow — enforce old password via edge function
-    const { data: { session } } = await supabase.auth.getSession();
-    const { data, error } = await supabase.functions.invoke('change-password', {
-      body: { oldPassword, newPassword },
-      headers: session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : {},
-    });
+    const { data, error } = await invokeFunction('change-password', { oldPassword, newPassword });
     if (error || data?.error) {
       return { error: { message: data?.error || error?.message } };
     }
@@ -144,22 +141,14 @@ export const useAuth = () => {
 
   const verifyPassword = useCallback(async (password) => {
     if (!supabase) return { error: 'not_configured' };
-    const { data: { session } } = await supabase.auth.getSession();
-    const { data, error } = await supabase.functions.invoke('change-password', {
-      body: { oldPassword: password, verifyOnly: true },
-      headers: session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : {},
-    });
+    const { data, error } = await invokeFunction('change-password', { oldPassword: password, verifyOnly: true });
     if (error || data?.error) return { error: data?.error || error?.message };
     return { error: null };
   }, []);
 
   const updateEmail = useCallback(async (newEmail, password) => {
     if (!supabase) return { error: { message: 'Supabase not configured' } };
-    const { data: { session } } = await supabase.auth.getSession();
-    const { data, error } = await supabase.functions.invoke('change-email', {
-      body: { newEmail, password },
-      headers: session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : {},
-    });
+    const { data, error } = await invokeFunction('change-email', { newEmail, password });
     if (error || data?.error) {
       return { error: { message: data?.error || error?.message } };
     }
@@ -210,11 +199,7 @@ export const useAuth = () => {
 
   const deleteAccount = useCallback(async (password) => {
     if (!supabase || !user) return { error: 'not_configured' };
-    const { data: { session } } = await supabase.auth.getSession();
-    const { data, error } = await supabase.functions.invoke('delete-account', {
-      body: { password },
-      headers: session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : {},
-    });
+    const { data, error } = await invokeFunction('delete-account', { password });
     if (error || data?.error) {
       // On non-2xx, invoke returns data=null; the JSON body is in error.context
       let code = data?.error;
@@ -232,11 +217,7 @@ export const useAuth = () => {
   // Enrollment uses edge function (bypasses mfa_allow_low_aal restriction)
   const enrollMfa = useCallback(async () => {
     if (!supabase) return { error: 'not_configured' };
-    const { data: { session } } = await supabase.auth.getSession();
-    const { data, error } = await supabase.functions.invoke('enroll-mfa', {
-      body: { action: 'enroll' },
-      headers: session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : {},
-    });
+    const { data, error } = await invokeFunction('enroll-mfa', { action: 'enroll' });
     if (error || data?.error) return { error: data?.error || error?.message };
     return { ...data, error: null };
   }, []);
@@ -260,11 +241,7 @@ export const useAuth = () => {
   // List factors via edge function (admin API, bypasses AAL)
   const getMfaFactors = useCallback(async () => {
     if (!supabase) return [];
-    const { data: { session } } = await supabase.auth.getSession();
-    const { data, error } = await supabase.functions.invoke('enroll-mfa', {
-      body: { action: 'list' },
-      headers: session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : {},
-    });
+    const { data, error } = await invokeFunction('enroll-mfa', { action: 'list' });
     if (error || data?.error) return [];
     return data.factors || [];
   }, []);
@@ -272,11 +249,7 @@ export const useAuth = () => {
   // Unenroll via edge function (admin API)
   const unenrollMfa = useCallback(async (factorId) => {
     if (!supabase) return { error: 'not_configured' };
-    const { data: { session } } = await supabase.auth.getSession();
-    const { data, error } = await supabase.functions.invoke('enroll-mfa', {
-      body: { action: 'unenroll', factorId },
-      headers: session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : {},
-    });
+    const { data, error } = await invokeFunction('enroll-mfa', { action: 'unenroll', factorId });
     if (error || data?.error) return { error: data?.error || error?.message };
     return { error: null };
   }, []);
