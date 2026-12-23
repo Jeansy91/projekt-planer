@@ -403,7 +403,10 @@
       "notes": "Notes",
       "teamId": "Team assignment",
       "icon": "Icon",
-      "viewMode": "View mode"
+      "viewMode": "View mode",
+      "todos": "Todo list",
+      "dueDate": "Due date",
+      "done": "Status"
     },
     "by": "by {{name}}",
     "restoreLabel": "Restore to this point",
@@ -501,5 +504,74 @@
     "slate": "Slate",
     "amber": "Amber",
     "teal": "Teal"
+  },
+  "todos": {
+    "title": "Todo list",
+    "none": "No todos",
+    "add": "Add subtask",
+    "addPlaceholder": "Add subtask, press Enter to save",
+    "titleLabel": "Subtask title",
+    "check": "Tick off {{title}}",
+    "delete": "Delete {{title}}",
+    "changeStatus": "Change status",
+    "dueFor": "Due date for {{title}}",
+    "dueDate": "Due by",
+    "noDate": "No due date",
+    "barEndHint": "Without its own date the end of the bar applies: {{date}}",
+    "progressLabel": "Progress",
+    "progress": "{{done}} of {{total}}",
+    "markDone": "Mark as done",
+    "reopen": "Reopen",
+    "status": {
+      "open": "Open",
+      "in_progress": "In progress",
+      "done": "Done"
+    }
+  },
+  "myTasks": {
+    "title": "My tasks",
+    "personal": "Personal",
+    "today": "Today",
+    "tomorrow": "Tomorrow",
+    "search": "Search tasks",
+    "searchPlaceholder": "Search",
+    "loading": "Loading tasks…",
+    "empty": "No tasks yet. Plan your first one above.",
+    "noMatch": "No task matches this search.",
+    "loadError": "Not all tasks could be loaded.",
+    "retry": "Try again",
+    "saveError": "The change could not be saved and was undone.",
+    "readOnly": "You only have read access to this project.",
+    "openInSchedule": "Open in schedule",
+    "toggleTodos": "Todo list of {{title}}",
+    "next": "Next: {{title}}",
+    "until": "until {{date}}",
+    "todoSummary": "{{done}} of {{total}} todos done",
+    "grouping": {
+      "label": "Grouping",
+      "due": "By due date",
+      "project": "By project"
+    },
+    "groups": {
+      "overdue": "Overdue",
+      "thisWeek": "This week",
+      "nextWeek": "Next week",
+      "later": "Later",
+      "noDate": "No due date",
+      "done": "Done"
+    },
+    "quickAdd": {
+      "title": "New task",
+      "placeholder": "Plan a new task",
+      "target": "Project",
+      "submit": "Add"
+    },
+    "quickDates": {
+      "today": "Today",
+      "tomorrow": "Tomorrow",
+      "nextWeek": "Next week",
+      "noDate": "No due date",
+      "barEnd": "No own date (end of bar)"
+    }
   }
 }

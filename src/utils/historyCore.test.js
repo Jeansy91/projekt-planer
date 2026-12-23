@@ -60,6 +60,41 @@ describe('detectChanges', () => {
   });
 });
 
+describe('todo, due date and done tracking', () => {
+  const todos = [{ id: 'x', title: 'X', status: 'open', dueDate: null }];
+
+  it('ignores equal content and missing fields', () => {
+    const same = detectChanges(snap([task('a', { todos })]), snap([task('a', { todos: structuredClone(todos) })]));
+    const missing = detectChanges(snap([task('a')]), snap([task('a', { todos: [], dueDate: null, done: false })]));
+    expect([...same, ...missing]).toEqual([]);
+  });
+
+  it('records changes that can be reverse-applied', () => {
+    const prev = snap([task('a')]);
+    const next = snap([task('a', { todos, dueDate: '2026-02-01', done: true })]);
+    const [entry] = stampEntries(detectChanges(prev, next));
+    expect(entry.changes).toEqual({
+      todos: { from: [], to: todos },
+      dueDate: { from: null, to: '2026-02-01' },
+      done: { from: false, to: true },
+    });
+    const older = { id: 'older', action: 'created', entityType: 'team', entityId: 'z' };
+    const [restored] = reconstructStateAt('older', [entry, older], next).tasks;
+    expect(restored).toMatchObject({ todos: [], dueDate: null, done: false });
+  });
+
+  it('keeps null as the previous value of an assignment', () => {
+    const [entry] = detectChanges(snap([task('a')]), snap([task('a', { teamId: 't' })]));
+    expect(entry.changes.teamId).toEqual({ from: null, to: 't' });
+    expect(entry.changes.teamId.from).toBeNull();
+  });
+
+  it('keeps todos in the snapshot of a deleted task', () => {
+    const [del] = detectChanges(snap([task('a', { todos })]), snap([]));
+    expect(del.changes._snapshot.todos).toEqual(todos);
+  });
+});
+
 describe('stampEntries', () => {
   it('adds id, timestamp, and userId to each entry', () => {
     vi.spyOn(crypto, 'randomUUID').mockReturnValueOnce('uuid-1').mockReturnValueOnce('uuid-2');

@@ -9,7 +9,19 @@ export const fromDbTask = (row) => ({
   laneId: row.lane_id,
   notes: row.notes || '',
   position: row.position ?? 0,
+  todos: row.todos || [],
+  dueDate: row.due_date ?? null,
+  done: Boolean(row.done),
 });
+
+// Postgres leaves large unchanged values out of a change event. Dropping those
+// keys keeps the local value when the event is merged into the Task.
+export const fromDbTaskChange = (row) => {
+  const task = fromDbTask(row);
+  if (!('notes' in row)) delete task.notes;
+  if (!('todos' in row)) delete task.todos;
+  return task;
+};
 
 /** Map a single Supabase team row to local state shape (without lanes). */
 export const fromDbTeam = (row) => ({

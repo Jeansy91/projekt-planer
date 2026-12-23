@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { supabase } from '../utils/supabase';
-import { fromDbTask, fromDbTeam, fromDbLane } from '../utils/supabaseMappers';
+import { fromDbTaskChange, fromDbTeam, fromDbLane } from '../utils/supabaseMappers';
 
 // Transport layer for the Supabase Realtime channel. Owns subscribe / reconnect /
 // presence / health-check. Knows nothing about Pending flushes, Fingerprints, or
@@ -80,7 +80,7 @@ export const useRealtimeChannel = ({
     const channel = supabase
       .channel(channelName)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'tasks', filter: `project_id=eq.${projectId}` }, (payload) => {
-        const task = payload.new ? fromDbTask(payload.new) : null;
+        const task = payload.new ? fromDbTaskChange(payload.new) : null;
         const oldId = payload.old?.id;
         onTaskChangeRef.current?.({ eventType: payload.eventType, task, oldId });
       })

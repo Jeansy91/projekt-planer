@@ -1,7 +1,7 @@
 import { useState, useRef, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useSearchParams } from 'react-router-dom';
-import { Plus, Cloud, FolderOpen, BarChart3, Users, Upload, Globe, ChevronDown, Check, LogIn, Moon, Sun, Monitor } from 'lucide-react';
+import { Link, useSearchParams } from 'react-router-dom';
+import { Plus, Cloud, FolderOpen, BarChart3, Users, Upload, Globe, ChevronDown, Check, LogIn, Moon, Sun, Monitor, ListTodo } from 'lucide-react';
 import { NewProjectDialog, OpenProjectDialog, DeleteConfirmDialog } from './dialogs';
 import LicenseNotice from './LicenseNotice';
 import { loadProjectList, deleteProjectFromLS } from '../utils/localStorage';
@@ -198,6 +198,13 @@ const LandingPage = ({ isSupabaseConfigured, isCloudAvailable, isCloudAvailabili
             >
               <FolderOpen size={15} /> {t('project.actions.open')}
             </button>
+            <Link
+              to="/tasks"
+              data-testid="landing-my-tasks"
+              className="h-10 w-full sm:w-auto px-5 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 text-sm font-semibold rounded-xl hover:bg-slate-50 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 transition-colors flex items-center justify-center gap-2"
+            >
+              <ListTodo size={15} /> {t('myTasks.title')}
+            </Link>
           </div>
           {/* Hero screenshot */}
           <div className="relative max-w-4xl mx-auto">

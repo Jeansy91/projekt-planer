@@ -1,7 +1,7 @@
 import { useState, useRef, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { Plus, Cloud, Database, Share2, Globe, ChevronDown, Check, FolderOpen, Upload, ArrowRight, LogOut, Trash2, Settings, Sun, Moon, Monitor } from 'lucide-react';
+import { Plus, Cloud, Database, Share2, Globe, ChevronDown, Check, FolderOpen, Upload, ArrowRight, LogOut, Trash2, Settings, Sun, Moon, Monitor, ListTodo } from 'lucide-react';
 import { NewProjectDialog, DeleteConfirmDialog } from './dialogs';
 import { getInitials, safeAvatarUrl } from '../utils/avatarUtils';
 import LicenseNotice from './LicenseNotice';
@@ -212,6 +212,9 @@ const Dashboard = ({
         <div>
           <h1 className="text-2xl font-bold text-slate-900 dark:text-slate-100">{t('dashboard.title')}</h1>
           <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">{t('dashboard.subtitle')}</p>
+          <Link to="/tasks" data-testid="dashboard-my-tasks" className="mt-4 inline-flex items-center gap-2 h-10 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold">
+            <ListTodo size={15} aria-hidden="true" /> {t('myTasks.title')}
+          </Link>
         </div>
 
         {/* ── Section 1: Open Project ──────────────────────────────── */}

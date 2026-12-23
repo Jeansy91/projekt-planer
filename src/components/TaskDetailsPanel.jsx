@@ -3,6 +3,12 @@ import { X, Info, Type, Calendar, Clock, Palette, Trash2, Check, Users } from 'l
 import { useTranslation } from 'react-i18next';
 import { colors, taskBarStyle } from '../utils/constants';
 import NotesEditor from './NotesEditor';
+import DateInput from './DateInput';
+import TaskProgress from './TaskProgress';
+import TodoList from './TodoList';
+import DoneToggle from './DoneToggle';
+import { effectiveDueDate, progress } from '../utils/todoUtils';
+import { parseDateKey } from '../utils/dateUtils';
 
 const TaskDetailsPanel = ({
   task,
@@ -20,6 +26,10 @@ const TaskDetailsPanel = ({
   const currentLocale = i18n.language === 'en' ? 'en-GB' : 'de-DE';
 
   if (!task) return null;
+
+  const todos = task.todos || [];
+  const barEnd = parseDateKey(effectiveDueDate({ ...task, dueDate: null }))
+    .toLocaleDateString(currentLocale, { weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric' });
 
   return (
     <div data-testid="details-panel" className={`bg-white dark:bg-slate-800 rounded-xl shadow-lg border border-slate-200 dark:border-slate-700 flex flex-col animate-in slide-in-from-right-4 duration-200 ${width ? 'shrink-0' : 'flex-1'}`} style={width ? { width, minWidth: '20rem' } : undefined}>
@@ -101,6 +111,27 @@ const TaskDetailsPanel = ({
             <Users size={13} className="text-slate-400 dark:text-slate-500 shrink-0" />
             <span className="truncate">{teams.find(tm => tm.id === task.teamId)?.name || t('teams.unassigned')}</span>
           </div>
+        </div>
+
+        <div className="shrink-0">
+          <label htmlFor="task-due-date" className="text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase block mb-2 tracking-wider">{t('todos.dueDate')}</label>
+          <DateInput
+            id="task-due-date"
+            data-testid="task-due-input"
+            value={task.dueDate}
+            onChange={(dueDate) => onUpdate(task.id, { dueDate })}
+            disabled={!canEdit}
+            className="w-full h-9 px-3 border border-slate-200 dark:border-slate-700 rounded-lg text-sm bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 dark:[color-scheme:dark] disabled:opacity-60 outline-none focus:ring-2 focus:ring-blue-400"
+          />
+          {!task.dueDate && <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">{t('todos.barEndHint', { date: barEnd })}</p>}
+        </div>
+
+        <div className="shrink-0 space-y-3">
+          {todos.length > 0 && <TaskProgress {...progress(todos)} />}
+          <TodoList key={task.id} todos={todos} newTodoDueDate={task.dueDate} onChange={(next) => onUpdate(task.id, { todos: next })} canEdit={canEdit} />
+          {todos.length === 0 && (
+            <DoneToggle done={Boolean(task.done)} onToggle={() => onUpdate(task.id, { done: !task.done })} canEdit={canEdit} />
+          )}
         </div>
 
         <div className="flex-1 flex flex-col" data-testid="task-notes-wrapper">

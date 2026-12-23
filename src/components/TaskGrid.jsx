@@ -1,6 +1,7 @@
 import React, { useState, useCallback, useEffect, useRef } from 'react';
 import { ChevronRight, ChevronUp, ChevronDown, Trash2, GripVertical, Plus, GanttChart, Waves, Pencil } from 'lucide-react';
 import SwimlaneView from './SwimlaneView';
+import TaskBarContent from './TaskBarContent';
 import { useTranslation } from 'react-i18next';
 import { TASK_INSET, taskBarStyle, taskBarTextClass } from '../utils/constants';
 import { gridInnerWidth, taskBoxPx, isTaskBoxOffScreen } from '../utils/taskRowGeometry';
@@ -330,13 +331,9 @@ const TaskGrid = ({
                         onClick={(e) => onTaskClick(e, task.id)}
                       >
                         <div className="flex items-center w-full h-full relative rounded-lg px-2 overflow-hidden">
-                          <GripVertical size={12} className={`mr-1 shrink-0 ${canEdit ? 'opacity-30 dark:opacity-60' : 'opacity-0'}`} />
+                          <GripVertical size={12} className={`relative mr-1 shrink-0 ${canEdit ? 'opacity-30 dark:opacity-60' : 'opacity-0'}`} />
                           {canEdit ? <div className="absolute left-0 w-2 h-full cursor-ew-resize hover:bg-white/20 z-10" onMouseDown={(e) => onResizeLeft(e, task)} onTouchStart={(e) => onResizeTouchLeft?.(e, task)} /> : null}
-                          <div className="flex-1 min-w-0 overflow-hidden pointer-events-none">
-                            <span className="whitespace-nowrap truncate select-none block" style={{ lineHeight: `${rowHeight}px` }}>
-                              {leftPx < 0 ? '' : task.title}
-                            </span>
-                          </div>
+                          <TaskBarContent task={task} title={leftPx < 0 ? '' : task.title} lineHeight={`${rowHeight}px`} />
                           {canEdit ? <div className="absolute right-0 w-2 h-full cursor-ew-resize hover:bg-white/20 z-10" onMouseDown={(e) => onResizeRight(e, task)} onTouchStart={(e) => onResizeTouchRight?.(e, task)} /> : null}
                         </div>
                       </div>

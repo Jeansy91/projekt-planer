@@ -329,6 +329,14 @@ const App = ({ auth, sbProject, theme, onThemeChange, isCloudAvailable, isCloudA
     setSelectedTaskIds([]);
   };
 
+  const handleDetailsUpdate = (id, updates) => {
+    // Todo, due date and done changes are one undo step each
+    const isTodoAction = 'todos' in updates || 'dueDate' in updates || 'done' in updates;
+    if (isTodoAction) flushPending();
+    updateTask(id, updates);
+    if (isTodoAction || 'notes' in updates) setTimeout(flushPending, 0);
+  };
+
   const handleToggleCollapse = (groupId) => {
     if (groupId === null) setUnassignedGroupCollapsed(prev => !prev);
     else toggleCollapse(groupId);
@@ -423,6 +431,7 @@ const App = ({ auth, sbProject, theme, onThemeChange, isCloudAvailable, isCloudA
         onEditTitle={setIsEditingTitle} onSaveTitle={setProjectTitle}
         fileHandle={fileHandle} saveStatus={saveStatus} projectId={projectId}
         onHome={() => navigate('/')}
+        onMyTasks={() => navigate('/tasks')}
         onExport={handleExportRequest} onInfo={() => setShowInfoModal(true)} onHistory={() => {
           if (storageType === 'cloud' && sbProject) {
             sbProject.loadHistory(projectId).then(h => { setHistory(h || []); setShowHistoryModal(true); }).catch(() => setShowHistoryModal(true));
@@ -530,7 +539,7 @@ const App = ({ auth, sbProject, theme, onThemeChange, isCloudAvailable, isCloudA
             <div className="fixed inset-0 z-50 flex flex-col" role="dialog" aria-modal="true">
               <div className="absolute inset-0 bg-black/40" onClick={() => setEditingTaskId(null)} />
               <div className="absolute inset-x-0 bottom-0 top-16 flex flex-col animate-in slide-in-from-bottom-4 duration-200">
-                <TaskDetailsPanel task={selectedTask} teams={teams} onUpdate={(id, updates) => { updateTask(id, updates); if ('notes' in updates) setTimeout(flushPending, 0); }}
+                <TaskDetailsPanel task={selectedTask} teams={teams} onUpdate={handleDetailsUpdate}
                   onDelete={requestDeleteTask} onClose={() => setEditingTaskId(null)}
                   showColorPicker={showColorPicker} onToggleColorPicker={setShowColorPicker} colorPickerRef={colorPickerRef}
                   width={undefined} canEdit={canEdit} />
@@ -545,7 +554,7 @@ const App = ({ auth, sbProject, theme, onThemeChange, isCloudAvailable, isCloudA
               >
                 <GripVertical size={14} className="text-slate-300 dark:text-slate-600 hover:text-blue-400 transition-colors" />
               </div>
-              <TaskDetailsPanel task={selectedTask} teams={teams} onUpdate={(id, updates) => { updateTask(id, updates); if ('notes' in updates) setTimeout(flushPending, 0); }}
+              <TaskDetailsPanel task={selectedTask} teams={teams} onUpdate={handleDetailsUpdate}
                 onDelete={requestDeleteTask} onClose={() => setEditingTaskId(null)}
                 showColorPicker={showColorPicker} onToggleColorPicker={setShowColorPicker} colorPickerRef={colorPickerRef}
                 width={detailsPanelWidth} canEdit={canEdit} />

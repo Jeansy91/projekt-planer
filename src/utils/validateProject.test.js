@@ -73,3 +73,25 @@ describe('validateProject', () => {
     expect(project.unassignedGroupCollapsed).toBe(false);
   });
 });
+
+describe('validateProject todos', () => {
+  const load = (task) => validateProject({ tasks: [{ id: 'a', ...task }] }).tasks[0];
+
+  it('fills missing fields of older tasks', () => {
+    expect(load({})).toMatchObject({ todos: [], dueDate: null, done: false });
+  });
+
+  it('drops malformed todos and repairs status and dates', () => {
+    const task = load({
+      todos: [null, 'x', { title: 'no id' }, { id: '1' }, { id: '2', title: 'ok', status: 'weird', dueDate: '2026-02-30', extra: 1 }],
+      dueDate: 'tomorrow',
+      done: 'yes',
+    });
+    expect(task.todos).toEqual([{ id: '2', title: 'ok', status: 'open', dueDate: null }]);
+    expect(task).toMatchObject({ dueDate: null, done: false });
+  });
+
+  it('treats a non-array todos value as empty', () => {
+    expect(load({ todos: {} }).todos).toEqual([]);
+  });
+});

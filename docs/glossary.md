@@ -10,6 +10,20 @@ An interactive project planner with a Gantt chart and swimlane view. Users place
 A scheduled unit of work with a title, start date, duration in weeks, optional notes, color, and assignment to a Team and Lane.
 _Avoid_: Item, card, ticket.
 
+**Todo**:
+A subtask of a Task or Personal task with title, status (`open`, `in_progress`, `done`) and optional due date. A Task with Todos is done exactly when all of them are done.
+_Avoid_: Checklist item, step.
+
+**Due date**:
+The day a Task has to be finished. The explicit `dueDate`, else the last day of the Task's bar (the _effective_ due date).
+
+**Personal task**:
+A task of one user that belongs to no Project and has no bar. Shown only in **My tasks**.
+
+**My tasks**:
+The overview (`/tasks`) of the Tasks of all accessible Projects and the user's Personal tasks.
+_Avoid_: Backlog, dashboard.
+
 **Team**:
 A named group that owns Tasks. Has an ordered list of Lanes and a per-user `collapsed` flag.
 _Avoid_: Group, category.

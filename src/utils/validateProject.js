@@ -1,4 +1,6 @@
 import { LEGACY_COLOR_MAP } from './constants';
+import { isDateKey } from './dateUtils';
+import { TODO_STATUSES } from './todoUtils';
 
 // Project intake validator — the single seam through which local-origin project
 // data enters application state (localStorage open, file open, JSON import).
@@ -20,11 +22,23 @@ const validateTeams = (rawTeams) =>
     return newColor !== t.color ? { ...t, color: newColor } : t;
   });
 
+const validDate = (value) => (isDateKey(value) ? value : null);
+
+export const validateTodos = (rawTodos) =>
+  (Array.isArray(rawTodos) ? rawTodos : [])
+    .filter(todo => typeof todo?.id === 'string' && typeof todo.title === 'string')
+    .map(({ id, title, status, dueDate }) => ({
+      id,
+      title,
+      status: TODO_STATUSES.includes(status) ? status : 'open',
+      dueDate: validDate(dueDate),
+    }));
+
 const validateTasks = (rawTasks, teams) => {
   const teamIds = new Set(teams.map(t => t.id));
   const laneIds = new Set(teams.flatMap(t => (t.lanes || []).map(l => l.id)));
   return (rawTasks || []).map(t => {
-    let updated = t;
+    let updated = { ...t, todos: validateTodos(t.todos), dueDate: validDate(t.dueDate), done: t.done === true };
     const newColor = migrateColor(t.color);
     if (newColor !== t.color) {
       updated = { ...updated, color: newColor };

@@ -10,6 +10,7 @@ import LandingPage from './components/LandingPage';
 import Dashboard from './components/Dashboard';
 import App from './App';
 import SettingsPage from './components/settings';
+import MyTasksPage from './components/MyTasksPage';
 import { AuthModal } from './components/dialogs';
 
 const AppRouter = () => {
@@ -161,6 +162,10 @@ const AppRouter = () => {
     <>
       <Routes>
         <Route path="/" element={homePage} />
+        <Route
+          path="/tasks"
+          element={<MyTasksPage user={user} sbProject={sbProject} isSupabaseConfigured={isSupabaseConfigured} isCloudAvailable={isCloudAvailable} isReady={!auth.loading && (!user || isCloudAvailabilityChecked)} />}
+        />
         <Route
           path="/project/:projectId"
           element={<App auth={auth} sbProject={sbProject} theme={theme} onThemeChange={setTheme} isCloudAvailable={isCloudAvailable} isCloudAvailabilityChecked={isCloudAvailabilityChecked} />}
