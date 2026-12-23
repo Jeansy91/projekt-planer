@@ -25,7 +25,7 @@ Auto-populated on registration via trigger from `auth.users`.
 | `owner_id`                   | uuid → profiles | –                 | Owner (foreign key, CASCADE DELETE)    |
 | `view_start_date`            | text            | NULL              | ISO start date of the calendar view    |
 | `weeks_shown`                | int             | 12                | Number of visible weeks                |
-| `density`                    | int             | 0                 | Density level (0–3)                    |
+| `density`                    | int             | 0                 | Density level (0–2)                    |
 | `unassigned_group_collapsed` | boolean         | false             | Collapse state of the unassigned group |
 | `created_at / updated_at`    | timestamptz     | now()             | Auto-update via trigger                |
 
@@ -36,7 +36,7 @@ Auto-populated on registration via trigger from `auth.users`.
 | `id`                      | uuid            | gen_random_uuid() | Primary key                     |
 | `project_id`              | uuid → projects | –                 | CASCADE DELETE                  |
 | `title`                   | text            | –                 | Task title                      |
-| `start_date`              | text            | –                 | ISO start date (YYYY-WW format) |
+| `start_date`              | text            | –                 | ISO 8601 start timestamp        |
 | `duration`                | int             | 2                 | Duration in weeks               |
 | `color`                   | text            | 'blue'            | Color coding                    |
 | `team_id`                 | uuid → teams    | NULL              | SET NULL on team delete         |

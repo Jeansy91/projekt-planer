@@ -1,5 +1,5 @@
-// Staging utils — operations on the **Staging** row (positional row above the Gantt
-// grid, per team). See docs/glossary.md → "Staging".
+// Staging utils — operations on the **Staging** row (per-team row below the lanes of a
+// swimlane team). See docs/glossary.md → "Staging".
 
 import { MS_PER_WEEK } from './dateUtils';
 

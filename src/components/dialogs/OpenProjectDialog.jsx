@@ -3,7 +3,7 @@ import { X, FolderOpen, Upload, Trash2, Cloud, Database, Share2 } from 'lucide-r
 import { useTranslation } from 'react-i18next';
 import { dateLocale } from '../../utils/dateUtils';
 
-const OpenProjectDialog = ({ show, onClose, localProjects, onLoad, onDelete, onFileInput, onFileOpen, isFileSystemApiSupported, fileInputRef, cloudProjects, onLoadCloud, onDeleteCloud }) => {
+const OpenProjectDialog = ({ show, onClose, localProjects, onLoad, onDelete, onFileOpen, isFileSystemApiSupported, fileInputRef, cloudProjects, onLoadCloud, onDeleteCloud }) => {
   const { t, i18n } = useTranslation();
   const currentLocale = dateLocale(i18n.language);
   if (!show) return null;

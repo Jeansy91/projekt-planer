@@ -31,11 +31,6 @@ export const useTeamActions = (setTeams, setTasks, flushPending, commitTeamsDire
     setTeams(prev => prev.map(t => t.id === id ? { ...t, collapsed: !t.collapsed } : t));
   }, [setTeams]);
 
-  const renameTeam = useCallback((teamId, newName) => {
-    if (!teamId || !newName?.trim()) return;
-    setTeams(prev => prev.map(t => t.id === teamId ? { ...t, name: newName.trim() } : t));
-  }, [setTeams]);
-
   const moveTeamUp = useCallback((teamId) => {
     setTeams(prev => {
       const idx = prev.findIndex(t => t.id === teamId);
@@ -56,10 +51,5 @@ export const useTeamActions = (setTeams, setTasks, flushPending, commitTeamsDire
     });
   }, [setTeams]);
 
-  const setTeamViewMode = useCallback((teamId, viewMode) => {
-    if (!teamId) return;
-    setTeams(prev => prev.map(t => t.id === teamId ? { ...t, viewMode } : t));
-  }, [setTeams]);
-
-  return { addTeam, updateTeam, deleteTeam, toggleCollapse, renameTeam, moveTeamUp, moveTeamDown, setTeamViewMode };
+  return { addTeam, updateTeam, deleteTeam, toggleCollapse, moveTeamUp, moveTeamDown };
 };

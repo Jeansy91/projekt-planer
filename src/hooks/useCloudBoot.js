@@ -26,6 +26,15 @@ export const useCloudBoot = ({
   useEffect(() => {
     if (urlBootDone.current || !urlProjectId) return;
 
+    // Try loading as local project first. location.state survives a reload, so a
+    // stored project must win over it or the reload would overwrite or duplicate it.
+    if (openProject(urlProjectId)) {
+      urlBootDone.current = true;
+      setIsProjectLoading(false);
+      setStorageType('local');
+      return;
+    }
+
     // Handle new local project from landing page
     if (location.state?.newLocal) {
       urlBootDone.current = true;
@@ -41,7 +50,7 @@ export const useCloudBoot = ({
     // Handle imported JSON file from landing page
     if (location.state?.importedJson) {
       urlBootDone.current = true;
-      importFromJson(location.state.importedJson);
+      importFromJson(location.state.importedJson, urlProjectId);
       setStorageType('local');
       return;
     }
@@ -64,7 +73,7 @@ export const useCloudBoot = ({
       urlBootDone.current = true;
       const handle = window.__pendingFileHandle || null;
       delete window.__pendingFileHandle;
-      importFromJson(location.state.openFileData);
+      importFromJson(location.state.openFileData, urlProjectId);
       if (handle) {
         // Restore file handle for auto-save
         setFileHandle(handle);
@@ -72,14 +81,6 @@ export const useCloudBoot = ({
       } else {
         setStorageType('local');
       }
-      return;
-    }
-
-    // Try loading as local project first
-    if (openProject(urlProjectId)) {
-      urlBootDone.current = true;
-      setIsProjectLoading(false);
-      setStorageType('local');
       return;
     }
 
@@ -132,7 +133,7 @@ export const useCloudBoot = ({
       setProjectRole(data.role);
       setTeams(loadedTeams);
       setTasks(data.tasks);
-      // density is loaded by useUserSettings hook, not from project
+      // density is loaded by useUserDensity hook, not from project
       setStorageType('cloud');
       setIsProjectLoading(false);
     }).catch((err) => {
