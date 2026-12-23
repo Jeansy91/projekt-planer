@@ -80,7 +80,7 @@ export const useSupabaseProject = (user) => {
     return (data || []).map(p => ({
       ...p,
       shared: p.owner_id !== user.id,
-      role: p.owner_id === user.id ? 'owner' : (roleMap.get(p.id) || 'editor'),
+      role: p.owner_id === user.id ? 'owner' : (roleMap.get(p.id) || 'viewer'),
     }));
   }, [user]);
 

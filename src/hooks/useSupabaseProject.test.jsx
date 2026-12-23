@@ -11,7 +11,7 @@ vi.mock('../data/supabase', () => ({
       // Every filter chain resolves to the result configured for its table
       select: () => {
         const query = Promise.resolve(results[table]);
-        for (const filter of ['eq', 'in', 'match', 'single', 'maybeSingle']) query[filter] = () => query;
+        for (const filter of ['eq', 'in', 'match', 'order', 'single', 'maybeSingle']) query[filter] = () => query;
         return query;
       },
       upsert: async (payload) => {
@@ -227,5 +227,26 @@ describe('useSupabaseProject upload cleanup', () => {
     await upload();
 
     expect(deletions()).toEqual([]);
+  });
+});
+
+describe('useSupabaseProject listed roles', () => {
+  afterEach(() => {
+    delete results.projects;
+    delete results.project_members;
+  });
+
+  it('should_assume_viewer_when_the_role_of_a_shared_project_is_unknown', async () => {
+    results.projects = { data: [
+      { id: 'own', owner_id: 'user' },
+      { id: 'member', owner_id: 'other' },
+      { id: 'no-role', owner_id: 'other' },
+      { id: 'no-membership', owner_id: 'other' },
+    ] };
+    results.project_members = { data: [{ project_id: 'member', role: 'editor' }, { project_id: 'no-role', role: null }] };
+
+    const listed = await render().listProjects();
+
+    expect(listed.map(p => p.role)).toEqual(['owner', 'editor', 'viewer', 'viewer']);
   });
 });
