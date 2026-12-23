@@ -188,6 +188,7 @@ const App = ({ auth, sbProject, theme, onThemeChange, isCloudAvailable, isCloudA
     setTeams,
     setProjectTitle,
     suppressDetection,
+    canWrite: projectRole !== 'viewer',
     onSaveResult: (allSaved) => setSaveStatus(allSaved ? 'idle' : 'error'),
   });
   useProjectViewSave({

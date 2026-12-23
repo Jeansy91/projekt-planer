@@ -25,9 +25,9 @@ export const diffTasks = (synced, current) => {
   };
 };
 
-const stripLanesAndCollapsed = ({ lanes, collapsed, ...rest }) => rest;
+export const stripLanesAndCollapsed = ({ lanes, collapsed, ...rest }) => rest;
 
-const collectLanes = (teams) => {
+export const collectLanes = (teams) => {
   const map = new Map();
   teams.forEach(t => (t.lanes || []).forEach((l, i) =>
     map.set(l.id, { id: l.id, name: l.name, teamId: t.id, position: i })
@@ -46,10 +46,10 @@ export const diffTeamsAndLanes = (prev, current) => {
     return old && fingerprint(stripLanesAndCollapsed(old)) !== fingerprint(stripLanesAndCollapsed(t));
   });
 
-  const prevOrder = prev.map(t => t.id).join(',');
-  const currOrder = current.map(t => t.id).join(',');
-  const reordered = prev.length > 0 && prev.length === current.length
-    && prevOrder !== currOrder && addedTeams.length === 0 && removedTeams.length === 0;
+  // Order of the Teams both sides have, so a reorder is found next to adds and removes.
+  const prevOrder = prev.filter(t => currById.has(t.id)).map(t => t.id).join(',');
+  const currOrder = current.filter(t => prevById.has(t.id)).map(t => t.id).join(',');
+  const reordered = prevOrder !== currOrder;
 
   const prevLanes = collectLanes(prev);
   const currLanes = collectLanes(current);
