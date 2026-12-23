@@ -314,7 +314,8 @@
     "noCloudProjects": "Keine Cloud-Projekte gefunden.",
     "newCloudProject": "Cloud-Projekt",
     "newCloudProjectDesc": "Speichert in der Cloud, teilbar mit anderen",
-    "convertToCloud": "In Cloud konvertieren"
+    "convertToCloud": "In Cloud konvertieren",
+    "convertFailed": "Das Projekt konnte nicht in die Cloud übertragen werden. Es bleibt lokal gespeichert. Bitte versuche es erneut."
   },
   "settings": {
     "title": "Einstellungen",

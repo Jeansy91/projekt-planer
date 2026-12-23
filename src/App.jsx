@@ -102,6 +102,7 @@ const App = ({ auth, sbProject, theme, onThemeChange, isCloudAvailable, isCloudA
   const [pendingHistoryAction, setPendingHistoryAction] = useState(null); // 'export' | 'newFile' | null
   const [cloudOwnerId, setCloudOwnerId] = useState(null);
   const [projectRole, setProjectRole] = useState(null); // 'owner' | 'admin' | 'editor' | 'viewer' | null
+  const [convertFailed, setConvertFailed] = useState(false);
 
   const splitContainerRef = useRef(null);
   const splitDividerRef = useRef(null);
@@ -241,13 +242,22 @@ const App = ({ auth, sbProject, theme, onThemeChange, isCloudAvailable, isCloudA
 
   useKeyboardShortcuts(tasks, selectedTaskIds, setSelectedTaskIds, showDeleteConfirm, requestDeleteTasks, handleDuplicate, canEdit, undo, redo);
 
+  const convertingRef = useRef(false);
   const handleConvertToCloud = async () => {
-    if (!isCloudAvailable) return;
-    const result = await sbProject.uploadProject(
-      projectTitle, teams, tasks,
-      { viewStartDate: viewStartDateIso, weeksShown, density, unassignedGroupCollapsed }
-    );
-    if (!result) return;
+    if (!isCloudAvailable || convertingRef.current) return;
+    convertingRef.current = true;
+    setConvertFailed(false);
+    let result = null;
+    try {
+      result = await sbProject.uploadProject(
+        projectTitle, teams, tasks,
+        { viewStartDate: viewStartDateIso, weeksShown, density, unassignedGroupCollapsed }
+      );
+    } catch (err) {
+      console.error('Convert to cloud failed:', err);
+    }
+    convertingRef.current = false;
+    if (!result) { setConvertFailed(true); return; }
     const { project, idMap } = result;
 
     // Remap local state to new UUIDs (suppress undo detection for ID remapping)
@@ -472,6 +482,12 @@ const App = ({ auth, sbProject, theme, onThemeChange, isCloudAvailable, isCloudA
         canRedo={canRedo}
         undoDepth={undoDepth}
       />
+
+      {convertFailed && (
+        <div className="mb-4 shrink-0">
+          <SaveErrorBanner message={t('cloud.convertFailed')} />
+        </div>
+      )}
 
       <DeleteConfirmDialog show={showDeleteConfirm}
         onClose={cancelDelete} onConfirm={handleConfirmDelete}

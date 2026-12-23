@@ -314,7 +314,8 @@
     "noCloudProjects": "No cloud projects found.",
     "newCloudProject": "Cloud Project",
     "newCloudProjectDesc": "Saves to the cloud, shareable with others",
-    "convertToCloud": "Convert to Cloud"
+    "convertToCloud": "Convert to Cloud",
+    "convertFailed": "The project could not be moved to the cloud. It stays on this device. Please try again."
   },
   "settings": {
     "title": "Settings",

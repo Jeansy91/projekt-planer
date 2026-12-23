@@ -217,44 +217,50 @@ export const useSupabaseProject = (user) => {
       .single();
     if (error) { console.error('Upload project error:', error); return null; }
 
-    // Upload teams
-    if (teams.length > 0) {
-      const dbTeams = teams.map((t, i) => ({
-        ...toDbTeam(t),
-        id: mapId(t.id),
-        project_id: project.id,
-        position: i,
-      }));
-      throwOnError(await supabase.from('teams').insert(dbTeams), 'uploadTeams');
-
-      // Upload lanes
-      const dbLanes = teams.flatMap(t =>
-        (t.lanes || []).map((l, i) => ({
-          ...toDbLane(l),
-          id: mapId(l.id),
-          team_id: mapId(t.id),
+    try {
+      // Upload teams
+      if (teams.length > 0) {
+        const dbTeams = teams.map((t, i) => ({
+          ...toDbTeam(t),
+          id: mapId(t.id),
+          project_id: project.id,
           position: i,
-        }))
-      );
-      if (dbLanes.length > 0) {
-        throwOnError(await supabase.from('lanes').insert(dbLanes), 'uploadLanes');
-      }
-    }
+        }));
+        throwOnError(await supabase.from('teams').insert(dbTeams), 'uploadTeams');
 
-    // Upload tasks
-    if (tasks.length > 0) {
-      const dbTasks = tasks.map(t => ({
-        ...toDbTask(t),
-        id: mapId(t.id),
-        project_id: project.id,
-        team_id: mapId(t.teamId),
-        lane_id: mapId(t.laneId),
-      }));
-      throwOnError(await supabase.from('tasks').insert(dbTasks), 'uploadTasks');
+        // Upload lanes
+        const dbLanes = teams.flatMap(t =>
+          (t.lanes || []).map((l, i) => ({
+            ...toDbLane(l),
+            id: mapId(l.id),
+            team_id: mapId(t.id),
+            position: i,
+          }))
+        );
+        if (dbLanes.length > 0) {
+          throwOnError(await supabase.from('lanes').insert(dbLanes), 'uploadLanes');
+        }
+      }
+
+      // Upload tasks
+      if (tasks.length > 0) {
+        const dbTasks = tasks.map(t => ({
+          ...toDbTask(t),
+          id: mapId(t.id),
+          project_id: project.id,
+          team_id: mapId(t.teamId),
+          lane_id: mapId(t.laneId),
+        }));
+        throwOnError(await supabase.from('tasks').insert(dbTasks), 'uploadTasks');
+      }
+    } catch (uploadError) {
+      // Do not leave a half uploaded project behind
+      if (!(await deleteProject(project.id))) console.error('Removing the incomplete project failed:', project.id);
+      throw uploadError;
     }
 
     return { project, idMap };
-  }, [user]);
+  }, [user, deleteProject]);
 
   return {
     loadProject,
