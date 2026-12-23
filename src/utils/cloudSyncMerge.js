@@ -18,7 +18,7 @@ const chooseItems = (base, local, server, isChanged, keepServer) => {
     const b = before.get(s.id);
     const l = mine.get(s.id);
     if (l) items.set(s.id, !b || isChanged(l, b) ? l : s);
-    else if (!b || keepServer) items.set(s.id, s);
+    else if (!b || keepServer(s.id)) items.set(s.id, s);
   });
   local.forEach(l => {
     const b = before.get(l.id);
@@ -27,7 +27,7 @@ const chooseItems = (base, local, server, isChanged, keepServer) => {
   return items;
 };
 
-const isReordered = (base, local) => {
+export const isReordered = (base, local) => {
   const before = byId(base);
   const mine = byId(local);
   const order = (list, other) => list.filter(x => other.has(x.id)).map(x => x.id).join(',');
@@ -45,7 +45,7 @@ const orderItems = (primary, secondary, items) => {
 };
 
 export const mergeTasks = (base, local, server) => {
-  const items = chooseItems(base, local, server, (l, b) => fingerprint(l) !== fingerprint(b));
+  const items = chooseItems(base, local, server, (l, b) => fingerprint(l) !== fingerprint(b), () => false);
   return orderItems(server, local, items);
 };
 
@@ -58,17 +58,18 @@ const laneRows = (teams) => teams.flatMap(t =>
   (t.lanes || []).map(lane => ({ id: lane.id, teamId: t.id, name: lane.name, lane })));
 
 /**
- * `restoreRemoved` takes back local deletions, `orderDirty` and `staleLanes`
+ * `restoreRemoved` holds the ids of local deletions to take back, `orderDirty` and `staleLanes`
  * mark order and positions that are known to be unsaved.
  */
 export const mergeTeams = (base, local, server, { restoreRemoved, orderDirty, staleLanes }) => {
   const mine = byId(local);
   const theirs = byId(server);
   const teams = chooseItems(base, local, server,
-    (l, b) => fingerprint(teamFields(l)) !== fingerprint(teamFields(b)), restoreRemoved);
+    (l, b) => fingerprint(teamFields(l)) !== fingerprint(teamFields(b)), id => restoreRemoved.teams.has(id));
 
   const lanes = chooseItems(laneRows(base), laneRows(local), laneRows(server),
-    (l, b) => l.name !== b.name || l.teamId !== b.teamId || staleLanes.has(l.id), restoreRemoved);
+    (l, b) => l.name !== b.name || l.teamId !== b.teamId || staleLanes.has(l.id),
+    id => restoreRemoved.lanes.has(id));
   // An unsaved Lane brings back its Team if somebody else deleted that.
   lanes.forEach(row => {
     const deletedByOthers = !theirs.has(row.teamId) && mine.has(row.teamId);
@@ -105,6 +106,28 @@ export const mergeTeams = (base, local, server, { restoreRemoved, orderDirty, st
   });
 };
 
+/**
+ * Field-wise merge of a remote event into the local object. A field the local
+ * state changed since `sent`, or that the event does not change compared with
+ * `server`, stays local. `normalize` levels out missing defaults.
+ * Returns the new local object and what now counts as sent.
+ */
+export const mergeRemote = ({ local, sent, server, remote, normalize = (x) => x }) => {
+  const mine = normalize(local);
+  const known = normalize(sent ?? local);
+  const before = normalize(server ?? sent ?? local);
+  const theirs = normalize(remote);
+  const equal = (a, b, key) => fingerprint(a[key]) === fingerprint(b[key]);
+  const next = { ...local, ...remote };
+  const nextSent = { ...(sent ?? local), ...remote };
+  Object.keys(remote).forEach(key => {
+    if (equal(mine, theirs, key) || (equal(mine, known, key) && !equal(theirs, before, key))) return;
+    next[key] = local[key];
+    nextSent[key] = (sent ?? local)[key];
+  });
+  return { next, sent: nextSent };
+};
+
 /** A Task without references to a Team or Lane that no longer exists. */
 export const dropMissingReferences = (task, teams) => {
   const teamMissing = task.teamId && !teams.some(t => t.id === task.teamId);
@@ -115,21 +138,21 @@ export const dropMissingReferences = (task, teams) => {
 
 const sortByPosition = (list) => [...list].sort((a, b) => (a.position ?? 0) - (b.position ?? 0));
 
-// Stored positions count only while they match the list: Lanes from the first
-// load or added locally have none, and a local reorder leaves them outdated.
-// Otherwise the index is the position.
-const placeLane = (lanes, lane) => {
-  const stored = lanes.every((l, i) => l.position != null && (i === 0 || lanes[i - 1].position < l.position));
-  const from = lanes.findIndex(l => l.id === lane.id);
-  const others = lanes
-    .map((l, i) => ({ lane: l, position: stored ? l.position : i, index: i }))
-    .filter(o => o.lane.id !== lane.id);
-  const target = lane.position ?? Infinity;
-  // On a tie the moved Lane goes after the one it moves past.
+// Put one Lane or Team where its position says. Stored positions count only
+// while they match the list: items added locally have none, and a local reorder
+// leaves them outdated. Otherwise the index is the position.
+export const placeByPosition = (list, item) => {
+  const stored = list.every((x, i) => x.position != null && (i === 0 || list[i - 1].position < x.position));
+  const from = list.findIndex(x => x.id === item.id);
+  const others = list
+    .map((x, i) => ({ item: x, position: stored ? x.position : i, index: i }))
+    .filter(o => o.item.id !== item.id);
+  const target = item.position ?? Infinity;
+  // On a tie the moved item goes after the one it moves past.
   const at = others.findIndex(o => o.position > target
     || (o.position === target && (from === -1 || from > o.index)));
-  const result = others.map(o => o.lane);
-  result.splice(at === -1 ? result.length : at, 0, lane);
+  const result = others.map(o => o.item);
+  result.splice(at === -1 ? result.length : at, 0, item);
   return result;
 };
 
@@ -142,7 +165,7 @@ export const applyLaneChange = (teams, { eventType, lane, oldId }) => {
   const laneData = { id: lane.id, name: lane.name, position: lane.position };
   return teams.map(t => {
     const others = (t.lanes || []).filter(l => l.id !== lane.id);
-    if (t.id === lane.teamId) return { ...t, lanes: placeLane(t.lanes || [], laneData) };
+    if (t.id === lane.teamId) return { ...t, lanes: placeByPosition(t.lanes || [], laneData) };
     return others.length === (t.lanes || []).length ? t : { ...t, lanes: others };
   });
 };

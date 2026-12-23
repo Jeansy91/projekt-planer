@@ -96,9 +96,15 @@ export const useCloudSync = ({
     onResumeFromIdle: resyncFromDb,
   });
 
+  // Unmounting leaves the project. A closing tab gets one attempt to send what
+  // is still waiting; the browser may cancel the requests.
   useEffect(() => {
+    const coordinator = coordinatorRef.current;
+    const flushNow = () => coordinator.flushNow();
+    window.addEventListener('pagehide', flushNow);
     return () => {
-      coordinatorRef.current?.dispose();
+      window.removeEventListener('pagehide', flushNow);
+      coordinator.dispose();
     };
   }, []);
 
