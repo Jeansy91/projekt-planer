@@ -1034,3 +1034,68 @@ describe('cloudSyncCoordinator — leaving a project', () => {
     expect(written(sbProject.upsertTask)).toEqual(['a']);
   });
 });
+
+describe('cloudSyncCoordinator — bulk delete guard per change', () => {
+  useQuietFakeTimers();
+
+  const teams = ['t1', 't2', 't3', 't4'].map(id => mkTeam(id));
+  const tasks = teams.map(t => mkTask(`task-${t.id}`, { teamId: t.id }));
+  const server = () => ({ fetchAll: async () => structuredClone({ teams, tasks, title: 'Title' }) });
+
+  it('should_delete_teams_removed_one_after_another_while_offline', async () => {
+    const { sbProject, coord, edit, mutators } = makeApp({ teams });
+    sbProject.removeTeam.mockImplementation(offline);
+    for (const count of [3, 2, 1]) {
+      edit('team', teams.slice(0, count));
+      await settle();
+    }
+    sbProject.removeTeam.mockReset().mockImplementation(async () => {});
+
+    await coord.resync(server());
+    await settle();
+
+    expect(mutators.state().teams.map(t => t.id)).toEqual(['t1']);
+    expect(written(sbProject.removeTeam).sort()).toEqual(['t2', 't3', 't4']);
+  });
+
+  it('should_keep_refusing_a_wipe_after_a_later_change', async () => {
+    const { sbProject, edit, onSaveResult } = makeApp({ teams });
+    edit('team', []);
+    await settle();
+    edit('team', [mkTeam('new')]);
+    await settle();
+
+    expect(sbProject.removeTeam).not.toHaveBeenCalled();
+    expect(written(sbProject.upsertTeam)).toEqual(['new']);
+    expect(onSaveResult).toHaveBeenLastCalledWith(false);
+  });
+
+  it('should_not_send_the_task_changes_of_a_refused_delete', async () => {
+    const { sbProject, coord, edit, mutators } = makeApp({ teams, tasks });
+    // One step: three Teams go, their Tasks are deleted or lose the reference.
+    edit('task', [tasks[0], { ...tasks[1], teamId: null }]);
+    edit('team', [teams[0]]);
+    await settle();
+    expect(sbProject.removeTask).not.toHaveBeenCalled();
+    expect(sbProject.upsertTask).not.toHaveBeenCalled();
+
+    await coord.resync(server());
+    await settle();
+
+    expect(mutators.state().tasks).toEqual(tasks);
+    expect(sbProject.removeTask).not.toHaveBeenCalled();
+    expect(sbProject.upsertTask).not.toHaveBeenCalled();
+  });
+
+  it('should_not_send_a_refused_delete_when_leaving', async () => {
+    const { sbProject, coord, edit } = makeApp({ teams, tasks });
+    edit('task', []);
+    edit('team', []);
+
+    coord.dispose();
+    await settle();
+
+    expect(sbProject.removeTeam).not.toHaveBeenCalled();
+    expect(sbProject.removeTask).not.toHaveBeenCalled();
+  });
+});

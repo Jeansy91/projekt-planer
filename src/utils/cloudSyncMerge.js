@@ -18,7 +18,7 @@ const chooseItems = (base, local, server, isChanged, keepServer) => {
     const b = before.get(s.id);
     const l = mine.get(s.id);
     if (l) items.set(s.id, !b || isChanged(l, b) ? l : s);
-    else if (!b || keepServer) items.set(s.id, s);
+    else if (!b || keepServer(s.id)) items.set(s.id, s);
   });
   local.forEach(l => {
     const b = before.get(l.id);
@@ -45,7 +45,7 @@ const orderItems = (primary, secondary, items) => {
 };
 
 export const mergeTasks = (base, local, server) => {
-  const items = chooseItems(base, local, server, (l, b) => fingerprint(l) !== fingerprint(b));
+  const items = chooseItems(base, local, server, (l, b) => fingerprint(l) !== fingerprint(b), () => false);
   return orderItems(server, local, items);
 };
 
@@ -58,17 +58,18 @@ const laneRows = (teams) => teams.flatMap(t =>
   (t.lanes || []).map(lane => ({ id: lane.id, teamId: t.id, name: lane.name, lane })));
 
 /**
- * `restoreRemoved` takes back local deletions, `orderDirty` and `staleLanes`
+ * `restoreRemoved` holds the ids of local deletions to take back, `orderDirty` and `staleLanes`
  * mark order and positions that are known to be unsaved.
  */
 export const mergeTeams = (base, local, server, { restoreRemoved, orderDirty, staleLanes }) => {
   const mine = byId(local);
   const theirs = byId(server);
   const teams = chooseItems(base, local, server,
-    (l, b) => fingerprint(teamFields(l)) !== fingerprint(teamFields(b)), restoreRemoved);
+    (l, b) => fingerprint(teamFields(l)) !== fingerprint(teamFields(b)), id => restoreRemoved.teams.has(id));
 
   const lanes = chooseItems(laneRows(base), laneRows(local), laneRows(server),
-    (l, b) => l.name !== b.name || l.teamId !== b.teamId || staleLanes.has(l.id), restoreRemoved);
+    (l, b) => l.name !== b.name || l.teamId !== b.teamId || staleLanes.has(l.id),
+    id => restoreRemoved.lanes.has(id));
   // An unsaved Lane brings back its Team if somebody else deleted that.
   lanes.forEach(row => {
     const deletedByOthers = !theirs.has(row.teamId) && mine.has(row.teamId);

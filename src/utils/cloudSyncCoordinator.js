@@ -1,6 +1,7 @@
 import { createPendingFlushRegistry } from './pendingFlushRegistry';
 import {
-  collectLanes, diffTasks, diffTeamsAndLanes, fingerprint, isSuspiciousBulkDelete, stripLanesAndCollapsed,
+  BULK_DELETE_MIN, BULK_DELETE_RATIO, collectLanes, diffTasks, diffTeamsAndLanes, fingerprint,
+  isSuspiciousBulkDelete, stripLanesAndCollapsed,
 } from './cloudSyncCore';
 import {
   applyLaneChange, applyToSnapshot, dropMissingReferences, mergeTasks, mergeTeams,
@@ -95,6 +96,43 @@ const createProjectSync = ({
     };
   };
 
+  // ─── Bulk delete guard ──────────────────────────────────────────────
+
+  // Refused deletions, one entry per state change that was suspicious. Each
+  // stays refused until most of what it took is back in the local state.
+  let refused = [];
+
+  const guardBulkDelete = (prev, current) => {
+    const diff = diffTeamsAndLanes(prev, current);
+    const ids = (list) => list.map(x => x.id);
+    if (isSuspiciousBulkDelete({ ...diff, removedLanes: [] }, prev)) {
+      refused.push({ kind: 'teams', total: prev.length, teams: ids(diff.removedTeams), lanes: ids(diff.removedLanes) });
+    } else if (isSuspiciousBulkDelete({ ...diff, removedTeams: [] }, prev)) {
+      refused.push({ kind: 'lanes', total: collectLanes(prev).size, teams: [], lanes: ids(diff.removedLanes) });
+    }
+    if (isSuspiciousBulkDelete(diff, prev)) {
+      console.warn('[CloudSync] Refusing suspicious bulk delete:',
+        { removedTeams: diff.removedTeams.length, removedLanes: diff.removedLanes.length });
+    }
+
+    const teams = new Set(ids(current));
+    const lanes = collectLanes(current);
+    refused = refused
+      .map(r => ({ ...r, teams: r.teams.filter(id => !teams.has(id)), lanes: r.lanes.filter(id => !lanes.has(id)) }))
+      .filter(r => r[r.kind].length >= BULK_DELETE_MIN && r[r.kind].length / r.total >= BULK_DELETE_RATIO);
+  };
+
+  const refusedIds = () => ({
+    teams: new Set(refused.flatMap(r => r.teams)),
+    lanes: new Set(refused.flatMap(r => r.lanes)),
+  });
+
+  // A Task change that belongs to a refused delete: the Task is gone or moved
+  // away from a Team or Lane whose removal is not sent.
+  const isHeld = (held, before, task) => !!before && (
+    (held.teams.has(before.teamId) && task?.teamId !== before.teamId)
+    || (held.lanes.has(before.laneId) && task?.laneId !== before.laneId));
+
   // ─── Flush (local → DB) ─────────────────────────────────────────────
 
   // Latest known local state per kind — captured at noteLocalChange time so
@@ -123,9 +161,12 @@ const createProjectSync = ({
     if (!synced || !current || synced === current) return;
 
     const diff = diffTasks(synced, current);
-    const upserts = [...diff.added, ...diff.updated];
-    if (!upserts.length && !diff.removed.length) {
-      baselines.task = current;
+    const held = refusedIds();
+    const old = new Map(synced.map(t => [t.id, t]));
+    const upserts = [...diff.added, ...diff.updated.filter(t => !isHeld(held, old.get(t.id), t))];
+    const removals = diff.removed.filter(t => !isHeld(held, t));
+    if (!upserts.length && !removals.length) {
+      if (!diff.updated.length && !diff.removed.length) baselines.task = current;
       settle('task');
       return;
     }
@@ -134,9 +175,9 @@ const createProjectSync = ({
     upserts.forEach(t => registry.add('task', t.id, t));
     const [upserted, removed] = await Promise.all([
       Promise.all(upserts.map(t => withRetry(() => sbProject.upsertTask(t, projectId)))),
-      Promise.all(diff.removed.map(t => withRetry(() => sbProject.removeTask(t.id)))),
+      Promise.all(removals.map(t => withRetry(() => sbProject.removeTask(t.id)))),
     ]);
-    registry.clear('task', [...upserts, ...diff.removed].map(t => t.id));
+    registry.clear('task', [...upserts, ...removals].map(t => t.id));
     report([...upserted, ...removed].every(Boolean));
 
     const before = new Map(synced.map(t => [t.id, t]));
@@ -144,7 +185,7 @@ const createProjectSync = ({
     upserts.forEach((t, i) => {
       if (upserted[i] && unchanged(next.get(t.id), before.get(t.id))) next.set(t.id, t);
     });
-    diff.removed.forEach((t, i) => {
+    removals.forEach((t, i) => {
       if (removed[i] && unchanged(next.get(t.id), t)) next.delete(t.id);
     });
     baselines.task = [...next.values()];
@@ -215,6 +256,11 @@ const createProjectSync = ({
     const current = latest.team;
     if (!prev || !current) return;
     const diff = diffTeamsAndLanes(prev, current);
+    const held = refusedIds();
+    const teamsToRemove = diff.removedTeams.filter(t => !held.teams.has(t.id));
+    const lanesToRemove = diff.removedLanes.filter(l => !held.lanes.has(l.id));
+    const heldBack = teamsToRemove.length < diff.removedTeams.length
+      || lanesToRemove.length < diff.removedLanes.length;
     const reorder = diff.reordered || orderDirty;
     const teamWrites = reorder ? current : [...diff.addedTeams, ...diff.updatedTeams];
     const changedLanes = [...diff.addedLanes, ...diff.updatedLanes];
@@ -224,18 +270,15 @@ const createProjectSync = ({
       ...[...collectLanes(current).values()].filter(l => staleLanes.has(l.id) && !changedLaneIds.has(l.id)),
     ];
 
-    if (!teamWrites.length && !laneWrites.length && !diff.removedTeams.length && !diff.removedLanes.length) {
+    if (!teamWrites.length && !laneWrites.length && !teamsToRemove.length && !lanesToRemove.length) {
+      // Nothing of a refused delete is saved, and the user has to know.
+      if (heldBack) {
+        trackSave('team')(false);
+        return;
+      }
       baselines.team = current;
       staleLanes.clear();
       settle('team');
-      return;
-    }
-
-    if (isSuspiciousBulkDelete(diff, prev)) {
-      console.warn('[CloudSync] Refusing suspicious bulk delete:',
-        { removedTeams: diff.removedTeams.length, removedLanes: diff.removedLanes.length });
-      // Nothing of this state is saved, and the user has to know.
-      trackSave('team')(false);
       return;
     }
 
@@ -246,13 +289,13 @@ const createProjectSync = ({
       Promise.all(items.map(async item => [item, await withRetry(() => op(item))]));
     const [teams, removedTeams, lanes, lanesRemoved] = await Promise.all([
       send(teamWrites, t => sbProject.upsertTeam(t, projectId, current.indexOf(t))),
-      send(diff.removedTeams, t => sbProject.removeTeam(t.id)),
+      send(teamsToRemove, t => sbProject.removeTeam(t.id)),
       send(laneWrites, l => sbProject.upsertLane(l, l.teamId, l.position)),
-      send(diff.removedLanes, l => sbProject.removeLane(l.id)),
+      send(lanesToRemove, l => sbProject.removeLane(l.id)),
     ]);
-    registry.clear('team', [...teamWrites, ...diff.removedTeams].map(t => t.id));
-    registry.clear('lane', [...laneWrites, ...diff.removedLanes].map(l => l.id));
-    report([...teams, ...removedTeams, ...lanes, ...lanesRemoved].every(([, ok]) => ok));
+    registry.clear('team', [...teamWrites, ...teamsToRemove].map(t => t.id));
+    registry.clear('lane', [...laneWrites, ...lanesToRemove].map(l => l.id));
+    report(!heldBack && [...teams, ...removedTeams, ...lanes, ...lanesRemoved].every(([, ok]) => ok));
 
     if (reorder) orderDirty = !teams.every(([, ok]) => ok);
     lanes.forEach(([lane, ok]) => (ok ? staleLanes.delete(lane.id) : staleLanes.add(lane.id)));
@@ -320,6 +363,7 @@ const createProjectSync = ({
   // ─── noteLocalChange — diff watcher entry point ─────────────────────
 
   const noteLocalChange = (kind, current) => {
+    if (kind === 'team' && latest.team) guardBulkDelete(latest.team, current);
     latest[kind] = current;
     writable = canWrite();
 
@@ -497,13 +541,14 @@ const createProjectSync = ({
   const applySnapshot = ({ tasks: serverTasks, teams: serverTeams, title: serverTitle }) => {
     const merge = canWrite();
     suppressDetection?.();
+    // What a refused delete took comes back from the server.
+    const held = refusedIds();
 
     if (serverTeams) {
       const base = merge ? baselines.team : null;
       const local = latest.team ?? base;
-      // A refused bulk delete stays refused: the server structure comes back.
       const options = base && {
-        restoreRemoved: isSuspiciousBulkDelete(diffTeamsAndLanes(base, local), base),
+        restoreRemoved: held,
         orderDirty,
         staleLanes: new Set(staleLanes),
       };
@@ -525,9 +570,18 @@ const createProjectSync = ({
       const base = merge ? baselines.task : null;
       const teams = latest.team;
       const repair = (task) => (teams ? dropMissingReferences(task, teams) : task);
-      const mergeWith = (prev) => (base ? mergeTasks(base, prev, serverTasks).map(repair) : serverTasks);
+      const before = new Map((base || []).map(t => [t.id, t]));
+      // Task changes of a refused delete are dropped before merging.
+      const revert = (prev) => {
+        const present = new Set(prev.map(t => t.id));
+        return [
+          ...prev.map(t => (isHeld(held, before.get(t.id), t) ? before.get(t.id) : t)),
+          ...(base || []).filter(t => !present.has(t.id) && isHeld(held, t)),
+        ];
+      };
+      const mergeWith = (prev) => (base ? mergeTasks(base, revert(prev), serverTasks).map(repair) : serverTasks);
       const local = latest.task ?? base;
-      const merged = base ? mergeTasks(base, local, serverTasks) : serverTasks;
+      const merged = base ? mergeTasks(base, revert(local), serverTasks) : serverTasks;
       // Clearing a reference on an unchanged Task is not a change to save: the
       // DB does the same when the Team or Lane is deleted.
       const fromServer = new Set(merged);
@@ -535,6 +589,8 @@ const createProjectSync = ({
       latest.task = base ? merged.map(repair) : merged;
       mutators.applyTasks(prev => (latest.task = mergeWith(prev)));
     }
+
+    if (serverTeams) refused = [];
 
     if (serverTitle) {
       const unsaved = merge && baselines.title !== null && latest.title !== null && latest.title !== baselines.title;
