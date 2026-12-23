@@ -1099,3 +1099,62 @@ describe('cloudSyncCoordinator — bulk delete guard per change', () => {
     expect(sbProject.removeTask).not.toHaveBeenCalled();
   });
 });
+
+describe('cloudSyncCoordinator — team order on remote events', () => {
+  useQuietFakeTimers();
+
+  const ids = (mutators) => mutators.state().teams.map(t => t.id);
+  const event = (id, position, extra = {}) => ({ ...mkTeam(id), position, ...extra });
+  // Teams from the first load carry a position, locally added ones do not.
+  const withAddedTeam = async () => {
+    const loaded = [mkTeam('t1', { position: 0 }), mkTeam('t2', { position: 1 })];
+    const app = makeApp({ teams: loaded });
+    app.edit('team', [...loaded, mkTeam('new')]);
+    await settle();
+    app.sbProject.upsertTeam.mockClear();
+    return app;
+  };
+
+  it('should_keep_a_locally_added_team_in_place_when_another_team_is_renamed_remotely', async () => {
+    const { mutators, coord, sbProject } = await withAddedTeam();
+    coord.onRemoteEvent('team', { eventType: 'UPDATE', team: event('t2', 1, { name: 'T2' }) });
+    coord.noteLocalChange('team', mutators.state().teams);
+    await settle();
+
+    expect(ids(mutators)).toEqual(['t1', 't2', 'new']);
+    expect(sbProject.upsertTeam).not.toHaveBeenCalled();
+  });
+
+  it('should_keep_a_locally_added_team_in_place_when_a_team_is_added_remotely', async () => {
+    const { mutators, coord } = await withAddedTeam();
+    coord.onRemoteEvent('team', { eventType: 'INSERT', team: event('other', 3) });
+
+    expect(ids(mutators)).toEqual(['t1', 't2', 'new', 'other']);
+  });
+
+  it('should_follow_a_remote_team_reorder_in_any_order_of_events', async () => {
+    const events = [event('c', 0), event('a', 1), event('b', 2)];
+    for (const order of [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]]) {
+      const teams = ['a', 'b', 'c'].map((id, position) => mkTeam(id, { position }));
+      const { mutators, coord, sbProject } = makeApp({ teams });
+      order.forEach(i => coord.onRemoteEvent('team', { eventType: 'UPDATE', team: events[i] }));
+      coord.noteLocalChange('team', mutators.state().teams);
+      await settle();
+
+      expect(ids(mutators)).toEqual(['c', 'a', 'b']);
+      expect(sbProject.upsertTeam).not.toHaveBeenCalled();
+    }
+  });
+
+  it('should_keep_an_unsaved_team_reorder_when_a_team_is_renamed_remotely', async () => {
+    const teams = ['a', 'b'].map((id, position) => mkTeam(id, { position }));
+    const { mutators, coord, edit, sbProject } = makeApp({ teams });
+    sbProject.upsertTeam.mockImplementation(offline);
+    edit('team', [teams[1], teams[0]]);
+    await settle();
+
+    coord.onRemoteEvent('team', { eventType: 'UPDATE', team: event('a', 0, { name: 'A' }) });
+
+    expect(mutators.state().teams.map(t => t.name)).toEqual(['b', 'A']);
+  });
+});

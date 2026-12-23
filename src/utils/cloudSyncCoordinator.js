@@ -4,7 +4,7 @@ import {
   isSuspiciousBulkDelete, stripLanesAndCollapsed,
 } from './cloudSyncCore';
 import {
-  applyLaneChange, applyToSnapshot, dropMissingReferences, mergeTasks, mergeTeams,
+  applyLaneChange, applyToSnapshot, dropMissingReferences, isReordered, mergeTasks, mergeTeams, placeByPosition,
 } from './cloudSyncMerge';
 
 // Cloud sync coordinator — pure JS implementation of Cloud sync.
@@ -41,6 +41,22 @@ const RESYNC_TIMEOUT = 15_000;
 const unchanged = (now, before) => fingerprint(now) === fingerprint(before);
 const teamRow = (team) => team && stripLanesAndCollapsed(team);
 const laneRow = (lane) => lane && { name: lane.name, teamId: lane.teamId };
+
+// The items both lists have, in the order of `order`; the others stay put.
+const inOrderOf = (list, order) => {
+  const rank = new Map(order.map((x, i) => [x.id, i]));
+  const ordered = list.filter(x => rank.has(x.id)).sort((a, b) => rank.get(a.id) - rank.get(b.id));
+  return list.map(x => (rank.has(x.id) ? ordered.shift() : x));
+};
+
+// StrictMode runs an updater twice; its bookkeeping must happen only once.
+const once = (update) => {
+  const results = new WeakMap();
+  return (prev) => {
+    if (!results.has(prev)) results.set(prev, update(prev));
+    return results.get(prev);
+  };
+};
 
 const withRetry = async (fn) => {
   try { await fn(); return true; }
@@ -81,6 +97,15 @@ const createProjectSync = ({
   // Teams or the position of a Lane in the DB may differ from it.
   let orderDirty = false;
   const staleLanes = new Set();
+  // The position of each Team in the DB. Local Teams may have none or an old one.
+  const positions = new Map();
+  const notePositions = (teams) => teams.forEach(t => {
+    if (t.position != null) positions.set(t.id, t.position);
+  });
+  const placeTeam = (teams, team, position) => placeByPosition(
+    teams.map(t => ({ id: t.id, position: positions.get(t.id), team: t })),
+    { id: team.id, position, team },
+  ).map(entry => entry.team);
 
   // Save results per kind. Flushes of one kind can overlap, so only the
   // latest one counts.
@@ -223,11 +248,7 @@ const createProjectSync = ({
         ? base.map(t => t.id === team.id ? { ...team, lanes: t.lanes } : t)
         : [...base, { ...team, lanes: [] }];
     });
-    if (!orderDirty) {
-      const rank = new Map(next.map((t, i) => [t.id, i]));
-      const ordered = base.filter(t => rank.has(t.id)).sort((a, b) => rank.get(a.id) - rank.get(b.id));
-      base = base.map(t => rank.has(t.id) ? ordered.shift() : t);
-    }
+    if (!orderDirty) base = inOrderOf(base, next);
 
     const before = collectLanes(prev);
     const rows = collectLanes(base);
@@ -297,6 +318,7 @@ const createProjectSync = ({
     registry.clear('lane', [...laneWrites, ...lanesToRemove].map(l => l.id));
     report(!heldBack && [...teams, ...removedTeams, ...lanes, ...lanesRemoved].every(([, ok]) => ok));
 
+    teams.forEach(([team, ok]) => { if (ok) positions.set(team.id, current.indexOf(team)); });
     if (reorder) orderDirty = !teams.every(([, ok]) => ok);
     lanes.forEach(([lane, ok]) => (ok ? staleLanes.delete(lane.id) : staleLanes.add(lane.id)));
     advanceTeamBaseline(prev, current, { removedTeams, teams, lanesRemoved, lanes });
@@ -370,6 +392,7 @@ const createProjectSync = ({
     if (baselines[kind] === null) {
       // First seen — initialize baseline without flushing.
       baselines[kind] = current;
+      if (kind === 'team') notePositions(current);
       return;
     }
 
@@ -451,40 +474,34 @@ const createProjectSync = ({
     if (registry.isEcho('team', team.id, team)) return;
 
     suppressDetection?.();
-    mutators.applyTeams(prev => {
-      let next;
+    mutators.applyTeams(once(prev => {
       const existing = prev.find(t => t.id === team.id);
-      if (eventType === 'INSERT') {
-        if (existing) {
-          next = prev;
-        } else {
-          const newTeam = { ...team, lanes: [] };
-          next = [...prev, newTeam];
-          next.sort((a, b) => (a.position ?? 0) - (b.position ?? 0));
-        }
-      } else {
-        if (!existing) {
-          next = prev;
-        } else {
-          const merged = { ...existing, ...team, lanes: existing.lanes, collapsed: existing.collapsed };
-          next = prev.map(t => t.id === team.id ? merged : t);
-          next.sort((a, b) => (a.position ?? 0) - (b.position ?? 0));
-        }
+      const base = baselines.team?.find(t => t.id === team.id);
+      const inserted = eventType === 'INSERT' && !existing;
+      const moved = team.position !== positions.get(team.id);
+      // A local order that is not saved yet stays.
+      const unsavedOrder = orderDirty || (!!baselines.team && isReordered(baselines.team, prev));
+      positions.set(team.id, team.position);
+
+      let next = prev;
+      if (inserted) {
+        next = placeTeam([...prev, { ...team, lanes: [] }], { ...team, lanes: [] }, team.position);
+      } else if (existing) {
+        const merged = { ...existing, ...team, lanes: existing.lanes, collapsed: existing.collapsed };
+        next = prev.map(t => (t.id === team.id ? merged : t));
+        if (moved && !unsavedOrder) next = placeTeam(next, merged, team.position);
       }
-      if (baselines.team) {
-        const baseline = baselines.team;
-        const hadInBaseline = baseline.find(t => t.id === team.id);
-        if (eventType === 'INSERT' && !hadInBaseline) {
-          baselines.team = [...baseline, { ...team, lanes: [] }]
-            .sort((a, b) => (a.position ?? 0) - (b.position ?? 0));
-        } else if (eventType === 'UPDATE' && hadInBaseline) {
-          baselines.team = baseline
-            .map(t => t.id === team.id ? { ...t, ...team, lanes: t.lanes } : t)
-            .sort((a, b) => (a.position ?? 0) - (b.position ?? 0));
-        }
+
+      if (baselines.team && (base || eventType === 'INSERT')) {
+        const row = base ? { ...base, ...team, lanes: base.lanes } : { ...team, lanes: [] };
+        const list = base
+          ? baselines.team.map(t => (t.id === team.id ? row : t))
+          : [...baselines.team, row];
+        if (base && !moved) baselines.team = list;
+        else baselines.team = unsavedOrder ? placeTeam(list, row, team.position) : inOrderOf(list, next);
       }
       return keepLatest('team', next);
-    });
+    }));
   };
 
   const applyLaneEvent = (event) => {
@@ -560,6 +577,8 @@ const createProjectSync = ({
           return existing ? { ...t, collapsed: existing.collapsed } : t;
         });
       baselines.team = serverTeams;
+      positions.clear();
+      notePositions(serverTeams);
       latest.team = base ? mergeWith(local) : serverTeams;
       orderDirty = false;
       staleLanes.clear();
