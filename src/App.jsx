@@ -262,11 +262,14 @@ const App = ({ auth, sbProject, theme, onThemeChange, isCloudAvailable, isCloudA
     if (!isCloudAvailable || convertingRef.current) return;
     convertingRef.current = true;
     setConvertFailed(false);
+    // The entry of the last change may still be debounced
+    const pending = flushPending();
     let result = null;
     try {
       result = await sbProject.uploadProject(
         projectTitle, teams, tasks,
-        { viewStartDate: viewStartDateIso, weeksShown, density, unassignedGroupCollapsed }
+        { viewStartDate: viewStartDateIso, weeksShown, density, unassignedGroupCollapsed },
+        pending ? [...pending, ...history] : history
       );
     } catch (err) {
       console.error('Convert to cloud failed:', err);

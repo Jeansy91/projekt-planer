@@ -20,7 +20,7 @@ vi.mock('./components/dialogs', () => Object.fromEntries(
 const renderApp = (uploadProject) => {
   Object.assign(store, {
     tasks: [], teams: [], history: [], setTasks: vi.fn(), setTeams: vi.fn(), setProjectId: vi.fn(),
-    setSaveStatus: vi.fn(), suppressDetection: vi.fn(),
+    setSaveStatus: vi.fn(), suppressDetection: vi.fn(), flushPending: vi.fn(),
   });
   vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
   render(
@@ -53,6 +53,16 @@ describe('App convert to cloud', () => {
 
     expect(screen.getByRole('alert').textContent).toBe('cloud.convertFailed');
     expect(store.setProjectId).not.toHaveBeenCalled();
+  });
+
+  it('should_upload_the_history_including_the_still_debounced_entry', async () => {
+    const uploadProject = vi.fn(async () => null);
+    renderApp(uploadProject);
+    store.flushPending.mockReturnValue([{ id: 'pending' }]);
+
+    await convert();
+
+    expect(uploadProject.mock.calls[0][4]).toEqual([{ id: 'pending' }]);
   });
 
   it('should_upload_once_when_triggered_twice', async () => {

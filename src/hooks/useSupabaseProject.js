@@ -2,13 +2,25 @@ import { useCallback } from 'react';
 import { supabase } from '../data/supabase';
 import { fromDbTeams, fromDbTasks, toDbTask, toDbTeam, toDbLane } from '../data/supabaseMappers';
 import * as members from '../data/supabaseMembers';
-import { MAX_HISTORY } from '../utils/historyCore';
+import { MAX_HISTORY, remapHistoryIds } from '../utils/historyCore';
 
 // Throw on Supabase errors so callers (withRetry) can catch and retry
 const throwOnError = ({ data, error }, operation) => {
   if (error) throw new Error(`[Supabase] ${operation}: ${error.message}`);
   return data;
 };
+
+const toDbHistory = (e, projectId) => ({
+  id: e.id,
+  project_id: projectId,
+  action: e.action,
+  entity_type: e.entityType,
+  entity_id: e.entityId,
+  entity_name: e.entityName,
+  changes: e.changes || null,
+  user_id: e.userId || null,
+  user_name: e.userName || null,
+});
 
 export const useSupabaseProject = (user) => {
   const loadProject = useCallback(async (projectId) => {
@@ -191,7 +203,7 @@ export const useSupabaseProject = (user) => {
     await supabase.from('user_settings').upsert(mapped);
   }, [user]);
 
-  const uploadProject = useCallback(async (title, teams, tasks, settings) => {
+  const uploadProject = useCallback(async (title, teams, tasks, settings, history = []) => {
     if (!supabase || !user) return null;
 
     // Build ID mapping: local IDs (possibly non-UUID) → new UUIDs
@@ -259,6 +271,21 @@ export const useSupabaseProject = (user) => {
       throw uploadError;
     }
 
+    // The project is complete without its history, so a failure here is only logged
+    if (history.length > 0) {
+      try {
+        const rows = remapHistoryIds(history.slice(0, MAX_HISTORY), mapId, project.id).map(e => ({
+          ...toDbHistory(e, project.id),
+          // An imported file may name users who have no profile here
+          user_id: e.userId === user.id ? user.id : null,
+          created_at: e.timestamp,
+        }));
+        throwOnError(await supabase.from('project_history').insert(rows), 'uploadHistory');
+      } catch (historyError) {
+        console.warn('[SupabaseProject] uploading the history failed:', historyError);
+      }
+    }
+
     return { project, idMap };
   }, [user, deleteProject]);
 
@@ -312,17 +339,7 @@ export const useSupabaseProject = (user) => {
     },
     insertHistory: async (projectId, entries) => {
       if (!supabase || !entries.length) return;
-      const rows = entries.map(e => ({
-        id: e.id,
-        project_id: projectId,
-        action: e.action,
-        entity_type: e.entityType,
-        entity_id: e.entityId,
-        entity_name: e.entityName,
-        changes: e.changes || null,
-        user_id: e.userId || null,
-        user_name: e.userName || null,
-      }));
+      const rows = entries.map(e => toDbHistory(e, projectId));
       const { error } = await supabase.from('project_history').upsert(rows);
       if (error) console.warn('[SupabaseProject] insertHistory failed:', error.message);
     },
