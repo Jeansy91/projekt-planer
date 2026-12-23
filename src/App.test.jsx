@@ -27,7 +27,7 @@ const task = (id, overrides = {}) => ({ id, teamId: 'S1', laneId: null, startDat
 const renderRebase = () => {
   Object.assign(store, {
     tasks: [], teams: [{ id: 'S1', viewMode: 'swimlane' }, { id: 'S2', viewMode: 'swimlane' }, { id: 'G', viewMode: 'gantt' }],
-    history: [], setTasks: vi.fn(), suppressDetection: vi.fn(),
+    history: [], setTasks: vi.fn(), setSaveStatus: vi.fn(), suppressDetection: vi.fn(),
   });
   vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
   render(
