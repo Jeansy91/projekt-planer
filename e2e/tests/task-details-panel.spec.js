@@ -156,3 +156,53 @@ test('should_enforce_minimum_grid_width_when_divider_dragged_left', async ({ pag
   const viewport = page.viewportSize();
   expect(grid.width).toBeGreaterThanOrEqual(viewport.width * 0.45); // allow slight padding
 });
+
+test('should_style_placeholder_like_typed_text_when_block_is_empty', async ({ page }) => {
+  // Arrange
+  await setupProject(page);
+  await createAndSelectTask(page, 'Placeholder Task');
+
+  const editor = page.locator('[data-testid="task-notes-editor"] [contenteditable="true"]');
+  const block = editor.locator('.bn-block-content').first();
+  const readStyles = () => block.evaluate(el => {
+    const pick = style => ({ fontSize: style.fontSize, fontWeight: style.fontWeight, fontStyle: style.fontStyle });
+    const placeholder = window.getComputedStyle(el, '::after');
+    return {
+      content: placeholder.content,
+      placeholder: pick(placeholder),
+      text: pick(window.getComputedStyle(el.querySelector('.bn-inline-content'))),
+    };
+  });
+  const readHeight = () => block.evaluate(el => el.getBoundingClientRect().height);
+
+  // Level 0 is the paragraph
+  for (const level of [0, 1, 2, 3, 4, 5, 6]) {
+    // Act — empty the editor and turn the paragraph into a heading via markdown shortcut
+    await editor.click();
+    await page.keyboard.press('ControlOrMeta+a');
+    await page.keyboard.press('Backspace');
+    // A second Backspace turns the emptied heading back into a paragraph
+    await page.keyboard.press('Backspace');
+    await expect(block).toHaveAttribute('data-content-type', 'paragraph');
+    if (level > 0) {
+      await page.keyboard.type('#'.repeat(level) + ' ');
+      await expect(block.locator(`h${level}`)).toBeAttached();
+    }
+
+    // Assert — placeholder is shown and styled like the text
+    await expect.poll(async () => (await readStyles()).content).not.toBe('none');
+    await expect(async () => {
+      const { placeholder, text } = await readStyles();
+      expect(placeholder, `level ${level}`).toEqual(text);
+    }).toPass({ timeout: 5000 });
+
+    // Assert — typing into a heading does not change the block height
+    if (level > 0) {
+      // BlockNote animates font-size changes, so wait for the empty height to settle
+      await block.evaluate(el => Promise.all(el.getAnimations({ subtree: true }).map(a => a.finished)));
+      const emptyHeight = await readHeight();
+      await page.keyboard.type('Heading');
+      await expect.poll(readHeight).toBe(emptyHeight);
+    }
+  }
+});

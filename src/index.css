@@ -135,32 +135,43 @@ body {
   font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial;
 }
 
-/* Scale down headings to fit the compact side-panel context */
-.task-notes-editor .bn-editor h1 {
+/* Scale down headings to fit the compact side-panel context. The ::after selectors
+   apply the same values to the placeholder of an empty heading. */
+.task-notes-editor .bn-editor h1,
+.task-notes-editor .bn-editor .bn-block-content:has(h1)::after {
   font-size: 1.25rem;
 }
 
-.task-notes-editor .bn-editor h2 {
+.task-notes-editor .bn-editor h2,
+.task-notes-editor .bn-editor .bn-block-content:has(h2)::after {
   font-size: 1.05rem;
 }
 
-.task-notes-editor .bn-editor h3 {
+.task-notes-editor .bn-editor h3,
+.task-notes-editor .bn-editor .bn-block-content:has(h3)::after {
   font-size: 0.9375rem;
 }
 
-.task-notes-editor .bn-editor h4 {
+.task-notes-editor .bn-editor h4,
+.task-notes-editor .bn-editor .bn-block-content:has(h4)::after {
   font-size: 0.875rem;
   font-weight: 700;
 }
 
-.task-notes-editor .bn-editor h5 {
+.task-notes-editor .bn-editor h5,
+.task-notes-editor .bn-editor .bn-block-content:has(h5)::after {
   font-size: 0.875rem;
   font-weight: 600;
 }
 
-.task-notes-editor .bn-editor h6 {
+.task-notes-editor .bn-editor h6,
+.task-notes-editor .bn-editor .bn-block-content:has(h6)::after {
   font-size: 0.875rem;
   font-weight: 500;
+}
+
+.task-notes-editor .bn-editor .bn-block-content:has(.ProseMirror-trailingBreak:only-child)::after {
+  font-style: normal;
 }
 
 /* Text colors matching the task color palette — light mode (-500/-600), dark mode (-400) */
