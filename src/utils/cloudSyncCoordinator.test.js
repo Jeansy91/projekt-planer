@@ -929,3 +929,108 @@ describe('cloudSyncCoordinator — lane order on remote events', () => {
     expect(names(mutators)).toEqual(['a', 'b', 'c', 'd']);
   });
 });
+
+describe('cloudSyncCoordinator — leaving a project', () => {
+  useQuietFakeTimers();
+
+  const projectsOf = (mock) => mock.mock.calls.map(c => c[1]);
+
+  it('should_send_debounced_task_and_title_changes_when_leaving', async () => {
+    const { sbProject, coord, edit } = makeApp({ tasks: [mkTask('a')] });
+    edit('task', [mkTask('a', { title: 'mine' })]);
+    edit('title', 'New');
+
+    coord.dispose();
+    await settle();
+
+    expect(written(sbProject.upsertTask)).toEqual(['a']);
+    expect(projectsOf(sbProject.upsertTask)).toEqual(['P1']);
+    expect(sbProject.updateProjectSettings).toHaveBeenCalledWith('P1', { title: 'New' });
+  });
+
+  it('should_send_the_state_of_the_left_project_when_switching', async () => {
+    const { sbProject, coord, edit } = makeApp({ tasks: [mkTask('a')] });
+    edit('task', [mkTask('a', { title: 'mine' })]);
+
+    coord.setProjectId('P2');
+    coord.noteLocalChange('task', [mkTask('z')]);
+    await settle();
+
+    expect(sbProject.upsertTask.mock.calls.map(c => [c[0].id, c[1]])).toEqual([['a', 'P1']]);
+    expect(sbProject.removeTask).not.toHaveBeenCalled();
+  });
+
+  it('should_send_teams_before_tasks_when_leaving', async () => {
+    const { sbProject, coord, edit } = makeApp();
+    edit('team', [mkTeam('t1')]);
+    edit('task', [mkTask('a', { teamId: 't1' })]);
+
+    coord.dispose();
+    await settle();
+
+    expect(sbProject.calls.map(c => c[0])).toEqual(['upsertTeam', 'upsertTask']);
+  });
+
+  it('should_send_changes_waiting_for_a_running_flush_or_resync_when_leaving', async () => {
+    const { sbProject, coord, edit } = makeApp({ tasks: [mkTask('a')] });
+    let finish;
+    sbProject.upsertTask.mockImplementationOnce(() => new Promise(r => { finish = r; }));
+    edit('task', [mkTask('a'), mkTask('b')]);
+    await vi.advanceTimersByTimeAsync(200);
+    coord.resync({ fetchAll: () => new Promise(() => {}) });
+    // The insert of b is still running when it is deleted again.
+    edit('task', [mkTask('a', { title: 'mine' })]);
+
+    coord.dispose();
+    finish();
+    await settle();
+
+    expect(written(sbProject.upsertTask)).toEqual(['b', 'a']);
+    expect(written(sbProject.removeTask)).toEqual(['b']);
+  });
+
+  it('should_not_send_anything_when_a_viewer_leaves', async () => {
+    const { sbProject, coord, edit } = makeApp({ tasks: [mkTask('a')], canWrite: () => false });
+    edit('task', [mkTask('a', { title: 'mine' })]);
+
+    coord.dispose();
+    await settle();
+
+    expect(sbProject.calls).toEqual([]);
+  });
+
+  it('should_not_report_or_change_state_after_leaving', async () => {
+    const { sbProject, coord, edit, mutators, onSaveResult } = makeApp({ tasks: [mkTask('a')] });
+    sbProject.upsertTask.mockImplementation(offline);
+    edit('task', [mkTask('a', { title: 'mine' })]);
+    const apply = vi.spyOn(mutators, 'applyTasks');
+
+    coord.dispose();
+    await settle();
+
+    expect(sbProject.upsertTask).toHaveBeenCalled();
+    expect(onSaveResult).not.toHaveBeenCalled();
+    expect(apply).not.toHaveBeenCalled();
+  });
+
+  it('should_keep_working_after_dispose', async () => {
+    const { sbProject, coord } = makeApp({ tasks: [mkTask('a')] });
+    coord.dispose();
+    coord.setProjectId('P1');
+    coord.noteLocalChange('task', [mkTask('a')]);
+    coord.noteLocalChange('task', [mkTask('a', { title: 'mine' })]);
+    await settle();
+
+    expect(written(sbProject.upsertTask)).toEqual(['a']);
+  });
+
+  it('should_send_right_away_when_flushing_now', async () => {
+    const { sbProject, coord, edit } = makeApp({ tasks: [mkTask('a')] });
+    edit('task', [mkTask('a', { title: 'mine' })]);
+
+    coord.flushNow();
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(written(sbProject.upsertTask)).toEqual(['a']);
+  });
+});

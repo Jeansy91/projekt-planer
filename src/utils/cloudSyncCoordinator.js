@@ -21,6 +21,9 @@ import {
 // `onSaveResult(allSaved)` is called after each flush; `allSaved` is false while
 // the latest flush of any kind has failed.
 //
+// Leaving a project (another id, or `dispose()`) sends its unsaved changes;
+// `flushNow()` sends them without leaving, for a closing tab.
+//
 // `mutators` are React-setter-shaped functional updaters supplied by the hook:
 //   { applyTasks(fn), applyTeams(fn), applyTitle(value) }
 //
@@ -50,19 +53,25 @@ const withRetry = async (fn) => {
   }
 };
 
-export const createCloudSyncCoordinator = ({
-  sbProject, mutators, suppressDetection, onSaveResult, canWrite = () => true,
+// Cloud sync of one project. Once left it only sends what is still unsaved.
+const createProjectSync = ({
+  sbProject, mutators, suppressDetection, onSaveResult, canWrite, projectId, initialTitle,
 }) => {
   const registry = createPendingFlushRegistry();
 
   // Baselines — last DB-confirmed state per kind. null = not yet initialized.
-  const baselines = { task: null, team: null, title: null };
+  const baselines = { task: null, team: null, title: initialTitle };
+
+  // Nothing of the state outside this module is touched once the project is left.
+  let left = false;
+  // Kept for leaving: by then `canWrite` may already answer for the next project.
+  let writable = true;
+  const mayWrite = () => (left ? writable : canWrite());
 
   // Cross-kind flush coordination.
   const inFlight = { task: null, team: null, title: null };
   const timers = { taskDebounce: null, taskMaxWait: null, titleDebounce: null };
 
-  let projectId = null;
   // The running Resync. Flushes wait for it, so the server snapshot cannot
   // miss a write of this client; remote events are collected to be re-applied.
   let resyncRun = null;
@@ -73,45 +82,17 @@ export const createCloudSyncCoordinator = ({
   const staleLanes = new Set();
 
   // Save results per kind. Flushes of one kind can overlap, so only the
-  // latest one counts, and none that was started for another project.
+  // latest one counts.
   const failing = new Set();
   const latestFlush = { task: 0, team: 0, title: 0 };
   const trackSave = (kind) => {
     const flush = ++latestFlush[kind];
-    const flushedProjectId = projectId;
     return (ok) => {
-      if (flush !== latestFlush[kind] || flushedProjectId !== projectId) return;
+      if (flush !== latestFlush[kind] || left) return;
       if (ok) failing.delete(kind);
       else failing.add(kind);
       onSaveResult?.(failing.size === 0);
     };
-  };
-
-  // DB-confirmed title reported by the boot path before the project id is
-  // applied. Without it the first local title seen would be taken as the
-  // baseline, so a rename made while the project was still loading would
-  // never be flushed.
-  let seededTitle = null;
-
-  const seedTitleBaseline = (id, title) => {
-    seededTitle = { id, title };
-  };
-
-  const setProjectId = (id) => {
-    if (id === projectId) return;
-    projectId = id;
-    baselines.task = null;
-    baselines.team = null;
-    baselines.title = seededTitle && seededTitle.id === id ? seededTitle.title : null;
-    seededTitle = null;
-    registry.clearAll();
-    failing.clear();
-    resyncRun = null;
-    orderDirty = false;
-    staleLanes.clear();
-    latest.task = null;
-    latest.team = null;
-    latest.title = null;
   };
 
   // ─── Flush (local → DB) ─────────────────────────────────────────────
@@ -130,7 +111,7 @@ export const createCloudSyncCoordinator = ({
   };
 
   const settle = (kind) => {
-    if (failing.delete(kind)) onSaveResult?.(failing.size === 0);
+    if (failing.delete(kind) && !left) onSaveResult?.(failing.size === 0);
   };
 
   // The baseline advances per successful operation, so that undoing a change
@@ -149,15 +130,13 @@ export const createCloudSyncCoordinator = ({
       return;
     }
 
-    const pid = projectId;
     const report = trackSave('task');
     upserts.forEach(t => registry.add('task', t.id, t));
     const [upserted, removed] = await Promise.all([
-      Promise.all(upserts.map(t => withRetry(() => sbProject.upsertTask(t, pid)))),
+      Promise.all(upserts.map(t => withRetry(() => sbProject.upsertTask(t, projectId)))),
       Promise.all(diff.removed.map(t => withRetry(() => sbProject.removeTask(t.id)))),
     ]);
     registry.clear('task', [...upserts, ...diff.removed].map(t => t.id));
-    if (pid !== projectId) return;
     report([...upserted, ...removed].every(Boolean));
 
     const before = new Map(synced.map(t => [t.id, t]));
@@ -260,21 +239,19 @@ export const createCloudSyncCoordinator = ({
       return;
     }
 
-    const pid = projectId;
     const report = trackSave('team');
     teamWrites.forEach(t => registry.add('team', t.id, t));
     laneWrites.forEach(l => registry.add('lane', l.id, l));
     const send = (items, op) =>
       Promise.all(items.map(async item => [item, await withRetry(() => op(item))]));
     const [teams, removedTeams, lanes, lanesRemoved] = await Promise.all([
-      send(teamWrites, t => sbProject.upsertTeam(t, pid, current.indexOf(t))),
+      send(teamWrites, t => sbProject.upsertTeam(t, projectId, current.indexOf(t))),
       send(diff.removedTeams, t => sbProject.removeTeam(t.id)),
       send(laneWrites, l => sbProject.upsertLane(l, l.teamId, l.position)),
       send(diff.removedLanes, l => sbProject.removeLane(l.id)),
     ]);
     registry.clear('team', [...teamWrites, ...diff.removedTeams].map(t => t.id));
     registry.clear('lane', [...laneWrites, ...diff.removedLanes].map(l => l.id));
-    if (pid !== projectId) return;
     report([...teams, ...removedTeams, ...lanes, ...lanesRemoved].every(([, ok]) => ok));
 
     if (reorder) orderDirty = !teams.every(([, ok]) => ok);
@@ -288,17 +265,15 @@ export const createCloudSyncCoordinator = ({
     if (resyncRun) return;
     const title = latest.title;
     if (title === null || baselines.title === null) return;
-    const pid = projectId;
     const before = baselines.title;
     if (title === before) {
-      registry.clearIfMatches('title', pid, title);
+      registry.clearIfMatches('title', projectId, title);
       settle('title');
       return;
     }
     const report = trackSave('title');
-    const ok = await withRetry(() => sbProject.updateProjectSettings(pid, { title }));
-    registry.clearIfMatches('title', pid, title);
-    if (pid !== projectId) return;
+    const ok = await withRetry(() => sbProject.updateProjectSettings(projectId, { title }));
+    registry.clearIfMatches('title', projectId, title);
     report(ok);
     if (ok && baselines.title === before) baselines.title = title;
     // Changed again while this one was running.
@@ -308,13 +283,14 @@ export const createCloudSyncCoordinator = ({
   const runTaskFlush = async () => {
     // Cross-kind ordering: Teams flush before Tasks so FKs resolve. Teams that
     // failed to save go first as well.
-    if (canWrite()) enqueue('team', flushTeams);
+    if (mayWrite()) enqueue('team', flushTeams);
     if (inFlight.team) await inFlight.team;
     enqueue('task', flushTasks);
     await inFlight.task;
   };
 
   const scheduleTaskFlush = () => {
+    if (left) return;
     if (timers.taskDebounce) clearTimeout(timers.taskDebounce);
     timers.taskDebounce = setTimeout(async () => {
       if (timers.taskMaxWait) { clearTimeout(timers.taskMaxWait); timers.taskMaxWait = null; }
@@ -332,6 +308,7 @@ export const createCloudSyncCoordinator = ({
   };
 
   const scheduleTitleFlush = () => {
+    if (left) return;
     if (timers.titleDebounce) clearTimeout(timers.titleDebounce);
     timers.titleDebounce = setTimeout(() => {
       timers.titleDebounce = null;
@@ -344,6 +321,7 @@ export const createCloudSyncCoordinator = ({
 
   const noteLocalChange = (kind, current) => {
     latest[kind] = current;
+    writable = canWrite();
 
     if (baselines[kind] === null) {
       // First seen — initialize baseline without flushing.
@@ -572,16 +550,15 @@ export const createCloudSyncCoordinator = ({
   // import Supabase directly. Shape:
   //   { fetchAll(projectId) → { tasks, teams, title } | null }
   const resync = async (loaders) => {
-    if (!projectId || resyncRun) return;
+    if (resyncRun) return;
     const run = { events: [] };
     resyncRun = run;
-    const id = projectId;
     let timeout;
     let data = null;
     try {
       const load = async () => {
         await Promise.all(Object.values(inFlight));
-        return loaders.fetchAll(id);
+        return loaders.fetchAll(projectId);
       };
       // A request that never answers must not hold back saving for good.
       data = await Promise.race([load(), new Promise((_, reject) => {
@@ -593,7 +570,7 @@ export const createCloudSyncCoordinator = ({
       clearTimeout(timeout);
     }
 
-    // The project changed meanwhile.
+    // The project was left meanwhile.
     if (resyncRun !== run) return;
     resyncRun = null;
     if (data) applySnapshot(run.events.reduce((snapshot, [kind, event]) => applyToSnapshot(snapshot, kind, event), data));
@@ -605,7 +582,7 @@ export const createCloudSyncCoordinator = ({
 
   // ─── Lifecycle ──────────────────────────────────────────────────────
 
-  const dispose = () => {
+  const clearTimers = () => {
     if (timers.taskDebounce) clearTimeout(timers.taskDebounce);
     if (timers.taskMaxWait) clearTimeout(timers.taskMaxWait);
     if (timers.titleDebounce) clearTimeout(timers.titleDebounce);
@@ -614,12 +591,57 @@ export const createCloudSyncCoordinator = ({
     timers.titleDebounce = null;
   };
 
+  // Send what is waiting for a debounce, behind the flushes already running.
+  const flushNow = () => {
+    clearTimers();
+    if (!mayWrite()) return;
+    runTaskFlush();
+    enqueue('title', flushTitle);
+  };
+
+  const leave = () => {
+    left = true;
+    // Nothing waits for a Resync whose result would be dropped anyway.
+    resyncRun = null;
+    flushNow();
+  };
+
+  return { noteLocalChange, onRemoteEvent, resync, flushNow, leave };
+};
+
+export const createCloudSyncCoordinator = ({ canWrite = () => true, ...options }) => {
+  let projectId = null;
+  let project = null;
+
+  // DB-confirmed title reported by the boot path before the project id is
+  // applied. Without it the first local title seen would be taken as the
+  // baseline, so a rename made while the project was still loading would
+  // never be flushed.
+  let seededTitle = null;
+
+  const seedTitleBaseline = (id, title) => {
+    seededTitle = { id, title };
+  };
+
+  const setProjectId = (id) => {
+    if (id === projectId) return;
+    project?.leave();
+    projectId = id;
+    const initialTitle = seededTitle && seededTitle.id === id ? seededTitle.title : null;
+    seededTitle = null;
+    project = id ? createProjectSync({ ...options, canWrite, projectId: id, initialTitle }) : null;
+  };
+
+  // Leaving and coming back works, so React may run the cleanup and set up again.
+  const dispose = () => setProjectId(null);
+
   return {
     setProjectId,
     seedTitleBaseline,
-    noteLocalChange,
-    onRemoteEvent,
-    resync,
+    noteLocalChange: (kind, current) => project?.noteLocalChange(kind, current),
+    onRemoteEvent: (kind, event) => project?.onRemoteEvent(kind, event),
+    resync: async (loaders) => project?.resync(loaders),
+    flushNow: () => project?.flushNow(),
     dispose,
   };
 };
