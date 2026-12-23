@@ -1398,3 +1398,39 @@ describe('cloudSyncCoordinator — team positions with gaps', () => {
     expect(sent(sbProject)).toEqual([['a', 0], ['d', 1], ['b', 2], ['c', 3]]);
   });
 });
+
+describe('cloudSyncCoordinator — cascade events of an own delete', () => {
+  useQuietFakeTimers();
+
+  // Deleting a Lane and its Team emits one Task event per cascade; the first
+  // still names the Team.
+  it('should_not_point_a_task_back_at_a_deleted_team', async () => {
+    const teams = [mkTeam('t1', { lanes: [mkLane('l1')] }), mkTeam('t2')];
+    const task = mkTask('a', { teamId: 't1', laneId: 'l1' });
+    const { sbProject, mutators, coord, edit } = makeApp({ teams, tasks: [task] });
+    edit('task', [mkTask('a')]);
+    edit('team', [teams[1]]);
+    await settle();
+    edit('task', [mkTask('a', { title: 'mine' })]);
+
+    coord.onRemoteEvent('task', { eventType: 'UPDATE', task: mkTask('a', { teamId: 't1' }) });
+    coord.dispose();
+    await settle();
+
+    expect(mutators.state().tasks[0].teamId).toBe(null);
+    expect(sbProject.upsertTask.mock.calls.at(-1)[0]).toMatchObject({ title: 'mine', teamId: null });
+  });
+
+  it('should_not_point_a_task_back_when_the_event_arrives_after_a_resync', async () => {
+    const task = mkTask('a', { teamId: 't1' });
+    const { mutators, coord, edit } = makeApp({ teams: [mkTeam('t1'), mkTeam('t2')], tasks: [task] });
+    edit('task', [mkTask('a')]);
+    edit('team', [mkTeam('t2')]);
+    await settle();
+    await coord.resync({ fetchAll: async () => structuredClone({ tasks: [mkTask('a')], teams: [mkTeam('t2')], title: 'Title' }) });
+
+    coord.onRemoteEvent('task', { eventType: 'UPDATE', task });
+
+    expect(mutators.state().tasks[0].teamId).toBe(null);
+  });
+});

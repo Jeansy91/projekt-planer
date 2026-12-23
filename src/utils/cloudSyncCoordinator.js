@@ -198,6 +198,15 @@ const createProjectSync = ({
     return echo.overtaken && echo.last ? { own: true } : null;
   };
 
+  // Ids of Teams and Lanes that left the local state. The DB clears references
+  // to them one cascade after another, so a Task event may still name one.
+  const gone = new Set();
+  const noteGone = (prev, current) => {
+    const ids = (teams) => [...teams.map(t => t.id), ...collectLanes(teams).keys()];
+    ids(prev).forEach(id => gone.add(id));
+    ids(current).forEach(id => gone.delete(id));
+  };
+
   // ─── Flush (local → DB) ─────────────────────────────────────────────
 
   // Where each Team goes while the order is as in the DB: known ones keep their
@@ -443,7 +452,10 @@ const createProjectSync = ({
   // ─── noteLocalChange — diff watcher entry point ─────────────────────
 
   const noteLocalChange = (kind, current) => {
-    if (kind === 'team' && latest.team) guardBulkDelete(latest.team, current);
+    if (kind === 'team' && latest.team) {
+      guardBulkDelete(latest.team, current);
+      noteGone(latest.team, current);
+    }
     latest[kind] = current;
     writable = canWrite();
 
@@ -501,7 +513,9 @@ const createProjectSync = ({
           local: existing, sent: sentState.get(key) ?? base, server: base, remote: task, normalize: normalizeTask,
         });
         sentState.set(key, merged.sent);
-        next = prev.map(t => (t.id === id ? merged.next : t));
+        const row = { ...merged.next };
+        ['teamId', 'laneId'].forEach(ref => { if (gone.has(row[ref])) row[ref] = existing[ref]; });
+        next = prev.map(t => (t.id === id ? row : t));
       } else if (eventType === 'INSERT' && (!base || sentState.get(key) === null)) {
         // Missing locally but known to the DB means it was deleted here.
         sentState.delete(key);
@@ -728,6 +742,8 @@ const createProjectSync = ({
 
     if (serverTeams) refused = [];
 
+    // Events older than the snapshot may still arrive: only what it holds is back.
+    if (serverTeams) noteGone([], latest.team);
     // The snapshot is newer than everything sent or received so far.
     sentState.clear();
     registry.expireWithin(ECHO_GRACE);
