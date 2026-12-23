@@ -1,5 +1,5 @@
 import { useMemo, useCallback } from 'react';
-import { getWeekNumber, getDateOfISOWeek } from '../utils/dateUtils';
+import { getWeekNumber, mondayOf } from '../utils/dateUtils';
 
 export const useCalendarData = (viewStartDateIso, weeksShown, currentLocale, setViewStartDate) => {
   const viewStartDate = useMemo(() => new Date(viewStartDateIso), [viewStartDateIso]);
@@ -11,8 +11,7 @@ export const useCalendarData = (viewStartDateIso, weeksShown, currentLocale, set
   }, [viewStartDateIso, setViewStartDate]);
 
   const goToToday = useCallback(() => {
-    const today = new Date();
-    const monday = getDateOfISOWeek(getWeekNumber(today), today.getFullYear());
+    const monday = mondayOf(new Date());
     const pastWeeks = weeksShown <= 19 ? 1 : 2;
     monday.setDate(monday.getDate() - pastWeeks * 7);
     setViewStartDate(monday.toISOString());
@@ -69,8 +68,7 @@ export const useCalendarData = (viewStartDateIso, weeksShown, currentLocale, set
   }, [monthHeaders]);
 
   const currentWeekIdx = useMemo(() => {
-    const now = new Date();
-    const todayMonday = getDateOfISOWeek(getWeekNumber(now), now.getFullYear());
+    const todayMonday = mondayOf(new Date());
     const diffMs = todayMonday.getTime() - new Date(viewStartDate).getTime();
     const idx = Math.round(diffMs / (7 * 24 * 60 * 60 * 1000));
     return idx >= 0 && idx < weeksShown ? idx : -1;
