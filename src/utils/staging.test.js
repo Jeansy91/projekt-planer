@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { compactStagingRow, getStagingTasks } from './staging';
+import { compactStagingRow, compactTeamStaging, getStagingTasks, writeStartDates } from './staging';
 
 const week = (n) => new Date(Date.UTC(2026, 0, 5 + n * 7)).toISOString();
 const task = (id, overrides = {}) => ({ id, teamId: 'T', laneId: null, startDate: week(0), duration: 1, ...overrides });
@@ -32,5 +32,42 @@ describe('compactStagingRow', () => {
 
   it('should_return_an_empty_row_for_no_tasks', () => {
     expect(compactStagingRow([], week(0))).toEqual([]);
+  });
+});
+
+describe('writeStartDates', () => {
+  it('should_replace_only_the_tasks_that_moved', () => {
+    const tasks = [task('a'), task('b'), task('c')];
+
+    const next = writeStartDates(tasks, [tasks[0], { ...tasks[1], startDate: week(2) }]);
+
+    expect(next).toEqual([tasks[0], { ...tasks[1], startDate: week(2) }, tasks[2]]);
+    expect(next[0]).toBe(tasks[0]);
+    expect(next[2]).toBe(tasks[2]);
+  });
+
+  it('should_return_the_same_list_when_nothing_moved', () => {
+    const tasks = [task('a'), task('b')];
+
+    expect(writeStartDates(tasks, [tasks[1]])).toBe(tasks);
+  });
+});
+
+describe('compactTeamStaging', () => {
+  const tasks = [task('b', { startDate: week(5) }), task('a', { startDate: week(2), duration: 2 })];
+
+  it('should_compact_from_the_first_task_without_an_anchor', () => {
+    expect(compactTeamStaging(tasks, 'T')).toEqual([{ ...tasks[0], startDate: week(4) }, tasks[1]]);
+  });
+
+  it('should_compact_from_the_anchor', () => {
+    expect(compactTeamStaging(tasks, 'T', week(0))).toEqual([
+      { ...tasks[0], startDate: week(2) },
+      { ...tasks[1], startDate: week(0) },
+    ]);
+  });
+
+  it('should_return_the_same_list_for_an_empty_row', () => {
+    expect(compactTeamStaging(tasks, 'other', week(0))).toBe(tasks);
   });
 });

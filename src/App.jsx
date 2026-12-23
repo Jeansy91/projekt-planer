@@ -20,7 +20,7 @@ import { usePersistence } from './persistence/usePersistence';
 import { loadHistory as loadHistoryFromDB } from './utils/historyDB';
 
 import { DENSITY_LEVELS } from './utils/constants';
-import { compactStagingRow, getStagingTasks } from './utils/staging';
+import { compactTeamStaging } from './utils/staging';
 
 import ProjectHeader from './components/ProjectHeader';
 import CalendarHeader from './components/CalendarHeader';
@@ -306,21 +306,7 @@ const App = ({ auth, sbProject, theme, onThemeChange, isCloudAvailable, isCloudA
     const swimlaneTeamIds = teams.filter(tm => tm.viewMode === 'swimlane').map(tm => tm.id);
     if (swimlaneTeamIds.length === 0) return;
     suppressDetection();
-    setTasks(prev => {
-      let changed = false;
-      let next = [...prev];
-      for (const teamId of swimlaneTeamIds) {
-        const stagingTasks = getStagingTasks(next, teamId);
-        if (stagingTasks.length === 0) continue;
-        const compacted = compactStagingRow(stagingTasks, viewStartDateIso);
-        const updateMap = new Map(compacted.map(c => [c.id, c.startDate]));
-        next = next.map(tk => {
-          if (updateMap.has(tk.id) && updateMap.get(tk.id) !== tk.startDate) { changed = true; return { ...tk, startDate: updateMap.get(tk.id) }; }
-          return tk;
-        });
-      }
-      return changed ? next : prev;
-    });
+    setTasks(prev => swimlaneTeamIds.reduce((next, teamId) => compactTeamStaging(next, teamId, viewStartDateIso), prev));
   }, [viewStartDateIso, teams]);
 
   // ── Event handlers ────────────────────────────────────────────────────

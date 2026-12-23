@@ -1,7 +1,7 @@
 import { useCallback } from 'react';
 import { colors, STAGING_TASK_DURATION } from '../utils/constants';
 import { createTask } from '../utils/createTask';
-import { compactStagingRow, getStagingTasks } from '../utils/staging';
+import { compactStagingRow, getStagingTasks, writeStartDates } from '../utils/staging';
 import { getTeamTasks } from '../utils/taskFilters';
 
 export const useTaskActions = (setTasks, flushPending, commitDirect, getSnapshot) => {
@@ -39,10 +39,7 @@ export const useTaskActions = (setTasks, flushPending, commitDirect, getSnapshot
     });
     const anchor = staging[0]?.startDate ?? new Date(viewStartDate).toISOString();
     const compacted = compactStagingRow([...staging, newTask], anchor);
-    const compactedMap = new Map(compacted.map(c => [c.id, c.startDate]));
-    const newTasks = [...currentTasks, newTask].map(t =>
-      compactedMap.has(t.id) ? { ...t, startDate: compactedMap.get(t.id) } : t
-    );
+    const newTasks = writeStartDates([...currentTasks, newTask], compacted);
     setTasks(newTasks);
     commitDirect(newTasks, teams);
   }, [setTasks, flushPending, commitDirect, getSnapshot]);

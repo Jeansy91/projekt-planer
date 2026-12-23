@@ -24,3 +24,26 @@ export const compactStagingRow = (stagingTasks, anchorDate) => {
     return { ...task, startDate };
   });
 };
+
+/**
+ * Write the start dates of a compacted row back into the task list. Unchanged
+ * Tasks keep their identity, and so does the list if nothing moved: App relies
+ * on that to avoid a render loop.
+ */
+export const writeStartDates = (tasks, row) => {
+  const startDates = new Map(row.map(t => [t.id, t.startDate]));
+  let changed = false;
+  const next = tasks.map(t => {
+    if (!startDates.has(t.id) || startDates.get(t.id) === t.startDate) return t;
+    changed = true;
+    return { ...t, startDate: startDates.get(t.id) };
+  });
+  return changed ? next : tasks;
+};
+
+/** Compact a team's staging row from anchorDate, by default from its first Task. */
+export const compactTeamStaging = (tasks, teamId, anchorDate) => {
+  const row = getStagingTasks(tasks, teamId);
+  if (row.length === 0) return tasks;
+  return writeStartDates(tasks, compactStagingRow(row, anchorDate ?? row[0].startDate));
+};
