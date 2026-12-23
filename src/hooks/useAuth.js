@@ -228,10 +228,11 @@ export const useAuth = () => {
   }, []);
 
   // List factors via edge function (admin API, bypasses AAL)
+  // null = unknown: a failed lookup must not look like "no factors"
   const getMfaFactors = useCallback(async () => {
     if (!supabase) return [];
     const { data, errorCode } = await invokeFunction('enroll-mfa', { action: 'list' });
-    if (errorCode) return [];
+    if (errorCode) return null;
     return data.factors || [];
   }, []);
 

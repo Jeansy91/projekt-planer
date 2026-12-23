@@ -273,7 +273,9 @@
     "savePassword": "Save password",
     "close": "Close",
     "mfaChallenge": "Two-Factor Authentication",
-    "mfaDesc": "Enter the 6-digit code from your authenticator app."
+    "mfaDesc": "Enter the 6-digit code from your authenticator app.",
+    "mfaLoadFailed": "The two-factor challenge could not be loaded. Please try again.",
+    "retry": "Try again"
   },
   "share": {
     "title": "Share",
@@ -344,7 +346,7 @@
       "newEmail": "New Email Address",
       "newEmailPlaceholder": "new@email.com",
       "updateEmail": "Update Email",
-      "emailUpdated": "Confirmation link sent to the new address!",
+      "emailUpdated": "Email address updated successfully!",
       "changePassword": "Change Password",
       "currentPassword": "Current Password",
 
@@ -370,6 +372,8 @@
       "verify": "Verify",
       "twoFactorEnabled": "2FA is active.",
       "twoFactorDisabled": "2FA is disabled.",
+      "mfaStatusFailed": "The 2FA status could not be loaded.",
+      "retry": "Try again",
       "confirmPassword": "Confirm Password",
       "confirmPasswordDesc": "Enter your current password to continue.",
       "confirm": "Confirm",

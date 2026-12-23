@@ -273,7 +273,9 @@
     "savePassword": "Passwort speichern",
     "close": "Schließen",
     "mfaChallenge": "Zwei-Faktor-Authentifizierung",
-    "mfaDesc": "Gib den 6-stelligen Code aus deiner Authenticator-App ein."
+    "mfaDesc": "Gib den 6-stelligen Code aus deiner Authenticator-App ein.",
+    "mfaLoadFailed": "Die Zwei-Faktor-Abfrage konnte nicht geladen werden. Bitte versuche es erneut.",
+    "retry": "Erneut versuchen"
   },
   "share": {
     "title": "Teilen",
@@ -344,7 +346,7 @@
       "newEmail": "Neue E-Mail-Adresse",
       "newEmailPlaceholder": "neue@email.de",
       "updateEmail": "E-Mail ändern",
-      "emailUpdated": "Bestätigungslink an die neue Adresse gesendet!",
+      "emailUpdated": "E-Mail-Adresse erfolgreich geändert!",
       "changePassword": "Passwort ändern",
       "currentPassword": "Aktuelles Passwort",
 
@@ -370,6 +372,8 @@
       "verify": "Bestätigen",
       "twoFactorEnabled": "2FA ist aktiv.",
       "twoFactorDisabled": "2FA ist deaktiviert.",
+      "mfaStatusFailed": "Der 2FA-Status konnte nicht geladen werden.",
+      "retry": "Erneut versuchen",
       "confirmPassword": "Passwort bestätigen",
       "confirmPasswordDesc": "Gib dein aktuelles Passwort ein, um fortzufahren.",
       "confirm": "Bestätigen",
