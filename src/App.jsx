@@ -217,7 +217,8 @@ const App = ({ auth, sbProject, theme, onThemeChange, isCloudAvailable, isCloudA
     historyLoadedRef.current = projectId;
 
     if (storageType === 'local') {
-      loadHistoryFromDB(projectId).then(h => setHistory(h || [])).catch(() => {});
+      // Nothing stored keeps an imported history. The new array triggers the save that stores it.
+      loadHistoryFromDB(projectId).then(h => setHistory(prev => (h.length ? h : [...prev]))).catch(() => {});
     } else if (storageType === 'cloud' && sbProject) {
       sbProject.loadHistory(projectId).then(h => setHistory(h || [])).catch(() => {});
     }
