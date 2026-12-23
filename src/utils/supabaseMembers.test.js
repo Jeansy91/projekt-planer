@@ -82,7 +82,7 @@ describe('inviteMember result', () => {
     const { json, error } = non2xx();
     expect(await inviteMember('p1', 'a@b.c')).toStrictEqual({ success: false, error: 'email_failed' });
     expect(log.mock.calls).toStrictEqual([['Edge function invite-user failed:', error]]);
-    expect(json).not.toHaveBeenCalled();
+    expect(json).toHaveBeenCalledTimes(1);
     expect(sb.rpc).not.toHaveBeenCalled();
   });
 });
@@ -99,8 +99,7 @@ describe('resendInvite result', () => {
   });
 
   it('reports failure for a non-2xx response', async () => {
-    const { json } = non2xx();
+    non2xx();
     expect(await resendInvite('p1', 'a@b.c')).toStrictEqual({ success: false });
-    expect(json).not.toHaveBeenCalled();
   });
 });

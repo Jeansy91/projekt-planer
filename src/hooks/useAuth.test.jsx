@@ -65,7 +65,7 @@ const callers = [
     body: { oldPassword: 'old-pw', newPassword: 'new-pw' },
     success: { error: null },
     dataError: { error: { message: 'code_from_data' } },
-    non2xx: { error: { message: 'non-2xx' } },
+    non2xx: { error: { message: 'code_from_context' } },
   },
   {
     label: 'verifyPassword',
@@ -74,7 +74,7 @@ const callers = [
     body: { oldPassword: 'pw', verifyOnly: true },
     success: { error: null },
     dataError: { error: 'code_from_data' },
-    non2xx: { error: 'non-2xx' },
+    non2xx: { error: 'code_from_context' },
   },
   {
     label: 'updateEmail',
@@ -83,7 +83,7 @@ const callers = [
     body: { newEmail: 'a@b.c', password: 'pw' },
     success: { error: null },
     dataError: { error: { message: 'code_from_data' } },
-    non2xx: { error: { message: 'non-2xx' } },
+    non2xx: { error: { message: 'code_from_context' } },
   },
   {
     label: 'deleteAccount',
@@ -102,7 +102,7 @@ const callers = [
     data: { factorId: 'f1', qr: 'qr' },
     success: { factorId: 'f1', qr: 'qr', error: null },
     dataError: { error: 'code_from_data' },
-    non2xx: { error: 'non-2xx' },
+    non2xx: { error: 'code_from_context' },
   },
   {
     label: 'getMfaFactors',
@@ -121,7 +121,7 @@ const callers = [
     body: { action: 'unenroll', factorId: 'f1' },
     success: { error: null },
     dataError: { error: 'code_from_data' },
-    non2xx: { error: 'non-2xx' },
+    non2xx: { error: 'code_from_context' },
   },
 ];
 
@@ -159,7 +159,7 @@ describe.each(callers)('useAuth $label edge function call', (c) => {
     const json = non2xx();
     const result = await setup();
     expect(await call(result, c.run)).toStrictEqual(c.non2xx);
-    expect(json).toHaveBeenCalledTimes(c.label === 'deleteAccount' ? 1 : 0);
+    expect(json).toHaveBeenCalledTimes(1);
   });
 });
 
