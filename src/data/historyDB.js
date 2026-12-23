@@ -2,7 +2,10 @@ const DB_NAME = 'projekt-planer';
 const DB_VERSION = 1;
 const STORE_NAME = 'history';
 
-const openDB = () => new Promise((resolve, reject) => {
+// Kept open: while the page unloads there is no time left to open the database
+let connection = null;
+
+const openDB = () => connection ??= new Promise((resolve, reject) => {
   const req = indexedDB.open(DB_NAME, DB_VERSION);
   req.onupgradeneeded = () => {
     const db = req.result;
@@ -10,8 +13,14 @@ const openDB = () => new Promise((resolve, reject) => {
       db.createObjectStore(STORE_NAME);
     }
   };
-  req.onsuccess = () => resolve(req.result);
-  req.onerror = () => reject(req.error);
+  req.onsuccess = () => {
+    const db = req.result;
+    // Do not block a deletion or upgrade of the database
+    db.onversionchange = () => { connection = null; db.close(); };
+    db.onclose = () => { connection = null; };
+    resolve(db);
+  };
+  req.onerror = () => { connection = null; reject(req.error); };
 });
 
 export const saveHistory = async (projectId, history) => {
@@ -19,6 +28,8 @@ export const saveHistory = async (projectId, history) => {
   return new Promise((resolve, reject) => {
     const tx = db.transaction(STORE_NAME, 'readwrite');
     tx.objectStore(STORE_NAME).put(history, projectId);
+    // Without waiting for the request, which an unloading page may not live to see
+    tx.commit?.();
     tx.oncomplete = () => resolve();
     tx.onerror = () => reject(tx.error);
   });

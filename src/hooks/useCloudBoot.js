@@ -2,6 +2,7 @@ import { useRef, useEffect, useState } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { loadFileHandle } from '../data/historyDB';
+import { dropNavigationSeed } from '../utils/navigationSeed';
 
 export const useCloudBoot = ({
   urlProjectId, user, sbProject, authLoading, isSupabaseConfigured, isCloudAvailable, isCloudAvailabilityChecked,
@@ -10,6 +11,7 @@ export const useCloudBoot = ({
   setCloudOwnerId, setProjectRole, setStorageType,
   viewStartDateIso, openProject, newProject, importFromJson, setFileHandle,
   onAskIncludeHistory,
+  onFileOpened,
   suppressDetection,
   seedTitleBaseline,
 }) => {
@@ -32,8 +34,10 @@ export const useCloudBoot = ({
     try {
       handle = await loadFileHandle(urlProjectId);
       if (handle && await handle.queryPermission({ mode: 'readwrite' }) === 'granted') {
-        importFromJson(JSON.parse(await (await handle.getFile()).text()), urlProjectId);
+        const content = JSON.parse(await (await handle.getFile()).text());
+        importFromJson(content, urlProjectId);
         setFileHandle(handle);
+        onFileOpened?.(handle, content);
         setStorageType('file');
         setIsProjectLoading(false);
         return;
@@ -51,6 +55,7 @@ export const useCloudBoot = ({
     // Try loading as local project first. location.state survives a reload, so a
     // stored project must win over it or the reload would overwrite or duplicate it.
     if (openProject(urlProjectId)) {
+      dropNavigationSeed(urlProjectId);
       urlBootDone.current = true;
       setIsProjectLoading(false);
       setStorageType('local');
@@ -99,6 +104,7 @@ export const useCloudBoot = ({
         importFromJson(location.state.openFileData, urlProjectId);
         // Restore file handle for auto-save
         setFileHandle(handle);
+        onFileOpened?.(handle, location.state.openFileData);
         setStorageType('file');
       } else {
         // After a reload the state still holds the content as it was when opened: never show that

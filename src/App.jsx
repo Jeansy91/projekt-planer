@@ -104,6 +104,7 @@ const App = ({ auth, sbProject, theme, onThemeChange, isCloudAvailable, isCloudA
   const [showShareModal, setShowShareModal] = useState(false);
   const [includeHistoryInFile, setIncludeHistoryInFile] = useState(false);
   const [pendingHistoryAction, setPendingHistoryAction] = useState(null); // 'export' | 'newFile' | null
+  const [openedFile, setOpenedFile] = useState(null); // { handle, content } of a file opened from disk
   const [cloudOwnerId, setCloudOwnerId] = useState(null);
   const [projectRole, setProjectRole] = useState(null); // 'owner' | 'admin' | 'editor' | 'viewer' | null
   const [convertFailed, setConvertFailed] = useState(false);
@@ -216,6 +217,7 @@ const App = ({ auth, sbProject, theme, onThemeChange, isCloudAvailable, isCloudA
     initialLoadDone,
     includeHistoryInFile,
     historyRef,
+    openedFile,
   });
 
   // ── Load history based on storage type ─────────────────────────────
@@ -242,6 +244,11 @@ const App = ({ auth, sbProject, theme, onThemeChange, isCloudAvailable, isCloudA
     setCloudOwnerId, setProjectRole, setStorageType,
     viewStartDateIso, openProject, newProject, importFromJson, setFileHandle,
     onAskIncludeHistory: () => setPendingHistoryAction('newFile'),
+    onFileOpened: (handle, content) => {
+      setOpenedFile({ handle, content });
+      // A file that has a history keeps it and continues it
+      setIncludeHistoryInFile(Array.isArray(content.history));
+    },
     suppressDetection,
     seedTitleBaseline,
   });
@@ -256,11 +263,14 @@ const App = ({ auth, sbProject, theme, onThemeChange, isCloudAvailable, isCloudA
     if (!isCloudAvailable || convertingRef.current) return;
     convertingRef.current = true;
     setConvertFailed(false);
+    // The entry of the last change may still be debounced
+    const pending = flushPending();
     let result = null;
     try {
       result = await sbProject.uploadProject(
         projectTitle, teams, tasks,
-        { viewStartDate: viewStartDateIso, weeksShown, density, unassignedGroupCollapsed }
+        { viewStartDate: viewStartDateIso, weeksShown, density, unassignedGroupCollapsed },
+        pending ? [...pending, ...history] : history
       );
     } catch (err) {
       console.error('Convert to cloud failed:', err);

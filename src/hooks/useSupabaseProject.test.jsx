@@ -2,6 +2,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { renderHook } from '@testing-library/react';
 import { useSupabaseProject } from './useSupabaseProject';
+import { reconstructStateAt } from '../utils/historyCore';
 
 const { calls, results } = vi.hoisted(() => ({ calls: [], results: {} }));
 
@@ -140,6 +141,65 @@ describe('useSupabaseProject row payloads', () => {
       ['team', 'uuid-1'], ['bare', 'uuid-2'], ['lane', 'uuid-3'], ['lane2', 'uuid-4'],
       ['task', 'uuid-5'], ['bare-task', 'uuid-6'],
     ]);
+  });
+});
+
+describe('useSupabaseProject upload of the history', () => {
+  beforeEach(() => {
+    calls.length = 0;
+    delete results.failingInsert;
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  const at = '2026-01-05T10:00:00.000Z';
+  const entry = (id, rest) => ({ id, timestamp: at, userId: 'user', action: 'updated', entityType: 'task', entityId: 'task', entityName: 'T', ...rest });
+  const history = [
+    entry('1', { changes: { teamId: { from: null, to: 'team' }, laneId: { from: 'gone', to: 'lane' }, notes: { from: 'a', to: 'b', rawFrom: '<p>a</p>' } } }),
+    entry('2', { action: 'deleted', entityId: 'old', changes: { _snapshot: { id: 'old', teamId: 'team', laneId: null } } }),
+    entry('3', { action: 'deleted', entityType: 'team', entityId: 'gone-team', userId: 'other', userName: 'O', changes: { _snapshot: { id: 'gone-team', lanes: [{ id: 'gone' }] } } }),
+    entry('4', { entityType: 'project', entityId: 'local-id', userId: null, changes: { title: { from: 'A', to: 'B' } } }),
+  ];
+  const upload = () => render().uploadProject('P', [{ id: 'team', lanes: [{ id: 'lane' }] }], [{ id: 'task', teamId: 'team' }], {}, history);
+  const historyRows = () => calls.find(([, table]) => table === 'project_history')[2];
+
+  it('should_upload_it_with_the_new_ids', async () => {
+    const { idMap } = await upload();
+    const [update, deletedTask, deletedTeam, rename] = historyRows();
+    const id = (old) => idMap.get(old);
+
+    expect(update).toMatchObject({ project_id: 'project', entity_id: id('task'), user_id: 'user', created_at: at });
+    expect(update.changes).toEqual({
+      teamId: { from: null, to: id('team') }, laneId: { from: id('gone'), to: id('lane') },
+      notes: { from: 'a', to: 'b', rawFrom: '<p>a</p>' },
+    });
+    expect(deletedTask.changes._snapshot).toEqual({ id: deletedTask.entity_id, teamId: id('team'), laneId: null });
+    expect(deletedTeam).toMatchObject({ entity_id: id('gone-team'), user_id: null, user_name: 'O' });
+    expect(deletedTeam.changes._snapshot).toEqual({ id: id('gone-team'), lanes: [{ id: id('gone') }] });
+    expect(rename).toMatchObject({ entity_id: 'project', user_id: null });
+    expect(historyRows().map(r => r.id)).not.toContain('1');
+  });
+
+  it('should_restore_to_an_uploaded_entry', async () => {
+    const { idMap } = await upload();
+    const loaded = historyRows().map(r => ({
+      id: r.id, timestamp: r.created_at, userId: r.user_id, action: r.action,
+      entityType: r.entity_type, entityId: r.entity_id, changes: r.changes,
+    }));
+    const older = { ...loaded[0], id: 'target', timestamp: '2026-01-01T00:00:00.000Z' };
+
+    const state = reconstructStateAt('target', [loaded[1], older], { tasks: [], teams: [], title: 'P' });
+
+    expect(state.tasks).toEqual([expect.objectContaining({ teamId: idMap.get('team') })]);
+  });
+
+  it('should_keep_the_project_when_only_the_history_fails', async () => {
+    const log = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    results.failingInsert = 'project_history';
+
+    await expect(upload()).resolves.toMatchObject({ project: { id: 'project' } });
+
+    expect(log).toHaveBeenCalled();
+    expect(calls.filter(([operation]) => operation === 'delete')).toEqual([]);
   });
 });
 

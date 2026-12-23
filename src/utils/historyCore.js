@@ -183,6 +183,33 @@ export const stampEntries = (rawEntries, { userId, now } = {}) => {
   }));
 };
 
+// Rewrites every id an entry refers to, for a Project copied under new ids.
+export const remapHistoryIds = (entries, mapId, projectId) => {
+  const mapRefs = (snapshot) => ({
+    ...snapshot,
+    id: mapId(snapshot.id),
+    ...('teamId' in snapshot && { teamId: mapId(snapshot.teamId) }),
+    ...('laneId' in snapshot && { laneId: mapId(snapshot.laneId) }),
+    ...(snapshot.lanes && { lanes: snapshot.lanes.map(l => ({ ...l, id: mapId(l.id) })) }),
+  });
+  return entries.map(entry => {
+    let { changes } = entry;
+    if (changes) {
+      changes = { ...changes };
+      for (const key of ['teamId', 'laneId']) {
+        if (changes[key]) changes[key] = { from: mapId(changes[key].from), to: mapId(changes[key].to) };
+      }
+      if (changes._snapshot) changes._snapshot = mapRefs(changes._snapshot);
+    }
+    return {
+      ...entry,
+      id: crypto.randomUUID(),
+      entityId: entry.entityType === 'project' ? projectId : mapId(entry.entityId),
+      changes,
+    };
+  });
+};
+
 const hasLane = (team, laneId) => (team.lanes || []).some(l => l.id === laneId);
 
 const withoutLane = (teams, laneId) =>

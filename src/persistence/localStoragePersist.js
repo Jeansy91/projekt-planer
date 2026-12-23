@@ -1,5 +1,6 @@
 import { saveProjectToLS, hasProjectInLS } from '../data/localStorage';
 import { saveHistory } from '../data/historyDB';
+import { dropNavigationSeed } from '../utils/navigationSeed';
 
 const DEBOUNCE_MS = 500;
 
@@ -24,6 +25,7 @@ export const createLocalStorageAdapter = (setSaveStatus) => {
       return;
     }
     storedIds.add(projectId);
+    dropNavigationSeed(projectId);
     setSaveStatus('idle');
     if (projectId && history) {
       saveHistory(projectId, history).catch(() => {});
