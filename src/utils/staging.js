@@ -1,7 +1,7 @@
 // Staging utils — operations on the **Staging** row (per-team row below the lanes of a
 // swimlane team). See docs/glossary.md → "Staging".
 
-import { MS_PER_WEEK } from './dateUtils';
+import { addDays } from './dateUtils';
 
 /** Tasks in a team's staging row (no lane assigned), sorted by startDate ascending. */
 export const getStagingTasks = (tasks, teamId) =>
@@ -17,10 +17,11 @@ export const getStagingTasks = (tasks, teamId) =>
  */
 export const compactStagingRow = (stagingTasks, anchorDate) => {
   if (!stagingTasks || stagingTasks.length === 0) return [];
-  let cursor = new Date(anchorDate).getTime();
+  // Calendar weeks, not milliseconds: those drift across a DST change
+  let cursor = new Date(anchorDate);
   return stagingTasks.map(task => {
-    const startDate = new Date(cursor).toISOString();
-    cursor += task.duration * MS_PER_WEEK;
+    const startDate = cursor.toISOString();
+    cursor = addDays(cursor, task.duration * 7);
     return { ...task, startDate };
   });
 };

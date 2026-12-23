@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { compactStagingRow, compactTeamStaging, getStagingTasks, writeStartDates } from './staging';
 
 const week = (n) => new Date(Date.UTC(2026, 0, 5 + n * 7)).toISOString();
@@ -28,6 +28,27 @@ describe('compactStagingRow', () => {
       { ...row[1], startDate: week(3) },
       { ...row[2], startDate: week(6) },
     ]);
+  });
+
+  describe('across a DST change', () => {
+    const timeZone = process.env.TZ;
+    // CI runs in UTC, where the drift cannot show
+    beforeAll(() => { process.env.TZ = 'Europe/Berlin'; });
+    afterAll(() => {
+      if (timeZone === undefined) delete process.env.TZ;
+      else process.env.TZ = timeZone;
+    });
+
+    it.each([
+      ['March', [2026, 2, 23], [2026, 2, 30]],
+      ['October', [2026, 9, 19], [2026, 9, 26]],
+    ])('should_keep_tasks_on_local_monday_midnight_in_%s', (_, first, second) => {
+      const anchor = new Date(...first).toISOString();
+
+      const [, next] = compactStagingRow([task('a'), task('b')], anchor);
+
+      expect(next.startDate).toBe(new Date(...second).toISOString());
+    });
   });
 
   it('should_return_an_empty_row_for_no_tasks', () => {

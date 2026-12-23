@@ -30,6 +30,10 @@ import TaskDetailsPanel from './components/TaskDetailsPanel';
 import { DeleteConfirmDialog, AddTeamModal, TeamDetailModal, TaskOverviewModal, InfoModal, HistoryModal, IncludeHistoryDialog, AuthModal, ShareProjectModal } from './components/dialogs';
 import { Plus, GripVertical, Loader2 } from 'lucide-react';
 
+// The details panel opens beside the grid only if that leaves the grid 640px:
+// 640 + 320 panel + 8 divider + 2×12 gap + 2 grid border
+const MIN_WIDTH_FOR_SIDE_PANEL = 994;
+
 const App = ({ auth, sbProject, theme, onThemeChange, isCloudAvailable, isCloudAvailabilityChecked, onRetryLoad }) => {
   const { projectId: urlProjectId } = useParams();
   const navigate = useNavigate();
@@ -76,7 +80,7 @@ const App = ({ auth, sbProject, theme, onThemeChange, isCloudAvailable, isCloudA
     density, setDensity,
     fileHandle, setFileHandle, saveStatus, setSaveStatus,
     initialLoadDone,
-    history, setHistory,
+    history, setHistory, historyRef,
     addTask, addStagingTask, updateTask, deleteTask, duplicateTasks,
     addTeam, updateTeam, deleteTeam, toggleCollapse,
     moveTeamUp, moveTeamDown, addLane, deleteLane, renameLane, moveLane,
@@ -116,6 +120,8 @@ const App = ({ auth, sbProject, theme, onThemeChange, isCloudAvailable, isCloudA
   const { containerWidth, scrollbarWidth } = useContainerResize(containerRef);
   const { rowHeight, rowGap } = DENSITY_LEVELS[density] || DENSITY_LEVELS[0];
   const { detailsPanelWidth } = useSplitDivider(splitContainerRef, splitDividerRef);
+  // Not containerWidth: opening the panel changes it, which would flip the choice back
+  const { containerWidth: splitWidth } = useContainerResize(splitContainerRef);
 
   const maxWeeks = useMemo(() => {
     if (containerWidth > 0 && containerWidth < 480) return 12;
@@ -209,6 +215,7 @@ const App = ({ auth, sbProject, theme, onThemeChange, isCloudAvailable, isCloudA
     setSaveStatus,
     initialLoadDone,
     includeHistoryInFile,
+    historyRef,
   });
 
   // ── Load history based on storage type ─────────────────────────────
@@ -541,7 +548,7 @@ const App = ({ auth, sbProject, theme, onThemeChange, isCloudAvailable, isCloudA
 
           <div ref={containerRef} data-testid="calendar-grid" onMouseDown={handleCanvasMouseDown}
             aria-busy={isProjectLoading}
-            className="relative flex-1 min-h-0 overflow-auto scroll-smooth">
+            className="relative flex-1 min-h-0 overflow-auto scroll-smooth touch-pan-y touch-pinch-zoom">
             <div className="relative px-4 pt-2 pb-4 bg-grid dark:bg-slate-800 min-h-full">
               <div className="absolute top-0 bottom-0 left-4 right-4 flex pointer-events-none">
                 {Array.from({ length: weeksShown }).map((_, i) => (
@@ -590,7 +597,7 @@ const App = ({ auth, sbProject, theme, onThemeChange, isCloudAvailable, isCloudA
         </div>
 
         {selectedTask && (
-          containerWidth > 0 && containerWidth < 640 ? (
+          splitWidth > 0 && splitWidth < MIN_WIDTH_FOR_SIDE_PANEL ? (
             <div className="fixed inset-0 z-50 flex flex-col" role="dialog" aria-modal="true">
               <div className="absolute inset-0 bg-black/40" onClick={() => setEditingTaskId(null)} />
               <div className="absolute inset-x-0 bottom-0 top-16 flex flex-col animate-in slide-in-from-bottom-4 duration-200">

@@ -206,3 +206,27 @@ test('should_style_placeholder_like_typed_text_when_block_is_empty', async ({ pa
     }
   }
 });
+
+// Which layout the panel has in each of the next frames: O(verlay) or S(ide by side)
+const panelLayouts = (page) => page.evaluate(() => new Promise((resolve) => {
+  let layouts = '';
+  const sample = () => {
+    layouts += document.querySelector('[role="dialog"]') ? 'O' : 'S';
+    if (layouts.length < 30) requestAnimationFrame(sample);
+    else resolve(layouts);
+  };
+  sample();
+}));
+
+for (const [width, layout] of [[390, 'O'], [700, 'O'], [1024, 'O'], [1041, 'O'], [1042, 'S'], [1280, 'S']]) {
+  test(`should_keep_the_details_panel_layout_stable_at_${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await setupProject(page);
+    await page.click('[data-testid="add-task-null"]');
+    await page.fill('[data-testid="task-name-input"]', 'Layout Task');
+    await page.keyboard.press('Enter');
+    await expect(page.locator('[data-testid="details-panel"]')).toBeVisible();
+
+    expect(await panelLayouts(page)).toBe(layout.repeat(30));
+  });
+}
