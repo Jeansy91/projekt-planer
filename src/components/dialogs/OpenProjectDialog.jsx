@@ -87,6 +87,7 @@ const OpenProjectDialog = ({ show, onClose, localProjects, onLoad, onDelete, onF
               </button>
               {isFileSystemApiSupported && (
                 <button
+                  data-testid="open-project-file"
                   onClick={onFileOpen}
                   className="flex items-center justify-center gap-2 p-3 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-600 hover:bg-slate-50 dark:hover:bg-slate-700 hover:border-slate-400 dark:hover:border-slate-500 text-slate-700 dark:text-slate-300 rounded-xl text-xs font-semibold transition-all"
                 >

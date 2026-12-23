@@ -28,6 +28,12 @@
     "failedMessage": "Something went wrong while loading. Your saved data has not been changed.",
     "retry": "Try again"
   },
+  "fileReconnect": {
+    "title": "File no longer connected",
+    "message": "After reloading, the planner needs access to the file again. Your file was not changed. If reconnecting does not work, open it again from the project overview.",
+    "lostMessage": "The connection to the file was lost. Your file was not changed. Open it again from the project overview.",
+    "reconnect": "Reconnect file"
+  },
   "landing": {
     "welcome": "Welcome to Project Planner",
     "subtitle": "Create and manage your project plans with Gantt charts.",

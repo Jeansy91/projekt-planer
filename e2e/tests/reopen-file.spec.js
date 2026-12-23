@@ -1,0 +1,92 @@
+import { test, expect } from '@playwright/test';
+
+// The file picker hands out a file of the origin private file system: a real
+// FileSystemFileHandle that can be stored in IndexedDB and survives a reload.
+const openFile = async (page) => {
+  await page.addInitScript(() => {
+    window.showOpenFilePicker = async () => {
+      const root = await navigator.storage.getDirectory();
+      return [await root.getFileHandle('plan.json')];
+    };
+  });
+  await page.goto('/');
+  await writeFile(page, 'When Opened');
+  await page.click('[data-testid="landing-open-project"]');
+  await page.click('[data-testid="open-project-file"]');
+  await expect(taskBar(page, 'When Opened')).toBeVisible();
+};
+
+const writeFile = (page, taskTitle) => page.evaluate(async (title) => {
+  const root = await navigator.storage.getDirectory();
+  const writable = await (await root.getFileHandle('plan.json', { create: true })).createWritable();
+  await writable.write(JSON.stringify({
+    projectTitle: 'File Project', teams: [],
+    tasks: [{ id: 't1', title, teamId: null, startDate: new Date().toISOString(), duration: 2, color: 'blue', position: 0 }],
+  }));
+  await writable.close();
+}, taskTitle);
+
+const readFile = (page) => page.evaluate(async () => {
+  const root = await navigator.storage.getDirectory();
+  return (await (await root.getFileHandle('plan.json')).getFile()).text();
+});
+
+const taskBar = (page, title) => page.locator('[data-task-id]').filter({ hasText: title });
+
+const storedKeys = (page) => page.evaluate(() => Object.keys(localStorage).filter(k => k.startsWith('planner_project_')));
+
+test('should_read_the_file_again_after_reload', async ({ page }) => {
+  await openFile(page);
+  await writeFile(page, 'Changed On Disk');
+
+  await page.reload();
+
+  await expect(taskBar(page, 'Changed On Disk')).toBeVisible();
+  expect(await storedKeys(page)).toEqual([]);
+
+  await page.click('[data-testid="add-task-null"]');
+  await page.fill('[data-testid="task-name-input"]', 'Saved To File');
+  await page.keyboard.press('Enter');
+  await expect.poll(() => readFile(page)).toContain('Saved To File');
+  expect(await readFile(page)).toContain('Changed On Disk');
+  expect(await storedKeys(page)).toEqual([]);
+});
+
+test('should_ask_to_reconnect_the_file_when_access_expired', async ({ page }) => {
+  await page.addInitScript(() => {
+    // Access granted by the picker is gone after a reload until the user allows it again
+    const reloaded = performance.getEntriesByType('navigation')[0].type === 'reload';
+    let allowed = !reloaded;
+    FileSystemHandle.prototype.queryPermission = async () => (allowed ? 'granted' : 'prompt');
+    FileSystemHandle.prototype.requestPermission = async () => { allowed = true; return 'granted'; };
+  });
+  await openFile(page);
+
+  await page.reload();
+
+  await expect(page.getByRole('alert')).toBeVisible();
+  await expect(page.locator('[data-task-id]')).toHaveCount(0);
+  expect(await storedKeys(page)).toEqual([]);
+
+  await page.click('[data-testid="reconnect-file-btn"]');
+
+  await expect(taskBar(page, 'When Opened')).toBeVisible();
+});
+
+test('should_send_the_user_back_when_the_file_connection_is_lost', async ({ page }) => {
+  await openFile(page);
+  await page.evaluate(() => new Promise((resolve) => {
+    const open = indexedDB.open('projekt-planer');
+    open.onsuccess = () => {
+      const tx = open.result.transaction('history', 'readwrite');
+      tx.objectStore('history').clear();
+      tx.oncomplete = () => { open.result.close(); resolve(); };
+    };
+  }));
+
+  await page.reload();
+
+  await expect(page.getByRole('alert')).toBeVisible();
+  await expect(page.locator('[data-task-id]')).toHaveCount(0);
+  expect(await storedKeys(page)).toEqual([]);
+});

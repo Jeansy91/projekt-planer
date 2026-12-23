@@ -6,6 +6,7 @@ import { useSupabaseProject } from './hooks/useSupabaseProject';
 import { useCloudAvailability } from './hooks/useCloudAvailability';
 import { useTheme } from './hooks/useTheme';
 import { loadProjectList } from './data/localStorage';
+import { saveFileHandle } from './data/historyDB';
 import LandingPage from './components/LandingPage';
 import Dashboard from './components/Dashboard';
 import App from './App';
@@ -87,6 +88,8 @@ const AppRouter = () => {
       const id = crypto.randomUUID();
       // Pass file handle via transient global — cannot be serialized in navigation state
       window.__pendingFileHandle = handle;
+      // Kept to read the file again after a reload
+      await saveFileHandle(id, handle).catch((error) => console.warn('Storing the file handle failed:', error));
       navigate(`/project/${id}`, { state: { openFileData: content } });
       return id;
     } catch {

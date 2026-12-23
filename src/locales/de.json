@@ -28,6 +28,12 @@
     "failedMessage": "Beim Laden ist ein Fehler aufgetreten. Deine gespeicherten Daten wurden nicht verändert.",
     "retry": "Erneut versuchen"
   },
+  "fileReconnect": {
+    "title": "Datei nicht mehr verbunden",
+    "message": "Nach dem Neuladen braucht der Planer erneut Zugriff auf die Datei. Deine Datei wurde nicht verändert. Klappt das Verbinden nicht, öffne sie erneut über die Projektübersicht.",
+    "lostMessage": "Die Verbindung zur Datei ging verloren. Deine Datei wurde nicht verändert. Öffne sie erneut über die Projektübersicht.",
+    "reconnect": "Datei erneut verbinden"
+  },
   "landing": {
     "welcome": "Willkommen beim Projekt-Planer",
     "subtitle": "Erstelle und verwalte deine Projektpläne mit Gantt-Diagramm.",
