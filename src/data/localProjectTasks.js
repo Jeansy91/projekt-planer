@@ -1,6 +1,6 @@
 import { loadProjectFromLS, loadProjectList, saveProjectToLS } from './localStorage';
-import { validateProject } from './validateProject';
-import { toItem } from './myTasksItems';
+import { validateProject } from '../utils/validateProject';
+import { toItem } from '../utils/myTasksItems';
 
 /** Tasks of all projects stored in this browser. `failed` is set if one could not be read. */
 export const loadLocalProjects = () => {

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef } from 'react';
 import { changedFields } from '../utils/myTasksItems';
-import { persistChanges } from '../utils/myTasksPersist';
+import { persistChanges } from '../data/myTasksPersist';
 
 const DEBOUNCE_MS = 400;
 

@@ -5,7 +5,7 @@ import { Plus, Cloud, Database, Share2, Globe, ChevronDown, Check, FolderOpen, U
 import { NewProjectDialog, DeleteConfirmDialog } from './dialogs';
 import { getInitials, safeAvatarUrl } from '../utils/avatarUtils';
 import LicenseNotice from './LicenseNotice';
-import { loadProjectList, deleteProjectFromLS } from '../utils/localStorage';
+import { loadProjectList, deleteProjectFromLS } from '../data/localStorage';
 import { dateLocale } from '../utils/dateUtils';
 
 const LANGUAGES = [

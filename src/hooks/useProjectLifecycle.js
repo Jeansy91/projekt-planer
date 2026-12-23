@@ -1,6 +1,6 @@
 import { useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
-import { loadProjectFromLS } from '../utils/localStorage';
+import { loadProjectFromLS } from '../data/localStorage';
 import { validateProject } from '../utils/validateProject';
 import { getCurrentWeekMonday } from '../utils/dateUtils';
 

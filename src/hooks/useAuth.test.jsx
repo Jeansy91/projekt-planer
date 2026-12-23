@@ -5,7 +5,7 @@ import { useAuth } from './useAuth';
 
 const sb = vi.hoisted(() => ({ getSession: vi.fn(), invoke: vi.fn(), authListener: null }));
 
-vi.mock('../utils/supabase', () => {
+vi.mock('../data/supabase', () => {
   const query = {
     select: () => query,
     eq: () => query,

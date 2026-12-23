@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
-import { supabase } from '../utils/supabase';
-import { fromDbTaskChange, fromDbTeam, fromDbLane } from '../utils/supabaseMappers';
+import { supabase } from '../data/supabase';
+import { fromDbTaskChange, fromDbTeam, fromDbLane } from '../data/supabaseMappers';
 
 // Transport layer for the Supabase Realtime channel. Owns subscribe / reconnect /
 // presence / health-check. Knows nothing about Pending flushes, Fingerprints, or

@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { supabase, isSupabaseConfigured } from '../utils/supabase';
-import { invokeFunction } from '../utils/invokeFunction';
+import { supabase, isSupabaseConfigured } from '../data/supabase';
+import { invokeFunction } from '../data/invokeFunction';
 
 export const useAuth = () => {
   const [user, setUser] = useState(null);

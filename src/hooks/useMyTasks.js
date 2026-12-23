@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { loadLocalProjects, addLocalTask } from '../utils/localProjectTasks';
-import { loadPersonalTasks, addPersonalTask } from '../utils/personalTasksStorage';
-import { fetchCloudTasks, insertCloudPersonalTask } from '../utils/myTasksCloud';
+import { loadLocalProjects, addLocalTask } from '../data/localProjectTasks';
+import { loadPersonalTasks, addPersonalTask } from '../data/personalTasksStorage';
+import { fetchCloudTasks, insertCloudPersonalTask } from '../data/myTasksCloud';
 import { toItem, createProjectTask, createPersonalTask } from '../utils/myTasksItems';
-import { removePersonalItem } from '../utils/myTasksPersist';
+import { removePersonalItem } from '../data/myTasksPersist';
 import { taskHistoryEntries, appendLocalHistory } from '../utils/taskHistory';
 import { useTaskSaveQueue } from './useTaskSaveQueue';
 
