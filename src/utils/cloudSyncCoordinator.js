@@ -2,6 +2,9 @@ import { createPendingFlushRegistry } from './pendingFlushRegistry';
 import {
   collectLanes, diffTasks, diffTeamsAndLanes, fingerprint, isSuspiciousBulkDelete, stripLanesAndCollapsed,
 } from './cloudSyncCore';
+import {
+  applyLaneChange, applyToSnapshot, dropMissingReferences, mergeTasks, mergeTeams,
+} from './cloudSyncMerge';
 
 // Cloud sync coordinator — pure JS implementation of Cloud sync.
 //
@@ -27,6 +30,7 @@ import {
 const TASK_DEBOUNCE = 150;
 const TASK_MAX_WAIT = 1500;
 const TITLE_DEBOUNCE = 500;
+const RESYNC_TIMEOUT = 15_000;
 
 // Whether a baseline entry is still the one a flush was computed against. If
 // not, a remote event has replaced it meanwhile and must not be overwritten.
@@ -59,7 +63,9 @@ export const createCloudSyncCoordinator = ({
   const timers = { taskDebounce: null, taskMaxWait: null, titleDebounce: null };
 
   let projectId = null;
-  let resyncing = false;
+  // The running Resync. Flushes wait for it, so the server snapshot cannot
+  // miss a write of this client; remote events are collected to be re-applied.
+  let resyncRun = null;
 
   // Writes the baseline cannot express: after a partial failure the order of
   // Teams or the position of a Lane in the DB may differ from it.
@@ -100,6 +106,7 @@ export const createCloudSyncCoordinator = ({
     seededTitle = null;
     registry.clearAll();
     failing.clear();
+    resyncRun = null;
     orderDirty = false;
     staleLanes.clear();
     latest.task = null;
@@ -129,6 +136,7 @@ export const createCloudSyncCoordinator = ({
   // The baseline advances per successful operation, so that undoing a change
   // after a partial failure still removes the part that was saved.
   const flushTasks = async () => {
+    if (resyncRun) return;
     const synced = baselines.task;
     const current = latest.task;
     if (!synced || !current || synced === current) return;
@@ -223,6 +231,7 @@ export const createCloudSyncCoordinator = ({
   };
 
   const flushTeams = async () => {
+    if (resyncRun) return;
     const prev = baselines.team;
     const current = latest.team;
     if (!prev || !current) return;
@@ -274,6 +283,7 @@ export const createCloudSyncCoordinator = ({
   };
 
   const flushTitle = async () => {
+    if (resyncRun) return;
     const title = latest.title;
     if (title === null || baselines.title === null) return;
     const pid = projectId;
@@ -453,69 +463,22 @@ export const createCloudSyncCoordinator = ({
     });
   };
 
-  const applyLaneEvent = ({ eventType, lane, oldId }) => {
-    if (eventType === 'DELETE') {
-      const id = oldId;
-      suppressDetection?.();
-      mutators.applyTeams(prev => {
-        if (baselines.team) {
-          baselines.team = baselines.team.map(t => ({
-            ...t,
-            lanes: (t.lanes || []).filter(l => l.id !== id),
-          }));
-        }
-        return keepLatest('team', prev.map(t => ({ ...t, lanes: (t.lanes || []).filter(l => l.id !== id) })));
-      });
-      return;
+  const applyLaneEvent = (event) => {
+    const { eventType, lane } = event;
+    if (eventType !== 'DELETE') {
+      if (!lane) return;
+      if (registry.isEcho('lane', lane.id, lane)) return;
     }
-
-    if (!lane) return;
-    if (registry.isEcho('lane', lane.id, lane)) return;
-
-    const laneData = { id: lane.id, name: lane.name, position: lane.position };
 
     suppressDetection?.();
     mutators.applyTeams(prev => {
-      const currentOwner = prev.find(t => (t.lanes || []).some(l => l.id === lane.id));
-      const movedTeam = currentOwner && lane.teamId !== currentOwner.id;
-
-      let next;
-      if (eventType === 'INSERT' || !currentOwner) {
-        next = prev.map(t => {
-          if (t.id !== lane.teamId) return t;
-          if ((t.lanes || []).some(l => l.id === lane.id)) return t;
-          const lanes = [...(t.lanes || []), laneData].sort((a, b) => (a.position ?? 0) - (b.position ?? 0));
-          return { ...t, lanes };
-        });
-      } else if (movedTeam) {
-        next = prev.map(t => {
-          if (t.id === currentOwner.id) return { ...t, lanes: (t.lanes || []).filter(l => l.id !== lane.id) };
-          if (t.id === lane.teamId) {
-            const lanes = [...(t.lanes || []).filter(l => l.id !== lane.id), laneData]
-              .sort((a, b) => (a.position ?? 0) - (b.position ?? 0));
-            return { ...t, lanes };
-          }
-          return t;
-        });
-      } else {
-        let changed = false;
-        next = prev.map(t => {
-          if (t.id !== lane.teamId) return t;
-          const existing = (t.lanes || []).find(l => l.id === lane.id);
-          if (!existing) return t;
-          if (existing.name === lane.name && existing.position === lane.position) return t;
-          changed = true;
-          const lanes = (t.lanes || []).map(l => l.id === lane.id ? laneData : l)
-            .sort((a, b) => (a.position ?? 0) - (b.position ?? 0));
-          return { ...t, lanes };
-        });
-        if (!changed) next = prev;
-      }
-
-      if (baselines.team) {
-        baselines.team = next.map(t => ({ ...t, lanes: [...(t.lanes || [])] }));
-      }
-      return keepLatest('team', next);
+      const owner = prev.find(t => (t.lanes || []).some(l => l.id === lane?.id));
+      const existing = owner?.lanes.find(l => l.id === lane.id);
+      const same = existing && owner.id === lane.teamId
+        && existing.name === lane.name && existing.position === lane.position;
+      // Only this Lane: unsaved local changes must stay out of the baseline.
+      if (baselines.team) baselines.team = applyLaneChange(baselines.team, event);
+      return keepLatest('team', same ? prev : applyLaneChange(prev, event));
     });
   };
 
@@ -528,53 +491,113 @@ export const createCloudSyncCoordinator = ({
     mutators.applyTitle(project.title);
   };
 
-  const onRemoteEvent = (kind, event) => {
+  const dispatch = (kind, event) => {
     if (kind === 'task') applyTaskEvent(event);
     else if (kind === 'team') applyTeamEvent(event);
     else if (kind === 'lane') applyLaneEvent(event);
     else if (kind === 'project') applyProjectEvent(event);
   };
 
+  const isOwnEcho = (kind, { eventType, task, team, lane, project }) => {
+    if (eventType === 'DELETE') return false;
+    if (kind === 'project') return registry.isEcho('title', projectId, project?.title);
+    const payload = { task, team, lane }[kind];
+    return !!payload && registry.isEcho(kind, payload.id, payload);
+  };
+
+  const onRemoteEvent = (kind, event) => {
+    if (resyncRun && !isOwnEcho(kind, event)) resyncRun.events.push([kind, event]);
+    dispatch(kind, event);
+  };
+
   // ─── Resync ─────────────────────────────────────────────────────────
+
+  // Merge the server snapshot with what is not saved yet. A viewer cannot save,
+  // so their state is replaced by the server's.
+  const applySnapshot = ({ tasks: serverTasks, teams: serverTeams, title: serverTitle }) => {
+    const merge = canWrite();
+    suppressDetection?.();
+
+    if (serverTeams) {
+      const base = merge ? baselines.team : null;
+      const local = latest.team ?? base;
+      // A refused bulk delete stays refused: the server structure comes back.
+      const options = base && {
+        restoreRemoved: isSuspiciousBulkDelete(diffTeamsAndLanes(base, local), base),
+        orderDirty,
+        staleLanes: new Set(staleLanes),
+      };
+      const mergeWith = (prev) => base
+        ? mergeTeams(base, prev, serverTeams, options)
+        // Preserve local per-user collapsed state.
+        : serverTeams.map(t => {
+          const existing = prev.find(p => p.id === t.id);
+          return existing ? { ...t, collapsed: existing.collapsed } : t;
+        });
+      baselines.team = serverTeams;
+      latest.team = base ? mergeWith(local) : serverTeams;
+      orderDirty = false;
+      staleLanes.clear();
+      mutators.applyTeams(prev => (latest.team = mergeWith(prev)));
+    }
+
+    if (serverTasks) {
+      const base = merge ? baselines.task : null;
+      const teams = latest.team;
+      const repair = (task) => (teams ? dropMissingReferences(task, teams) : task);
+      const mergeWith = (prev) => (base ? mergeTasks(base, prev, serverTasks).map(repair) : serverTasks);
+      const local = latest.task ?? base;
+      const merged = base ? mergeTasks(base, local, serverTasks) : serverTasks;
+      // Clearing a reference on an unchanged Task is not a change to save: the
+      // DB does the same when the Team or Lane is deleted.
+      const fromServer = new Set(merged);
+      baselines.task = base ? serverTasks.map(t => (fromServer.has(t) ? repair(t) : t)) : serverTasks;
+      latest.task = base ? merged.map(repair) : merged;
+      mutators.applyTasks(prev => (latest.task = mergeWith(prev)));
+    }
+
+    if (serverTitle) {
+      const unsaved = merge && baselines.title !== null && latest.title !== null && latest.title !== baselines.title;
+      baselines.title = serverTitle;
+      if (!unsaved) {
+        latest.title = serverTitle;
+        mutators.applyTitle(serverTitle);
+      }
+    }
+  };
 
   // `loaders` is supplied by the caller because the coordinator should not
   // import Supabase directly. Shape:
-  //   { fetchAll(projectId) → { tasks, teams, lanes, title } | null }
+  //   { fetchAll(projectId) → { tasks, teams, title } | null }
   const resync = async (loaders) => {
-    if (!projectId || resyncing) return;
-    resyncing = true;
+    if (!projectId || resyncRun) return;
+    const run = { events: [] };
+    resyncRun = run;
+    const id = projectId;
+    let timeout;
+    let data = null;
     try {
-      const data = await loaders.fetchAll(projectId);
-      if (!data) return;
-      const { tasks: nextTasks, teams: nextTeams, title: nextTitle } = data;
-
-      suppressDetection?.();
-
-      if (nextTasks) {
-        baselines.task = nextTasks;
-        latest.task = nextTasks;
-        mutators.applyTasks(() => nextTasks);
-      }
-
-      if (nextTeams) {
-        baselines.team = nextTeams;
-        latest.team = nextTeams;
-        // Preserve local per-user collapsed state.
-        mutators.applyTeams(prev => nextTeams.map(t => {
-          const existing = prev.find(p => p.id === t.id);
-          return existing ? { ...t, collapsed: existing.collapsed } : t;
-        }));
-      }
-
-      if (nextTitle) {
-        baselines.title = nextTitle;
-        latest.title = nextTitle;
-        mutators.applyTitle(nextTitle);
-      }
+      const load = async () => {
+        await Promise.all(Object.values(inFlight));
+        return loaders.fetchAll(id);
+      };
+      // A request that never answers must not hold back saving for good.
+      data = await Promise.race([load(), new Promise((_, reject) => {
+        timeout = setTimeout(() => reject(new Error('timeout')), RESYNC_TIMEOUT);
+      })]);
     } catch (err) {
       console.warn('[CloudSync] Resync failed:', err.message);
     } finally {
-      resyncing = false;
+      clearTimeout(timeout);
+    }
+
+    // The project changed meanwhile.
+    if (resyncRun !== run) return;
+    resyncRun = null;
+    if (data) applySnapshot(run.events.reduce((snapshot, [kind, event]) => applyToSnapshot(snapshot, kind, event), data));
+    if (canWrite()) {
+      scheduleTaskFlush();
+      retryTitle();
     }
   };
 
