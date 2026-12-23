@@ -3,6 +3,8 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 import { act, render, screen, fireEvent, cleanup } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import SecuritySection from './SecuritySection';
+import de from '../../locales/de.json';
+import en from '../../locales/en.json';
 
 vi.mock('react-i18next', () => {
   const t = (k) => k;
@@ -159,5 +161,12 @@ describe('SecuritySection password confirmation', () => {
     unmount();
     await act(async () => { checks[0]({ error: null }); });
     expect(props[handler]).not.toHaveBeenCalled();
+  });
+});
+
+describe.each([['de', de], ['en', en]])('email change message (%s)', (_lang, locale) => {
+  // change-email sets the address directly and sends no mail
+  it('should not promise a confirmation link', () => {
+    expect(locale.settings.security.emailUpdated).not.toMatch(/link/i);
   });
 });

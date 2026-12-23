@@ -346,7 +346,7 @@
       "newEmail": "New Email Address",
       "newEmailPlaceholder": "new@email.com",
       "updateEmail": "Update Email",
-      "emailUpdated": "Confirmation link sent to the new address!",
+      "emailUpdated": "Email address updated successfully!",
       "changePassword": "Change Password",
       "currentPassword": "Current Password",
 
