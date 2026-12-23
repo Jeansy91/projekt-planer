@@ -60,6 +60,15 @@ describe('detectChanges', () => {
   });
 });
 
+describe('staging compaction', () => {
+  it('should_not_record_the_move_of_a_staged_task_without_a_laneId_field', () => {
+    const teams = [team('t1', { viewMode: 'swimlane' })];
+    const { laneId, ...staged } = task('a', { teamId: 't1' });
+
+    expect(detectChanges(snap([staged], teams), snap([{ ...staged, startDate: '2026-01-12' }], teams))).toEqual([]);
+  });
+});
+
 describe('todo, due date and done tracking', () => {
   const todos = [{ id: 'x', title: 'X', status: 'open', dueDate: null }];
 

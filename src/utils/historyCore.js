@@ -94,7 +94,8 @@ export const detectChanges = (prev, next, { projectId } = {}) => {
         else if (hasStart) action = 'moved';
       }
       // Moves into a swimlane team's "unassigned" lane are not tracked.
-      if (action === 'moved' && nextTask.laneId === null && nextTask.teamId !== null) {
+      // Imported or older Tasks may lack laneId altogether.
+      if (action === 'moved' && !nextTask.laneId && nextTask.teamId !== null) {
         const team = nextTeamMap.get(nextTask.teamId);
         if (team?.viewMode === 'swimlane') continue;
       }
