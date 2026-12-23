@@ -6,18 +6,21 @@ import { MIN_WEEKS } from '../utils/constants';
 //   - zoom    → adjusts weeksShown (Ctrl/Cmd+wheel, pinch)
 //   - navigate → calls shiftView (Shift+wheel, trackpad horizontal swipe, touch swipe)
 // Both clamp weeksShown to [MIN_WEEKS, maxWeeks]; maxWeeks depends on the
-// viewport (passed in, computed by App.jsx).
+// viewport (passed in, computed by App.jsx). With edit rights (canEdit) a touch
+// on a task belongs to Drag intake and does not swipe.
 
 const WHEEL_SWIPE_THRESHOLD = 80;
 const TOUCH_SWIPE_THRESHOLD = 60;
 const PINCH_THRESHOLD = 30;
 
-export const useViewGestures = ({ containerRef, setWeeksShown, shiftViewRef, maxWeeks }) => {
+export const useViewGestures = ({ containerRef, setWeeksShown, shiftViewRef, maxWeeks, canEdit }) => {
   const wheelAccumX = useRef(0);
   const wheelResetTimer = useRef(null);
   const touchState = useRef(null);
   const maxWeeksRef = useRef(maxWeeks);
   useEffect(() => { maxWeeksRef.current = maxWeeks; }, [maxWeeks]);
+  const canEditRef = useRef(canEdit);
+  useEffect(() => { canEditRef.current = canEdit; }, [canEdit]);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -60,12 +63,15 @@ export const useViewGestures = ({ containerRef, setWeeksShown, shiftViewRef, max
 
     // ── Touch ────────────────────────────────────────────────────────
     const handleTouchStart = (e) => {
+      // A dragged task can leave the DOM, then its touchend never arrives here
+      touchState.current = null;
       if (e.touches.length === 2) {
         const dx = e.touches[0].clientX - e.touches[1].clientX;
         const dy = e.touches[0].clientY - e.touches[1].clientY;
         touchState.current = { type: 'pinch', initialDistance: Math.hypot(dx, dy) };
         e.preventDefault();
       } else if (e.touches.length === 1) {
+        if (canEditRef.current && e.target.closest('[data-task-id]')) return;
         touchState.current = {
           type: 'swipe',
           startX: e.touches[0].clientX,
@@ -119,11 +125,13 @@ export const useViewGestures = ({ containerRef, setWeeksShown, shiftViewRef, max
     container.addEventListener('touchstart', handleTouchStart, { passive: false });
     container.addEventListener('touchmove', handleTouchMove, { passive: false });
     container.addEventListener('touchend', handleTouchEnd);
+    container.addEventListener('touchcancel', handleTouchEnd);
     return () => {
       container.removeEventListener('wheel', handleWheel);
       container.removeEventListener('touchstart', handleTouchStart);
       container.removeEventListener('touchmove', handleTouchMove);
       container.removeEventListener('touchend', handleTouchEnd);
+      container.removeEventListener('touchcancel', handleTouchEnd);
       clearTimeout(wheelResetTimer.current);
     };
   }, []);

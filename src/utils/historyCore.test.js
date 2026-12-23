@@ -128,3 +128,129 @@ describe('reconstructStateAt', () => {
     expect(reconstructStateAt('ghost', [], snap())).toBeNull();
   });
 });
+
+describe('restoring lanes', () => {
+  const lane = (id, name = `Lane ${id}`) => ({ id, name });
+  const swim = (id, lanes) => team(id, { viewMode: 'swimlane', lanes });
+  const anchor = { id: 'anchor', action: 'created', entityType: 'team', entityId: 'none', timestamp: '2026-01-01T00:00:00.000Z' };
+  const commit = (prev, next, minute = 1) =>
+    stampEntries(detectChanges(prev, next, { projectId: 'p' }), { now: `2026-01-01T00:0${minute}:00.000Z` });
+  const restore = (history, current) => reconstructStateAt('anchor', [...history, anchor], current);
+  const laneIds = (state, teamId) => state.teams.find(t => t.id === teamId).lanes.map(l => l.id);
+  const abc = [lane('a'), lane('b'), lane('c')];
+
+  it('removes a created lane', () => {
+    const prev = snap([], [swim('t1', [lane('a')])]);
+    const next = snap([], [swim('t1', [lane('a'), lane('b')])]);
+    expect(restore(commit(prev, next), next).teams).toEqual(prev.teams);
+  });
+
+  it('reverts a lane rename', () => {
+    const prev = snap([], [swim('t1', []), swim('t2', [lane('a', 'Old')])]);
+    const next = snap([], [swim('t1', []), swim('t2', [lane('a', 'New')])]);
+    expect(restore(commit(prev, next), next).teams).toEqual(prev.teams);
+  });
+
+  it('brings back a deleted lane at its position, with its tasks', () => {
+    const tasks = [task('x', { teamId: 't1', laneId: 'b' }), task('y', { teamId: 't1', laneId: 'a' })];
+    const prev = snap(tasks, [swim('t1', abc)]);
+    const next = snap([tasks[1]], [swim('t1', [abc[0], abc[2]])]);
+    const history = commit(prev, next);
+    const inputs = structuredClone({ history, next });
+
+    const restored = restore(history, next);
+
+    expect(restored.teams).toEqual(prev.teams);
+    expect(restored.tasks.find(t => t.id === 'x')).toMatchObject({ teamId: 't1', laneId: 'b' });
+    expect({ history, next }).toEqual(inputs);
+  });
+
+  it('keeps the order when several lanes were deleted', () => {
+    const prev = snap([], [swim('t1', abc)]);
+    const next = snap([], [swim('t1', [abc[1]])]);
+    expect(laneIds(restore(commit(prev, next), next), 't1')).toEqual(['a', 'b', 'c']);
+  });
+
+  it('appends a lane whose entry has no index', () => {
+    const history = [{ id: 'del', action: 'deleted', entityType: 'lane', entityId: 'a', changes: { _snapshot: { id: 'a', name: 'Lane a', teamId: 't1' } } }];
+    const restored = restore(history, snap([], [swim('t1', [lane('b')])]));
+    expect(restored.teams[0].lanes).toEqual([lane('b'), lane('a')]);
+  });
+
+  it('skips a lane whose team does not exist and clears its lane assignment', () => {
+    const history = [{ id: 'del', action: 'deleted', entityType: 'lane', entityId: 'a', changes: { _snapshot: { id: 'a', name: 'Lane a', teamId: 'gone' } } }];
+    const restored = restore(history, snap([task('x', { laneId: 'a' })], [swim('t1', [])]));
+    expect(restored.teams).toEqual([swim('t1', [])]);
+    expect(restored.tasks[0].laneId).toBeNull();
+  });
+
+  it('does not duplicate a lane restored with its team', () => {
+    const start = snap([], [swim('t1', [lane('a'), lane('b')])]);
+    const trimmed = snap([], [swim('t1', [lane('a')])]);
+    const history = [...commit(trimmed, snap(), 2), ...commit(start, trimmed, 1)];
+    expect(laneIds(restore(history, snap()), 't1')).toEqual(['a', 'b']);
+    const stale = [{ id: 'del', action: 'deleted', entityType: 'lane', entityId: 'a', changes: { _snapshot: { id: 'a', name: 'Lane a', teamId: 't1' } } }];
+    expect(laneIds(restore(stale, trimmed), 't1')).toEqual(['a']);
+  });
+
+  it('moves a lane back to its team, whatever the order of the teams', () => {
+    const moved = task('x', { teamId: 't1', laneId: 'a' });
+    for (const ids of [['t1', 't2'], ['t2', 't1']]) {
+      const build = (owner, tasks) => snap(tasks, ids.map(id => swim(id, id === owner ? [lane('a')] : [])));
+      const prev = build('t1', [moved]);
+      const next = build('t2', [{ ...moved, teamId: 't2' }]);
+      const restored = restore(commit(prev, next), next);
+      expect(restored.teams).toEqual(prev.teams);
+      expect(restored.tasks).toEqual(prev.tasks);
+    }
+  });
+
+  it('replays several commits back to the start', () => {
+    const s0 = snap([], [swim('t1', abc)]);
+    const s1 = snap([], [swim('t1', [...abc, lane('d')])]);
+    const s2 = snap([], [swim('t1', [abc[0], abc[2], lane('d', 'Renamed')])]);
+    const history = [...commit(s1, s2, 2), ...commit(s0, s1, 1)];
+    expect(restore(history, s2).teams).toEqual(s0.teams);
+  });
+});
+
+describe('restoring notes', () => {
+  const blocks = (text, styles = {}) =>
+    JSON.stringify([{ type: 'paragraph', content: [{ type: 'text', text, styles }] }]);
+  const anchor = { id: 'anchor', action: 'created', entityType: 'team', entityId: 'none' };
+  const roundTrip = (...versions) => {
+    const states = versions.map(notes => snap([task('a', { notes })]));
+    const history = states.slice(1)
+      .map((next, i) => stampEntries(detectChanges(states[i], next)))
+      .reverse()
+      .flat();
+    // Entries are persisted as JSON.
+    const persisted = JSON.parse(JSON.stringify(history));
+    return reconstructStateAt('anchor', [...persisted, anchor], states.at(-1)).tasks[0].notes;
+  };
+
+  it('keeps plain text for display and the previous value for restoring', () => {
+    const [entry] = detectChanges(snap([task('a', { notes: blocks('old') })]), snap([task('a', { notes: blocks('new') })]));
+    expect(entry.changes.notes).toEqual({ from: 'old', to: 'new', rawFrom: blocks('old') });
+  });
+
+  it('restores the formatting over several changes', () => {
+    const bold = blocks('first', { bold: true });
+    expect(roundTrip(bold, blocks('second'), blocks('third'))).toBe(bold);
+  });
+
+  it('restores a change that only affected formatting', () => {
+    const bold = blocks('same', { bold: true });
+    expect(roundTrip(bold, blocks('same'))).toBe(bold);
+  });
+
+  it('restores empty notes', () => {
+    expect(roundTrip('', blocks('new'))).toBe('');
+  });
+
+  it('falls back to the plain text for entries without rawFrom', () => {
+    const history = [{ id: 'e', action: 'updated', entityType: 'task', entityId: 'a', changes: { notes: { from: 'old', to: 'new' } } }, anchor];
+    const restored = reconstructStateAt('anchor', history, snap([task('a', { notes: blocks('new') })]));
+    expect(restored.tasks[0].notes).toBe('old');
+  });
+});

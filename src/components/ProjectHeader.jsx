@@ -2,6 +2,7 @@ import { useState, useRef, useEffect } from 'react';
 import { Edit2, FileCheck, Database, RefreshCw, Download, Globe, ChevronDown, Check, HelpCircle, Cloud, CloudUpload, User, Share2, Menu, Home, Settings, LogOut, Sun, Moon, Monitor, History, ListTodo, Undo2, Redo2, Loader2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { getInitials, safeAvatarUrl } from '../utils/avatarUtils';
+import SaveErrorBanner from './SaveErrorBanner';
 
 const LANGUAGES = [
   { code: 'de', label: 'Deutsch' },
@@ -396,6 +397,8 @@ const ProjectHeader = ({
           </div>
         )}
       </div>
+
+      {saveStatus === 'error' && <SaveErrorBanner storageType={storageType} />}
     </header>
   );
 };

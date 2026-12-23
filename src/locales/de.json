@@ -12,6 +12,10 @@
     "noCloudProjects": "Keine Cloud-Projekte vorhanden.",
     "noLocalProjects": "Keine lokalen Projekte vorhanden."
   },
+  "saveError": {
+    "message": "Änderungen konnten nicht gespeichert werden. Lass diesen Tab geöffnet.",
+    "localHint": "Der Browserspeicher ist möglicherweise voll. Exportiere das Projekt, um deine Daten zu sichern."
+  },
   "offline": {
     "cloudUnavailable": "Cloud-Projekte sind gerade nicht erreichbar. Prüfe deine Internetverbindung und versuche es erneut.",
     "cloudUnavailableTitle": "Projekt momentan nicht erreichbar",

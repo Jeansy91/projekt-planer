@@ -168,3 +168,26 @@ test('should_create_team_with_viewmode_selection_via_modal', async ({ page }) =>
 
   await expect(page.locator('text=Swimlane Team')).toBeVisible();
 });
+
+test('should_delete_task_from_team_overview', async ({ page }) => {
+  await setupProject(page);
+  await page.click('[data-testid="add-team-btn"]');
+  await page.fill('[data-testid="add-team-input"]', 'Overview Team');
+  await page.click('[data-testid="add-team-submit"]');
+  const teamDiv = page.locator('[data-team-id]').filter({ hasText: 'Overview Team' });
+  const teamId = await teamDiv.getAttribute('data-team-id');
+  await page.click(`[data-testid="add-task-${teamId}"]`);
+  await page.fill('[data-testid="task-name-input"]', 'Overview Task');
+  await page.keyboard.press('Enter');
+  const taskId = await teamDiv.locator('[data-task-id]').getAttribute('data-task-id');
+
+  await page.click(`[data-testid="team-task-count-${teamId}"]`);
+  await page.hover(`[data-testid="overview-row-${taskId}"]`);
+  await page.click(`[data-testid="overview-delete-${taskId}"]`);
+  // A real click fails if another layer covers the button
+  await page.click('[data-testid="confirm-delete-btn"]', { timeout: 5000 });
+
+  await expect(page.locator('[data-testid="confirm-modal"]')).not.toBeVisible();
+  await expect(page.locator(`[data-testid="overview-row-${taskId}"]`)).toHaveCount(0);
+  await expect(teamDiv.locator('[data-task-id]')).toHaveCount(0);
+});

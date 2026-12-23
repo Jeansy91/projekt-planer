@@ -1,3 +1,5 @@
+import { deleteHistory } from './historyDB';
+
 const LS_PREFIX = 'planner_project_';
 const LS_LIST_KEY = 'planner_projects_list';
 
@@ -27,5 +29,6 @@ export const deleteProjectFromLS = (projectId) => {
   const list = loadProjectList().filter(p => p.id !== projectId);
   localStorage.removeItem(`${LS_PREFIX}${projectId}`);
   localStorage.setItem(LS_LIST_KEY, JSON.stringify(list));
+  deleteHistory(projectId).catch((error) => console.warn('Deleting history failed:', error));
   return list;
 };

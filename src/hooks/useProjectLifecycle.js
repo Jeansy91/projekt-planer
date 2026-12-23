@@ -13,16 +13,15 @@ export const useProjectLifecycle = (deps) => {
   const {
     replaceProject,
     setHistory,
-    setViewStartDate, setWeeksShown, setDensity, setUnassignedCollapsed,
+    setViewStartDate, setWeeksShown, setUnassignedCollapsed,
     setFileHandle,
   } = deps;
 
   const applyOwnViewSettings = useCallback((data) => {
     setViewStartDate(data.viewStartDate || getCurrentWeekMonday());
     setWeeksShown(data.weeksShown || 12);
-    setDensity(data.density || 0);
     setUnassignedCollapsed(data.unassignedGroupCollapsed || false);
-  }, [setViewStartDate, setWeeksShown, setDensity, setUnassignedCollapsed]);
+  }, [setViewStartDate, setWeeksShown, setUnassignedCollapsed]);
 
   const newProject = useCallback(async (storageType) => {
     const id = crypto.randomUUID();
@@ -46,11 +45,10 @@ export const useProjectLifecycle = (deps) => {
     });
     setViewStartDate(getCurrentWeekMonday());
     setWeeksShown(12);
-    setDensity(0);
     setUnassignedCollapsed(false);
     if (setHistory) setHistory([]);
     return true;
-  }, [t, setFileHandle, replaceProject, setViewStartDate, setWeeksShown, setDensity, setUnassignedCollapsed, setHistory]);
+  }, [t, setFileHandle, replaceProject, setViewStartDate, setWeeksShown, setUnassignedCollapsed, setHistory]);
 
   const openProject = useCallback((idToLoad) => {
     const loaded = loadProjectFromLS(idToLoad);

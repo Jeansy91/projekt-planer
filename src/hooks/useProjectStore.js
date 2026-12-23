@@ -16,8 +16,8 @@ export const useProjectStore = (externalSetters = {}) => {
     replaceProject,
   } = useProjectState();
 
-  // Density is per-user, not part of Project (ADR-0002). Lives here because the
-  // store wires it through the lifecycle; loaded/saved by useUserDensity.
+  // Density is per-user, not part of Project (ADR-0002), so the lifecycle leaves
+  // it alone; loaded/saved by useUserDensity.
   const [density, setDensity] = useState(0);
   const [fileHandle, setFileHandle] = useState(null);
 
@@ -44,7 +44,7 @@ export const useProjectStore = (externalSetters = {}) => {
   const lifecycle = useProjectLifecycle({
     replaceProject,
     setHistory,
-    setViewStartDate, setWeeksShown, setDensity, setUnassignedCollapsed,
+    setViewStartDate, setWeeksShown, setUnassignedCollapsed,
     setFileHandle,
   });
 

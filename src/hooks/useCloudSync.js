@@ -25,6 +25,7 @@ export const useCloudSync = ({
   setTeams,
   setProjectTitle,
   suppressDetection,
+  onSaveResult,
 }) => {
   const setTasksRef = useRef(setTasks);
   const setTeamsRef = useRef(setTeams);
@@ -45,6 +46,7 @@ export const useCloudSync = ({
         applyTitle: (value) => setProjectTitleRef.current?.(value),
       },
       suppressDetection: () => suppressDetectionRef.current?.(),
+      onSaveResult,
     });
   }
 

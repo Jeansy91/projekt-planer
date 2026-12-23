@@ -291,12 +291,13 @@ const SwimlaneView = ({
                       transition: dragState ? 'none' : 'all 0.2s cubic-bezier(0.4, 0, 0.2, 1)'
                     }}
                     onMouseDown={(e) => onMouseDown(e, task, 'move')}
+                    onTouchStart={(e) => onTouchStart?.(e, task, 'move')}
                     onClick={(e) => onTaskClick(e, task.id)}
                   >
                     <div className="flex items-center w-full h-full relative rounded-lg px-2 overflow-hidden">
                       <GripVertical size={12} className={`relative mr-1 shrink-0 ${canEdit ? 'opacity-30 dark:opacity-60' : 'opacity-0'}`} />
                       <TaskBarContent task={task} title={task.title} />
-                      {canEdit ? <div className="absolute right-0 w-2 h-full cursor-ew-resize hover:bg-white/20 z-10" onMouseDown={(e) => onResizeRight(e, task)} /> : null}
+                      {canEdit ? <div className="absolute right-0 w-2 h-full cursor-ew-resize hover:bg-white/20 z-10" onMouseDown={(e) => onResizeRight(e, task)} onTouchStart={(e) => onResizeTouchRight?.(e, task)} /> : null}
                     </div>
                   </div>
                 );
