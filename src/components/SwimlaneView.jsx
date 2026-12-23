@@ -10,8 +10,6 @@ const LANE_LABEL_WIDTH = 120;
 
 const SwimlaneView = ({
   group,
-  tasks,
-  teams,
   viewStartDate,
   weeksShown,
   containerWidth,
@@ -25,9 +23,6 @@ const SwimlaneView = ({
   onResizeRight,
   onResizeTouchLeft,
   onResizeTouchRight,
-  onSelectTask,
-  onSelectToggle,
-  onShiftSelect,
   onTaskClick,
   onAddLane,
   onDeleteLane,
@@ -37,7 +32,6 @@ const SwimlaneView = ({
   laneDrag,
   laneDragTarget,
   rowHeight,
-  rowGap,
   canEdit = true,
   getEffectiveTasks,
 }) => {
@@ -85,7 +79,6 @@ const SwimlaneView = ({
   const isTargetLane = (laneId) =>
     isDragging && dragPreview?.targetContainer?.kind === 'lane' && dragPreview.targetContainer.laneId === laneId;
 
-  const isLaneDragging = laneDrag?.laneId != null;
   const isDraggedLane = (laneId) => laneDrag?.laneId === laneId;
   const isLaneDropTarget = (laneIdx) => {
     if (!laneDragTarget || String(laneDragTarget.teamId) !== String(group.id)) return false;

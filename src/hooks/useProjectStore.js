@@ -23,7 +23,6 @@ export const useProjectStore = (externalSetters = {}) => {
 
   // Persistence meta
   const [saveStatus, setSaveStatus] = useState('idle');
-  const [isFileSystemApiSupported, setIsFileSystemApiSupported] = useState(false);
   const initialLoadDone = useRef(false);
 
   // History — owned here; ref kept in sync for callers that need the latest value without re-rendering.
@@ -54,10 +53,9 @@ export const useProjectStore = (externalSetters = {}) => {
     lifecycle.exportProject(projectTitle, tasks, teams, history);
   }, [lifecycle.exportProject, projectTitle, tasks, teams]);
 
-  // Boot: detect File System API support; defer initialLoadDone flip one macrotask so the initial
+  // Boot: defer initialLoadDone flip one macrotask so the initial
   // state population doesn't trigger an autosave in usePersistence.
   useEffect(() => {
-    setIsFileSystemApiSupported('showOpenFilePicker' in window);
     setTimeout(() => { initialLoadDone.current = true; }, 0);
   }, []);
 
@@ -67,7 +65,7 @@ export const useProjectStore = (externalSetters = {}) => {
     tasks, setTasks,
     teams, setTeams,
     density, setDensity,
-    fileHandle, setFileHandle, saveStatus, setSaveStatus, isFileSystemApiSupported,
+    fileHandle, setFileHandle, saveStatus, setSaveStatus,
     initialLoadDone,
 
     // History
@@ -88,10 +86,7 @@ export const useProjectStore = (externalSetters = {}) => {
     // Project lifecycle
     newProject: lifecycle.newProject,
     openProject: lifecycle.openProject,
-    openFile: lifecycle.openFile,
     importFromJson: lifecycle.importFromJson,
     exportProject,
-    deleteProject: lifecycle.deleteProject,
-    getProjectList: lifecycle.getProjectList,
   };
 };
