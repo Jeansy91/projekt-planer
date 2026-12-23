@@ -83,9 +83,9 @@ export const useProjectLifecycle = (deps) => {
     }
   }, [t, replaceProject, setHistory, setFileHandle]);
 
-  const importFromJson = useCallback((content) => {
+  const importFromJson = useCallback((content, id = crypto.randomUUID()) => {
     const project = validateProject(
-      { ...content, id: crypto.randomUUID() },
+      { ...content, id },
       { fallbackTitle: t('project.importedTitle') },
     );
     replaceProject(project);
