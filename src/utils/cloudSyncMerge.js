@@ -106,6 +106,28 @@ export const mergeTeams = (base, local, server, { restoreRemoved, orderDirty, st
   });
 };
 
+/**
+ * Field-wise merge of a remote event into the local object. A field the local
+ * state changed since `sent`, or that the event does not change compared with
+ * `server`, stays local. `normalize` levels out missing defaults.
+ * Returns the new local object and what now counts as sent.
+ */
+export const mergeRemote = ({ local, sent, server, remote, normalize = (x) => x }) => {
+  const mine = normalize(local);
+  const known = normalize(sent ?? local);
+  const before = normalize(server ?? sent ?? local);
+  const theirs = normalize(remote);
+  const equal = (a, b, key) => fingerprint(a[key]) === fingerprint(b[key]);
+  const next = { ...local, ...remote };
+  const nextSent = { ...(sent ?? local), ...remote };
+  Object.keys(remote).forEach(key => {
+    if (equal(mine, theirs, key) || (equal(mine, known, key) && !equal(theirs, before, key))) return;
+    next[key] = local[key];
+    nextSent[key] = (sent ?? local)[key];
+  });
+  return { next, sent: nextSent };
+};
+
 /** A Task without references to a Team or Lane that no longer exists. */
 export const dropMissingReferences = (task, teams) => {
   const teamMissing = task.teamId && !teams.some(t => t.id === task.teamId);

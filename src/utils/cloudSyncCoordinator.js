@@ -1,10 +1,12 @@
+import { fromDbTask, toDbTask, toDbTeam } from '../data/supabaseMappers';
 import { createPendingFlushRegistry } from './pendingFlushRegistry';
 import {
   BULK_DELETE_MIN, BULK_DELETE_RATIO, collectLanes, diffTasks, diffTeamsAndLanes, fingerprint,
   isSuspiciousBulkDelete, stripLanesAndCollapsed,
 } from './cloudSyncCore';
 import {
-  applyLaneChange, applyToSnapshot, dropMissingReferences, isReordered, mergeTasks, mergeTeams, placeByPosition,
+  applyLaneChange, applyToSnapshot, dropMissingReferences, isReordered, mergeRemote, mergeTasks, mergeTeams,
+  placeByPosition,
 } from './cloudSyncMerge';
 
 // Cloud sync coordinator — pure JS implementation of Cloud sync.
@@ -35,6 +37,14 @@ const TASK_DEBOUNCE = 150;
 const TASK_MAX_WAIT = 1500;
 const TITLE_DEBOUNCE = 500;
 const RESYNC_TIMEOUT = 15_000;
+// Echoes of writes made before a Resync have arrived by then or never will.
+const ECHO_GRACE = 5000;
+
+const normalizeTask = (task) => fromDbTask(toDbTask(task));
+const normalizeTeam = (team) => {
+  const { name, color, icon, view_mode: viewMode } = toDbTeam(team);
+  return { name, color, icon, viewMode };
+};
 
 // Whether a baseline entry is still the one a flush was computed against. If
 // not, a remote event has replaced it meanwhile and must not be overwritten.
@@ -75,6 +85,10 @@ const createProjectSync = ({
   sbProject, mutators, suppressDetection, onSaveResult, canWrite, projectId, initialTitle,
 }) => {
   const registry = createPendingFlushRegistry();
+  // Per object what was last sent, taken over field by field from remote events
+  // since then. A local field that differs holds a change not sent yet. `null`
+  // marks an object others deleted. Without an entry the baseline counts.
+  const sentState = new Map();
 
   // Baselines — last DB-confirmed state per kind. null = not yet initialized.
   const baselines = { task: null, team: null, title: initialTitle };
@@ -158,7 +172,34 @@ const createProjectSync = ({
     (held.teams.has(before.teamId) && task?.teamId !== before.teamId)
     || (held.lanes.has(before.laneId) && task?.laneId !== before.laneId));
 
+  // ─── Pending flushes ────────────────────────────────────────────────
+
+  // Register a write before it is sent. The returned function settles it.
+  const expect = (kind, id, payload) => {
+    registry.add(kind, id, payload);
+    const key = kind === 'title' ? 'title:' : `${kind}:${id}`;
+    if (payload !== null) sentState.set(key, payload);
+    else sentState.delete(key);
+    return (ok) => {
+      // Still expected after success: the Echo arrives later.
+      if (!ok) registry.clearIfMatches(kind, id, payload);
+      if (payload !== null && sentState.get(key) === payload) sentState.delete(key);
+    };
+  };
+
+  // Whether an event is to be applied, and whether it is an own Echo that is
+  // only applied because a remote event overtook it.
+  const receive = (kind, id, payload) => {
+    const echo = registry.take(kind, id, payload);
+    if (!echo) {
+      registry.overtake(kind, id);
+      return { own: false };
+    }
+    return echo.overtaken && echo.last ? { own: true } : null;
+  };
+
   // ─── Flush (local → DB) ─────────────────────────────────────────────
+
 
   // Latest known local state per kind — captured at noteLocalChange time so
   // the debounced/awaited flush sees the freshest values without React refs.
@@ -197,12 +238,16 @@ const createProjectSync = ({
     }
 
     const report = trackSave('task');
-    upserts.forEach(t => registry.add('task', t.id, t));
+    const write = async (id, payload, op) => {
+      const done = expect('task', id, payload);
+      const ok = await withRetry(op);
+      done(ok);
+      return ok;
+    };
     const [upserted, removed] = await Promise.all([
-      Promise.all(upserts.map(t => withRetry(() => sbProject.upsertTask(t, projectId)))),
-      Promise.all(removals.map(t => withRetry(() => sbProject.removeTask(t.id)))),
+      Promise.all(upserts.map(t => write(t.id, t, () => sbProject.upsertTask(t, projectId)))),
+      Promise.all(removals.map(t => write(t.id, null, () => sbProject.removeTask(t.id)))),
     ]);
-    registry.clear('task', [...upserts, ...removals].map(t => t.id));
     report([...upserted, ...removed].every(Boolean));
 
     const before = new Map(synced.map(t => [t.id, t]));
@@ -304,18 +349,20 @@ const createProjectSync = ({
     }
 
     const report = trackSave('team');
-    teamWrites.forEach(t => registry.add('team', t.id, t));
-    laneWrites.forEach(l => registry.add('lane', l.id, l));
-    const send = (items, op) =>
-      Promise.all(items.map(async item => [item, await withRetry(() => op(item))]));
+    const send = (kind, items, payload, op) => Promise.all(items.map(async item => {
+      const done = expect(kind, item.id, payload(item));
+      const ok = await withRetry(() => op(item));
+      done(ok);
+      return [item, ok];
+    }));
+    const removal = () => null;
     const [teams, removedTeams, lanes, lanesRemoved] = await Promise.all([
-      send(teamWrites, t => sbProject.upsertTeam(t, projectId, current.indexOf(t))),
-      send(teamsToRemove, t => sbProject.removeTeam(t.id)),
-      send(laneWrites, l => sbProject.upsertLane(l, l.teamId, l.position)),
-      send(lanesToRemove, l => sbProject.removeLane(l.id)),
+      send('team', teamWrites, t => ({ ...t, position: current.indexOf(t) }),
+        t => sbProject.upsertTeam(t, projectId, current.indexOf(t))),
+      send('team', teamsToRemove, removal, t => sbProject.removeTeam(t.id)),
+      send('lane', laneWrites, l => l, l => sbProject.upsertLane(l, l.teamId, l.position)),
+      send('lane', lanesToRemove, removal, l => sbProject.removeLane(l.id)),
     ]);
-    registry.clear('team', [...teamWrites, ...teamsToRemove].map(t => t.id));
-    registry.clear('lane', [...laneWrites, ...lanesToRemove].map(l => l.id));
     report(!heldBack && [...teams, ...removedTeams, ...lanes, ...lanesRemoved].every(([, ok]) => ok));
 
     teams.forEach(([team, ok]) => { if (ok) positions.set(team.id, current.indexOf(team)); });
@@ -332,13 +379,13 @@ const createProjectSync = ({
     if (title === null || baselines.title === null) return;
     const before = baselines.title;
     if (title === before) {
-      registry.clearIfMatches('title', projectId, title);
       settle('title');
       return;
     }
     const report = trackSave('title');
+    const done = expect('title', projectId, title);
     const ok = await withRetry(() => sbProject.updateProjectSettings(projectId, { title }));
-    registry.clearIfMatches('title', projectId, title);
+    done(ok);
     report(ok);
     if (ok && baselines.title === before) baselines.title = title;
     // Changed again while this one was running.
@@ -397,10 +444,7 @@ const createProjectSync = ({
     }
 
     if (kind === 'team') enqueue('team', flushTeams);
-    if (kind === 'title' && current !== baselines.title) {
-      registry.add('title', projectId, current);
-      scheduleTitleFlush();
-    }
+    if (kind === 'title' && current !== baselines.title) scheduleTitleFlush();
     // A change of any kind also sends what failed to save before. Only changes
     // and a Resync do so, never a failed flush itself.
     if (kind === 'task' || canWrite()) scheduleTaskFlush();
@@ -422,36 +466,39 @@ const createProjectSync = ({
 
   // Task policy.
   const applyTaskEvent = ({ eventType, task, oldId }) => {
-    if (eventType === 'DELETE') {
-      const id = oldId;
-      suppressDetection?.();
-      mutators.applyTasks(prev => {
-        if (baselines.task) {
-          baselines.task = baselines.task.filter(t => t.id !== id);
-        }
-        return keepLatest('task', prev.filter(t => t.id !== id));
-      });
-      return;
-    }
-
-    if (!task) return;
-    if (registry.isEcho('task', task.id, task)) return;
+    const id = eventType === 'DELETE' ? oldId : task?.id;
+    if (!id) return;
+    const echo = receive('task', id, eventType === 'DELETE' ? null : task);
+    if (!echo) return;
+    const key = `task:${id}`;
 
     suppressDetection?.();
     mutators.applyTasks(once(prev => {
-      const existing = prev.find(t => t.id === task.id);
-      let next;
-      if (eventType === 'INSERT') {
+      const existing = prev.find(t => t.id === id);
+      const base = baselines.task?.find(t => t.id === id);
+      if (eventType === 'DELETE') {
+        // The own delete, but the Task has been restored since.
+        if (echo.own && existing && !base) return prev;
+        sentState.set(key, null);
+        if (baselines.task) baselines.task = baselines.task.filter(t => t.id !== id);
+        return keepLatest('task', prev.filter(t => t.id !== id));
+      }
+
+      let next = prev;
+      if (existing) {
+        const merged = mergeRemote({
+          local: existing, sent: sentState.get(key) ?? base, server: base, remote: task, normalize: normalizeTask,
+        });
+        sentState.set(key, merged.sent);
+        next = prev.map(t => (t.id === id ? merged.next : t));
+      } else if (eventType === 'INSERT' && (!base || sentState.get(key) === null)) {
         // Missing locally but known to the DB means it was deleted here.
-        next = existing || baselines.task?.some(t => t.id === task.id) ? prev : [...prev, task];
-      } else {
-        next = existing ? prev.map(t => t.id === task.id ? { ...t, ...task } : t) : prev;
+        sentState.delete(key);
+        next = [...prev, task];
       }
       if (baselines.task) {
-        const baseline = baselines.task;
-        const had = baseline.find(t => t.id === task.id);
-        if (eventType === 'INSERT' && !had) baselines.task = [...baseline, task];
-        else if (eventType === 'UPDATE' && had) baselines.task = baseline.map(t => t.id === task.id ? { ...t, ...task } : t);
+        if (base) baselines.task = baselines.task.map(t => (t.id === id ? { ...t, ...task } : t));
+        else if (eventType === 'INSERT') baselines.task = [...baselines.task, task];
       }
       return keepLatest('task', next);
     }));
@@ -459,82 +506,131 @@ const createProjectSync = ({
 
   // Team policy — handles Team events AND Lane events (Lanes are children).
   const applyTeamEvent = ({ eventType, team, oldId }) => {
-    if (eventType === 'DELETE') {
-      const id = oldId;
-      suppressDetection?.();
-      mutators.applyTeams(prev => {
-        if (baselines.team) {
-          baselines.team = baselines.team.filter(t => t.id !== id);
-        }
-        return keepLatest('team', prev.filter(t => t.id !== id));
-      });
-      return;
-    }
-
-    if (!team) return;
-    if (registry.isEcho('team', team.id, team)) return;
+    const id = eventType === 'DELETE' ? oldId : team?.id;
+    if (!id) return;
+    const echo = receive('team', id, eventType === 'DELETE' ? null : team);
+    if (!echo) return;
+    const key = `team:${id}`;
 
     suppressDetection?.();
     mutators.applyTeams(once(prev => {
-      const existing = prev.find(t => t.id === team.id);
-      const base = baselines.team?.find(t => t.id === team.id);
-      const inserted = eventType === 'INSERT' && !existing && !base;
-      const moved = team.position !== positions.get(team.id);
+      const existing = prev.find(t => t.id === id);
+      const base = baselines.team?.find(t => t.id === id);
+      if (eventType === 'DELETE') {
+        if (echo.own && existing && !base) return prev;
+        sentState.set(key, null);
+        if (baselines.team) baselines.team = baselines.team.filter(t => t.id !== id);
+        return keepLatest('team', prev.filter(t => t.id !== id));
+      }
+
+      const inserted = eventType === 'INSERT' && !existing && (!base || sentState.get(key) === null);
+      const moved = team.position !== positions.get(id);
       // A local order that is not saved yet stays.
       const unsavedOrder = orderDirty || (!!baselines.team && isReordered(baselines.team, prev));
-      positions.set(team.id, team.position);
+      positions.set(id, team.position);
 
+      // `collapsed` is per user, the column of the Team does not hold it.
+      const { collapsed: _collapsed, lanes: _lanes, position, ...fields } = team;
       let next = prev;
       if (inserted) {
-        next = placeTeam([...prev, { ...team, lanes: [] }], { ...team, lanes: [] }, team.position);
+        sentState.delete(key);
+        next = placeTeam([...prev, { ...team, lanes: [] }], { ...team, lanes: [] }, position);
       } else if (existing) {
-        const merged = { ...existing, ...team, lanes: existing.lanes, collapsed: existing.collapsed };
-        next = prev.map(t => (t.id === team.id ? merged : t));
-        if (moved && !unsavedOrder) next = placeTeam(next, merged, team.position);
+        const merged = mergeRemote({
+          local: existing, sent: sentState.get(key) ?? base, server: base, remote: fields, normalize: normalizeTeam,
+        });
+        sentState.set(key, merged.sent);
+        const row = { ...merged.next, position };
+        next = prev.map(t => (t.id === id ? row : t));
+        if (moved && !unsavedOrder) next = placeTeam(next, row, position);
       }
 
       if (baselines.team && (base || eventType === 'INSERT')) {
-        const row = base ? { ...base, ...team, lanes: base.lanes } : { ...team, lanes: [] };
+        const row = base ? { ...base, ...fields, position } : { ...team, lanes: [] };
         const list = base
-          ? baselines.team.map(t => (t.id === team.id ? row : t))
+          ? baselines.team.map(t => (t.id === id ? row : t))
           : [...baselines.team, row];
         if (base && !moved) baselines.team = list;
-        else baselines.team = unsavedOrder ? placeTeam(list, row, team.position) : inOrderOf(list, next);
+        else baselines.team = unsavedOrder ? placeTeam(list, row, position) : inOrderOf(list, next);
       }
       return keepLatest('team', next);
     }));
   };
 
-  const applyLaneEvent = (event) => {
-    const { eventType, lane } = event;
-    if (eventType !== 'DELETE') {
-      if (!lane) return;
-      if (registry.isEcho('lane', lane.id, lane)) return;
-    }
+  const applyLaneEvent = ({ eventType, lane, oldId }) => {
+    const id = eventType === 'DELETE' ? oldId : lane?.id;
+    if (!id) return;
+    const echo = receive('lane', id, eventType === 'DELETE' ? null : lane);
+    if (!echo) return;
+    const key = `lane:${id}`;
+    // Expected deletes are later than this event.
+    const deleting = eventType === 'UPDATE' && registry.isEcho('lane', id, null);
 
-    // An update of a Lane the DB holds but the local state lost is older than
-    // that local delete.
     suppressDetection?.();
     mutators.applyTeams(once(prev => {
-      const owner = prev.find(t => (t.lanes || []).some(l => l.id === lane?.id));
-      const existing = owner?.lanes.find(l => l.id === lane.id);
-      const deleted = eventType !== 'DELETE' && !existing
-        && !!baselines.team && collectLanes(baselines.team).has(lane.id);
-      const same = existing && owner.id === lane.teamId
-        && existing.name === lane.name && existing.position === lane.position;
+      const owner = prev.find(t => (t.lanes || []).some(l => l.id === id));
+      const existing = owner && collectLanes(prev).get(id);
+      const base = baselines.team ? collectLanes(baselines.team).get(id) : undefined;
+      if (eventType === 'DELETE') {
+        if (echo.own && existing && !base) return prev;
+        sentState.set(key, null);
+        const event = { eventType, oldId: id };
+        if (baselines.team) baselines.team = applyLaneChange(baselines.team, event);
+        return keepLatest('team', applyLaneChange(prev, event));
+      }
+
+      // Missing locally but known to the DB means it was deleted here.
+      const deleted = !existing && sentState.get(key) !== null && (deleting || !!base);
+      const lanesOf = (teams) => teams.find(t => t.id === owner?.id)?.lanes || [];
+      const unsavedOrder = !!existing && !!base
+        && (staleLanes.has(id) || isReordered(lanesOf(baselines.team), owner.lanes));
       // Only this Lane: unsaved local changes must stay out of the baseline.
-      if (baselines.team) baselines.team = applyLaneChange(baselines.team, event);
-      return keepLatest('team', same || deleted ? prev : applyLaneChange(prev, event));
+      if (baselines.team) baselines.team = applyLaneChange(baselines.team, { eventType, lane });
+      if (deleted) return prev;
+
+      let change = lane;
+      if (existing) {
+        const { name, teamId } = lane;
+        const merged = mergeRemote({
+          local: { name: existing.name, teamId: existing.teamId },
+          sent: laneRow(sentState.get(key) ?? base),
+          server: laneRow(base),
+          remote: { name, teamId },
+        });
+        sentState.set(key, merged.sent);
+        change = { ...lane, ...merged.next };
+        const stays = change.teamId !== lane.teamId || (unsavedOrder && existing.teamId === lane.teamId);
+        if (stays) {
+          return keepLatest('team', prev.map(t => (t.id === owner.id
+            ? { ...t, lanes: t.lanes.map(l => (l.id === id ? { ...l, name: change.name } : l)) }
+            : t)));
+        }
+        const same = owner.id === change.teamId && existing.name === change.name
+          && owner.lanes.find(l => l.id === id).position === lane.position;
+        if (same) return prev;
+      } else {
+        sentState.delete(key);
+      }
+      return keepLatest('team', applyLaneChange(prev, { eventType, lane: change }));
     }));
   };
 
   const applyProjectEvent = ({ project }) => {
-    if (!project?.title) return;
-    if (registry.isEcho('title', projectId, project.title)) return;
-    if (baselines.title === project.title) return;
-    baselines.title = project.title;
-    if (latest.title !== null) latest.title = project.title;
-    mutators.applyTitle(project.title);
+    const title = project?.title;
+    if (!title) return;
+    const echo = registry.take('title', projectId, title);
+    if (echo && !(echo.overtaken && echo.last)) return;
+    // Also sent for changes of other columns, with the title as it was.
+    if (baselines.title === title) return;
+    if (!echo) registry.overtake('title', projectId);
+    const key = 'title:';
+    const sent = sentState.get(key) ?? baselines.title;
+    const unsaved = latest.title !== null && sent !== null && latest.title !== sent;
+    baselines.title = title;
+    if (unsaved) return;
+    sentState.set(key, title);
+    if (latest.title !== null) latest.title = title;
+    mutators.applyTitle(title);
   };
 
   const dispatch = (kind, event) => {
@@ -544,11 +640,16 @@ const createProjectSync = ({
     else if (kind === 'project') applyProjectEvent(event);
   };
 
-  const isOwnEcho = (kind, { eventType, task, team, lane, project }) => {
-    if (eventType === 'DELETE') return false;
-    if (kind === 'project') return registry.isEcho('title', projectId, project?.title);
-    const payload = { task, team, lane }[kind];
-    return !!payload && registry.isEcho(kind, payload.id, payload);
+  // Whether `dispatch` is going to drop the event.
+  const isOwnEcho = (kind, { eventType, task, team, lane, project, oldId }) => {
+    const target = kind === 'project' ? 'title' : kind;
+    const item = { task, team, lane }[kind];
+    let id = eventType === 'DELETE' ? oldId : item?.id;
+    let payload = eventType === 'DELETE' ? null : item;
+    if (kind === 'project') [id, payload] = [projectId, project?.title];
+    if (!id || payload === undefined) return false;
+    const echo = registry.peek(target, id, payload);
+    return !!echo && !(echo.overtaken && echo.last);
   };
 
   const onRemoteEvent = (kind, event) => {
@@ -615,6 +716,10 @@ const createProjectSync = ({
     }
 
     if (serverTeams) refused = [];
+
+    // The snapshot is newer than everything sent or received so far.
+    sentState.clear();
+    registry.expireWithin(ECHO_GRACE);
 
     if (serverTitle) {
       const unsaved = merge && baselines.title !== null && latest.title !== null && latest.title !== baselines.title;

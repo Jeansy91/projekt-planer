@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { createCloudSyncCoordinator } from './cloudSyncCoordinator';
+import { fromDbTaskChange, toDbTask } from '../data/supabaseMappers';
 
 // Stub sbProject — records ops; resolves immediately.
 const makeStubProject = () => {
@@ -1194,5 +1195,177 @@ describe('cloudSyncCoordinator — remote update of a locally deleted object', (
     // Sent again if the update arrived while the delete was still running.
     expect(written(sbProject.removeTeam)).toContain('t1');
     expect(written(sbProject.removeTask)).toContain('x');
+  });
+});
+
+describe('cloudSyncCoordinator — late echoes', () => {
+  useQuietFakeTimers();
+
+  const report = ({ coord, mutators }) => {
+    coord.noteLocalChange('task', mutators.state().tasks);
+    coord.noteLocalChange('team', mutators.state().teams);
+  };
+  // A task event the way Realtime delivers it.
+  const taskEvent = (eventType, task) => ({ eventType, task: fromDbTaskChange(toDbTask(task)) });
+  const title = (mutators) => mutators.state().tasks[0]?.title;
+
+  it('should_keep_a_newer_unsaved_change_when_an_older_echo_arrives', async () => {
+    const app = makeApp({ tasks: [mkTask('a')] });
+    app.edit('task', [mkTask('a', { title: 'one' })]);
+    await settle();
+    app.edit('task', [mkTask('a', { title: 'two' })]);
+
+    app.coord.onRemoteEvent('task', taskEvent('UPDATE', mkTask('a', { title: 'one' })));
+    report(app);
+    await settle();
+
+    expect(title(app.mutators)).toBe('two');
+    expect(app.sbProject.upsertTask.mock.calls.at(-1)[0].title).toBe('two');
+  });
+
+  it('should_not_step_back_through_echoes_of_saved_changes', async () => {
+    const app = makeApp({ tasks: [mkTask('a')] });
+    for (const name of ['one', 'two']) {
+      app.edit('task', [mkTask('a', { title: name })]);
+      await settle();
+    }
+
+    app.coord.onRemoteEvent('task', taskEvent('UPDATE', mkTask('a', { title: 'one' })));
+
+    expect(title(app.mutators)).toBe('two');
+  });
+
+  it('should_recognise_an_echo_without_the_unchanged_large_columns', async () => {
+    const app = makeApp({ tasks: [mkTask('a')] });
+    app.edit('task', [mkTask('a', { title: 'one', notes: 'long', todos: [] })]);
+    await settle();
+    app.edit('task', [mkTask('a', { title: 'two', notes: 'long', todos: [] })]);
+
+    const echo = taskEvent('UPDATE', mkTask('a', { title: 'one' }));
+    delete echo.task.notes;
+    delete echo.task.todos;
+    app.coord.onRemoteEvent('task', echo);
+
+    expect(title(app.mutators)).toBe('two');
+  });
+
+  it('should_apply_a_remote_change_that_equals_an_already_echoed_state', async () => {
+    const app = makeApp({ tasks: [mkTask('a')] });
+    for (const name of ['one', 'two']) {
+      app.edit('task', [mkTask('a', { title: name })]);
+      await settle();
+      app.coord.onRemoteEvent('task', taskEvent('UPDATE', mkTask('a', { title: name })));
+    }
+
+    app.coord.onRemoteEvent('task', taskEvent('UPDATE', mkTask('a', { title: 'one' })));
+
+    expect(title(app.mutators)).toBe('one');
+  });
+
+  it('should_end_with_the_own_write_when_a_remote_one_was_committed_before_it', async () => {
+    const app = makeApp({ tasks: [mkTask('a')] });
+    app.edit('task', [mkTask('a', { title: 'mine' })]);
+    await settle();
+
+    app.coord.onRemoteEvent('task', taskEvent('UPDATE', mkTask('a', { title: 'theirs' })));
+    report(app);
+    app.coord.onRemoteEvent('task', taskEvent('UPDATE', mkTask('a', { title: 'mine' })));
+    report(app);
+    await settle();
+
+    expect(title(app.mutators)).toBe('mine');
+    expect(app.sbProject.upsertTask).toHaveBeenCalledTimes(1);
+  });
+
+  it('should_keep_an_unsent_field_when_a_remote_event_changes_another_one', async () => {
+    const app = makeApp({ tasks: [mkTask('a', { teamId: 't1' })], teams: [mkTeam('t1')] });
+    app.edit('task', [mkTask('a', { teamId: 't1', title: 'mine' })]);
+
+    app.coord.onRemoteEvent('task', taskEvent('UPDATE', mkTask('a')));
+    report(app);
+    await settle();
+
+    expect(app.mutators.state().tasks[0]).toMatchObject({ title: 'mine', teamId: null });
+    expect(app.sbProject.upsertTask.mock.calls.at(-1)[0]).toMatchObject({ title: 'mine', teamId: null });
+  });
+
+  it('should_not_bring_back_a_deleted_task_with_its_late_insert_echo', async () => {
+    const app = makeApp();
+    app.edit('task', [mkTask('a')]);
+    await settle();
+    app.edit('task', []);
+    await settle();
+
+    app.coord.onRemoteEvent('task', taskEvent('INSERT', mkTask('a')));
+    expect(app.mutators.state().tasks).toEqual([]);
+    app.coord.onRemoteEvent('task', { eventType: 'DELETE', oldId: 'a' });
+    expect(app.mutators.state().tasks).toEqual([]);
+  });
+
+  it('should_keep_a_restored_task_when_the_echo_of_its_delete_arrives', async () => {
+    const app = makeApp({ tasks: [mkTask('a')] });
+    app.edit('task', []);
+    await settle();
+    app.edit('task', [mkTask('a')]);
+
+    app.coord.onRemoteEvent('task', { eventType: 'DELETE', oldId: 'a' });
+    report(app);
+    await settle();
+
+    expect(title(app.mutators)).toBe('a');
+    expect(written(app.sbProject.upsertTask)).toEqual(['a']);
+  });
+
+  it('should_restore_an_own_write_that_followed_a_remote_delete', async () => {
+    const app = makeApp({ tasks: [mkTask('a')] });
+    app.edit('task', [mkTask('a', { title: 'mine' })]);
+    await settle();
+
+    app.coord.onRemoteEvent('task', { eventType: 'DELETE', oldId: 'a' });
+    report(app);
+    app.coord.onRemoteEvent('task', taskEvent('INSERT', mkTask('a', { title: 'mine' })));
+
+    expect(title(app.mutators)).toBe('mine');
+  });
+
+  it('should_ignore_late_echoes_of_teams_and_lanes', async () => {
+    const team = mkTeam('t1', { position: 0, lanes: [mkLane('a')] });
+    const app = makeApp({ teams: [team] });
+    for (const name of ['one', 'two']) {
+      app.edit('team', [{ ...team, name, lanes: [mkLane('a', { name })] }]);
+      await settle();
+    }
+    app.edit('team', [{ ...team, name: 'three', lanes: [] }]);
+    await settle();
+
+    app.coord.onRemoteEvent('team', { eventType: 'UPDATE', team: { ...mkTeam('t1'), name: 'one', position: 0 } });
+    app.coord.onRemoteEvent('lane', { eventType: 'UPDATE', lane: { id: 'a', name: 'one', teamId: 't1', position: 0 } });
+
+    expect(app.mutators.state().teams).toMatchObject([{ name: 'three', lanes: [] }]);
+  });
+
+  it('should_keep_a_saved_lane_delete_when_an_older_remote_update_arrives_late', async () => {
+    const app = makeApp({ teams: [mkTeam('t1', { lanes: [mkLane('a')] })] });
+    app.edit('team', [mkTeam('t1')]);
+    await settle();
+
+    app.coord.onRemoteEvent('lane', { eventType: 'UPDATE', lane: { id: 'a', name: 'theirs', teamId: 't1', position: 0 } });
+
+    expect(app.mutators.state().teams[0].lanes).toEqual([]);
+  });
+
+  it('should_keep_a_newer_title_when_an_older_echo_arrives', async () => {
+    const app = makeApp();
+    for (const name of ['one', 'two']) {
+      app.edit('title', name);
+      await settle();
+    }
+    app.edit('title', 'three');
+
+    app.coord.onRemoteEvent('project', { project: { title: 'one' } });
+    await settle();
+
+    expect(app.mutators.state().title).toBe('three');
+    expect(app.sbProject.updateProjectSettings).toHaveBeenLastCalledWith('P1', { title: 'three' });
   });
 });
