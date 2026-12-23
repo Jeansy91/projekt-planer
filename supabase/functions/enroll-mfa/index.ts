@@ -173,9 +173,12 @@ Deno.serve(async (req) => {
     }
 
     if (action === 'list') {
-      const listRes = await gotrueAdminRequest(`/admin/users/${user.id}/factors`, 'GET');
-      const factors = listRes.ok ? await listRes.json() : [];
-      const totp = Array.isArray(factors) ? factors.filter((f: any) => f.factor_type === 'totp') : [];
+      // Fail closed: a failed lookup must not look like "no factors"
+      const factors = await gotrueAdminRequest(`/admin/users/${user.id}/factors`, 'GET')
+        .then((res) => (res.ok ? res.json() : null))
+        .catch(() => null);
+      if (!Array.isArray(factors)) return jsonError('MFA check failed', 503);
+      const totp = factors.filter((f: any) => f.factor_type === 'totp');
       return new Response(JSON.stringify({ factors: totp }), {
         headers: { ...corsHeaders, 'Content-Type': 'application/json' },
       });
