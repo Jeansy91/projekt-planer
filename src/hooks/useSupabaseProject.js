@@ -13,30 +13,34 @@ export const useSupabaseProject = (user) => {
   const loadProject = useCallback(async (projectId) => {
     if (!supabase || !user) return null;
 
-    const { data: project } = await supabase.from('projects').select('*').eq('id', projectId).single();
-    if (!project) return null;
+    const projectResult = await supabase.from('projects').select('*').eq('id', projectId).single();
+    // No row (missing or hidden by RLS) or an id that is not a UUID: there is no such project
+    if (['PGRST116', '22P02'].includes(projectResult.error?.code)) return null;
+    const project = throwOnError(projectResult, 'loadProject');
 
-    const { data: dbTeams } = await supabase.from('teams').select('*').eq('project_id', projectId);
+    const dbTeams = throwOnError(
+      await supabase.from('teams').select('*').eq('project_id', projectId), 'loadTeams');
     const teamIds = (dbTeams || []).map(t => t.id);
 
     let dbLanes = [];
     if (teamIds.length > 0) {
-      const { data } = await supabase.from('lanes').select('*').in('team_id', teamIds);
-      dbLanes = data || [];
+      dbLanes = throwOnError(
+        await supabase.from('lanes').select('*').in('team_id', teamIds), 'loadLanes') || [];
     }
 
-    const { data: dbTasks } = await supabase.from('tasks').select('*').eq('project_id', projectId);
+    const dbTasks = throwOnError(
+      await supabase.from('tasks').select('*').eq('project_id', projectId), 'loadTasks');
 
     // Determine current user's role
     let role = 'viewer';
     if (project.owner_id === user.id) {
       role = 'owner';
     } else {
-      const { data: membership } = await supabase
+      const membership = throwOnError(await supabase
         .from('project_members')
         .select('role')
         .match({ project_id: projectId, user_id: user.id })
-        .maybeSingle();
+        .maybeSingle(), 'loadMembership');
       if (membership) role = membership.role;
     }
 

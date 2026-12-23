@@ -3,11 +3,17 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { renderHook } from '@testing-library/react';
 import { useSupabaseProject } from './useSupabaseProject';
 
-const { calls } = vi.hoisted(() => ({ calls: [] }));
+const { calls, results } = vi.hoisted(() => ({ calls: [], results: {} }));
 
 vi.mock('../utils/supabase', () => ({
   supabase: {
     from: (table) => ({
+      // Every filter chain resolves to the result configured for its table
+      select: () => {
+        const query = Promise.resolve(results[table]);
+        for (const filter of ['eq', 'in', 'match', 'single', 'maybeSingle']) query[filter] = () => query;
+        return query;
+      },
       upsert: async (payload) => {
         calls.push(['upsert', table, payload]);
         return { error: null };
@@ -128,5 +134,52 @@ describe('useSupabaseProject row payloads', () => {
       ['team', 'uuid-1'], ['bare', 'uuid-2'], ['lane', 'uuid-3'], ['lane2', 'uuid-4'],
       ['task', 'uuid-5'], ['bare-task', 'uuid-6'],
     ]);
+  });
+});
+
+describe('useSupabaseProject loadProject', () => {
+  const ok = (data) => ({ data, error: null });
+  const failed = (code) => ({ data: null, error: { code, message: 'boom' } });
+
+  beforeEach(() => {
+    Object.assign(results, {
+      projects: ok({ id: 'p1', title: 'P', owner_id: 'other' }),
+      teams: ok([{ id: 'team', name: 'A', position: 0 }]),
+      lanes: ok([{ id: 'lane', team_id: 'team', name: 'L', position: 0 }]),
+      tasks: ok([{ id: 'task', title: 'T' }]),
+      project_members: ok({ role: 'editor' }),
+    });
+  });
+
+  it('loads a shared project with the membership role', async () => {
+    const project = await render().loadProject('p1');
+
+    expect(project).toMatchObject({ id: 'p1', title: 'P', ownerId: 'other', role: 'editor' });
+    expect(project.teams[0].lanes).toStrictEqual([{ id: 'lane', name: 'L' }]);
+    expect(project.tasks.map(t => t.id)).toStrictEqual(['task']);
+  });
+
+  it('falls back to viewer without a membership row', async () => {
+    results.project_members = ok(null);
+
+    expect((await render().loadProject('p1')).role).toBe('viewer');
+  });
+
+  it.each([
+    ['projects', 'loadProject'],
+    ['teams', 'loadTeams'],
+    ['lanes', 'loadLanes'],
+    ['tasks', 'loadTasks'],
+    ['project_members', 'loadMembership'],
+  ])('throws when the %s query fails', async (table, operation) => {
+    results[table] = failed('57014');
+
+    await expect(render().loadProject('p1')).rejects.toThrow(`[Supabase] ${operation}: boom`);
+  });
+
+  it.each(['PGRST116', '22P02'])('returns null for the project error %s', async (code) => {
+    results.projects = failed(code);
+
+    expect(await render().loadProject('p1')).toBeNull();
   });
 });

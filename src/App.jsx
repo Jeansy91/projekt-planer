@@ -29,7 +29,7 @@ import TaskDetailsPanel from './components/TaskDetailsPanel';
 import { DeleteConfirmDialog, AddTeamModal, TeamDetailModal, TaskOverviewModal, InfoModal, HistoryModal, IncludeHistoryDialog, AuthModal, ShareProjectModal } from './components/dialogs';
 import { Plus, GripVertical, Loader2 } from 'lucide-react';
 
-const App = ({ auth, sbProject, theme, onThemeChange, isCloudAvailable, isCloudAvailabilityChecked }) => {
+const App = ({ auth, sbProject, theme, onThemeChange, isCloudAvailable, isCloudAvailabilityChecked, onRetryLoad }) => {
   const { projectId: urlProjectId } = useParams();
   const navigate = useNavigate();
   const { t, i18n } = useTranslation();
@@ -219,7 +219,7 @@ const App = ({ auth, sbProject, theme, onThemeChange, isCloudAvailable, isCloudA
   }, [storageType, projectId]);
 
   // Load project based on URL parameter
-  const { isProjectLoading } = useCloudBoot({
+  const { isProjectLoading, loadFailed } = useCloudBoot({
     urlProjectId, user, sbProject, authLoading, isSupabaseConfigured, isCloudAvailable,
     isCloudAvailabilityChecked,
     setProjectId, setProjectTitle, setTasks, setTeams,
@@ -232,7 +232,7 @@ const App = ({ auth, sbProject, theme, onThemeChange, isCloudAvailable, isCloudA
   });
 
   // Nothing is editable until the project is fully loaded (title, teams and tasks are applied together)
-  const canEdit = !isProjectLoading && (storageType !== 'cloud' || (projectRole !== 'viewer' && isCloudAvailable));
+  const canEdit = !isProjectLoading && !loadFailed && (storageType !== 'cloud' || (projectRole !== 'viewer' && isCloudAvailable));
 
   useKeyboardShortcuts(tasks, selectedTaskIds, setSelectedTaskIds, showDeleteConfirm, requestDeleteTasks, handleDuplicate, canEdit, undo, redo);
 
@@ -410,6 +410,27 @@ const App = ({ auth, sbProject, theme, onThemeChange, isCloudAvailable, isCloudA
 
   const selectedTask = tasks.find(t => t.id === editingTaskId);
   const groups = [...teams, { id: null, name: t('teams.unassigned'), collapsed: unassignedGroupCollapsed, viewMode: 'gantt' }];
+
+  if (loadFailed) {
+    return (
+      <main className="min-h-screen flex flex-col items-center justify-center gap-4 bg-slate-50 dark:bg-slate-900 p-6 text-center">
+        <div role="alert" className="flex flex-col items-center gap-4">
+          <h1 className="text-xl font-bold text-slate-900 dark:text-slate-100">{t('projectLoad.failedTitle')}</h1>
+          <p className="max-w-md text-sm text-slate-500 dark:text-slate-400">{t('projectLoad.failedMessage')}</p>
+          {!isCloudAvailable && <p className="max-w-md text-sm text-slate-500 dark:text-slate-400">{t('offline.cloudUnavailable')}</p>}
+        </div>
+        <div className="flex flex-wrap justify-center gap-3">
+          {/* Retrying while offline would only send the user to the home page */}
+          <button onClick={onRetryLoad} disabled={!isCloudAvailable} className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-50 disabled:hover:bg-blue-600">
+            {t('projectLoad.retry')}
+          </button>
+          <button onClick={() => navigate('/')} className="rounded-lg border border-slate-300 dark:border-slate-600 px-4 py-2 text-sm font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800">
+            {t('offline.backToProjects')}
+          </button>
+        </div>
+      </main>
+    );
+  }
 
   if (storageType === 'cloud' && !isCloudAvailable) {
     return (
