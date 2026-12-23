@@ -30,6 +30,10 @@ import TaskDetailsPanel from './components/TaskDetailsPanel';
 import { DeleteConfirmDialog, AddTeamModal, TeamDetailModal, TaskOverviewModal, InfoModal, HistoryModal, IncludeHistoryDialog, AuthModal, ShareProjectModal } from './components/dialogs';
 import { Plus, GripVertical, Loader2 } from 'lucide-react';
 
+// The details panel opens beside the grid only if that leaves the grid 640px:
+// 640 + 320 panel + 8 divider + 2×12 gap + 2 grid border
+const MIN_WIDTH_FOR_SIDE_PANEL = 994;
+
 const App = ({ auth, sbProject, theme, onThemeChange, isCloudAvailable, isCloudAvailabilityChecked, onRetryLoad }) => {
   const { projectId: urlProjectId } = useParams();
   const navigate = useNavigate();
@@ -76,7 +80,7 @@ const App = ({ auth, sbProject, theme, onThemeChange, isCloudAvailable, isCloudA
     density, setDensity,
     fileHandle, setFileHandle, saveStatus, setSaveStatus,
     initialLoadDone,
-    history, setHistory,
+    history, setHistory, historyRef,
     addTask, addStagingTask, updateTask, deleteTask, duplicateTasks,
     addTeam, updateTeam, deleteTeam, toggleCollapse,
     moveTeamUp, moveTeamDown, addLane, deleteLane, renameLane, moveLane,
@@ -102,6 +106,7 @@ const App = ({ auth, sbProject, theme, onThemeChange, isCloudAvailable, isCloudA
   const [pendingHistoryAction, setPendingHistoryAction] = useState(null); // 'export' | 'newFile' | null
   const [cloudOwnerId, setCloudOwnerId] = useState(null);
   const [projectRole, setProjectRole] = useState(null); // 'owner' | 'admin' | 'editor' | 'viewer' | null
+  const [convertFailed, setConvertFailed] = useState(false);
 
   const splitContainerRef = useRef(null);
   const splitDividerRef = useRef(null);
@@ -115,6 +120,8 @@ const App = ({ auth, sbProject, theme, onThemeChange, isCloudAvailable, isCloudA
   const { containerWidth, scrollbarWidth } = useContainerResize(containerRef);
   const { rowHeight, rowGap } = DENSITY_LEVELS[density] || DENSITY_LEVELS[0];
   const { detailsPanelWidth } = useSplitDivider(splitContainerRef, splitDividerRef);
+  // Not containerWidth: opening the panel changes it, which would flip the choice back
+  const { containerWidth: splitWidth } = useContainerResize(splitContainerRef);
 
   const maxWeeks = useMemo(() => {
     if (containerWidth > 0 && containerWidth < 480) return 12;
@@ -208,6 +215,7 @@ const App = ({ auth, sbProject, theme, onThemeChange, isCloudAvailable, isCloudA
     setSaveStatus,
     initialLoadDone,
     includeHistoryInFile,
+    historyRef,
   });
 
   // ── Load history based on storage type ─────────────────────────────
@@ -217,7 +225,8 @@ const App = ({ auth, sbProject, theme, onThemeChange, isCloudAvailable, isCloudA
     historyLoadedRef.current = projectId;
 
     if (storageType === 'local') {
-      loadHistoryFromDB(projectId).then(h => setHistory(h || [])).catch(() => {});
+      // Nothing stored keeps an imported history. The new array triggers the save that stores it.
+      loadHistoryFromDB(projectId).then(h => setHistory(prev => (h.length ? h : [...prev]))).catch(() => {});
     } else if (storageType === 'cloud' && sbProject) {
       sbProject.loadHistory(projectId).then(h => setHistory(h || [])).catch(() => {});
     }
@@ -225,7 +234,7 @@ const App = ({ auth, sbProject, theme, onThemeChange, isCloudAvailable, isCloudA
   }, [storageType, projectId]);
 
   // Load project based on URL parameter
-  const { isProjectLoading, loadFailed } = useCloudBoot({
+  const { isProjectLoading, loadFailed, lostFile } = useCloudBoot({
     urlProjectId, user, sbProject, authLoading, isSupabaseConfigured, isCloudAvailable,
     isCloudAvailabilityChecked,
     setProjectId, setProjectTitle, setTasks, setTeams,
@@ -238,17 +247,26 @@ const App = ({ auth, sbProject, theme, onThemeChange, isCloudAvailable, isCloudA
   });
 
   // Nothing is editable until the project is fully loaded (title, teams and tasks are applied together)
-  const canEdit = !isProjectLoading && !loadFailed && (storageType !== 'cloud' || (projectRole !== 'viewer' && isCloudAvailable));
+  const canEdit = !isProjectLoading && !loadFailed && !lostFile && (storageType !== 'cloud' || (projectRole !== 'viewer' && isCloudAvailable));
 
   useKeyboardShortcuts(tasks, selectedTaskIds, setSelectedTaskIds, showDeleteConfirm, requestDeleteTasks, handleDuplicate, canEdit, undo, redo);
 
+  const convertingRef = useRef(false);
   const handleConvertToCloud = async () => {
-    if (!isCloudAvailable) return;
-    const result = await sbProject.uploadProject(
-      projectTitle, teams, tasks,
-      { viewStartDate: viewStartDateIso, weeksShown, density, unassignedGroupCollapsed }
-    );
-    if (!result) return;
+    if (!isCloudAvailable || convertingRef.current) return;
+    convertingRef.current = true;
+    setConvertFailed(false);
+    let result = null;
+    try {
+      result = await sbProject.uploadProject(
+        projectTitle, teams, tasks,
+        { viewStartDate: viewStartDateIso, weeksShown, density, unassignedGroupCollapsed }
+      );
+    } catch (err) {
+      console.error('Convert to cloud failed:', err);
+    }
+    convertingRef.current = false;
+    if (!result) { setConvertFailed(true); return; }
     const { project, idMap } = result;
 
     // Remap local state to new UUIDs (suppress undo detection for ID remapping)
@@ -424,6 +442,30 @@ const App = ({ auth, sbProject, theme, onThemeChange, isCloudAvailable, isCloudA
     );
   }
 
+  if (lostFile) {
+    const reconnect = async () => {
+      if (await lostFile.handle.requestPermission({ mode: 'readwrite' }) === 'granted') onRetryLoad();
+    };
+    return (
+      <main className="min-h-screen flex flex-col items-center justify-center gap-4 bg-slate-50 dark:bg-slate-900 p-6 text-center">
+        <div role="alert" className="flex flex-col items-center gap-4">
+          <h1 className="text-xl font-bold text-slate-900 dark:text-slate-100">{t('fileReconnect.title')}</h1>
+          <p className="max-w-md text-sm text-slate-500 dark:text-slate-400">{t(lostFile.handle ? 'fileReconnect.message' : 'fileReconnect.lostMessage')}</p>
+        </div>
+        <div className="flex flex-wrap justify-center gap-3">
+          {lostFile.handle && (
+            <button data-testid="reconnect-file-btn" onClick={reconnect} className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700">
+              {t('fileReconnect.reconnect')}
+            </button>
+          )}
+          <button onClick={() => navigate('/')} className="rounded-lg border border-slate-300 dark:border-slate-600 px-4 py-2 text-sm font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800">
+            {t('offline.backToProjects')}
+          </button>
+        </div>
+      </main>
+    );
+  }
+
   if (storageType === 'cloud' && !isCloudAvailable) {
     return (
       <main aria-live="polite" className="min-h-screen flex flex-col items-center justify-center gap-4 bg-slate-50 dark:bg-slate-900 p-6 text-center">
@@ -474,6 +516,12 @@ const App = ({ auth, sbProject, theme, onThemeChange, isCloudAvailable, isCloudA
         undoDepth={undoDepth}
       />
 
+      {convertFailed && (
+        <div className="mb-4 shrink-0">
+          <SaveErrorBanner message={t('cloud.convertFailed')} />
+        </div>
+      )}
+
       <DeleteConfirmDialog show={showDeleteConfirm}
         onClose={cancelDelete} onConfirm={handleConfirmDelete}
         message={deleteTargetType === 'team' ? t('dialogs.delete.teamMessage')
@@ -500,7 +548,7 @@ const App = ({ auth, sbProject, theme, onThemeChange, isCloudAvailable, isCloudA
 
           <div ref={containerRef} data-testid="calendar-grid" onMouseDown={handleCanvasMouseDown}
             aria-busy={isProjectLoading}
-            className="relative flex-1 min-h-0 overflow-auto scroll-smooth">
+            className="relative flex-1 min-h-0 overflow-auto scroll-smooth touch-pan-y touch-pinch-zoom">
             <div className="relative px-4 pt-2 pb-4 bg-grid dark:bg-slate-800 min-h-full">
               <div className="absolute top-0 bottom-0 left-4 right-4 flex pointer-events-none">
                 {Array.from({ length: weeksShown }).map((_, i) => (
@@ -549,7 +597,7 @@ const App = ({ auth, sbProject, theme, onThemeChange, isCloudAvailable, isCloudA
         </div>
 
         {selectedTask && (
-          containerWidth > 0 && containerWidth < 640 ? (
+          splitWidth > 0 && splitWidth < MIN_WIDTH_FOR_SIDE_PANEL ? (
             <div className="fixed inset-0 z-50 flex flex-col" role="dialog" aria-modal="true">
               <div className="absolute inset-0 bg-black/40" onClick={() => setEditingTaskId(null)} />
               <div className="absolute inset-x-0 bottom-0 top-16 flex flex-col animate-in slide-in-from-bottom-4 duration-200">

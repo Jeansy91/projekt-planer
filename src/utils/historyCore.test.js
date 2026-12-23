@@ -60,6 +60,15 @@ describe('detectChanges', () => {
   });
 });
 
+describe('staging compaction', () => {
+  it('should_not_record_the_move_of_a_staged_task_without_a_laneId_field', () => {
+    const teams = [team('t1', { viewMode: 'swimlane' })];
+    const { laneId, ...staged } = task('a', { teamId: 't1' });
+
+    expect(detectChanges(snap([staged], teams), snap([{ ...staged, startDate: '2026-01-12' }], teams))).toEqual([]);
+  });
+});
+
 describe('todo, due date and done tracking', () => {
   const todos = [{ id: 'x', title: 'X', status: 'open', dueDate: null }];
 
@@ -126,6 +135,21 @@ describe('reconstructStateAt', () => {
 
   it('returns null for unknown entryId', () => {
     expect(reconstructStateAt('ghost', [], snap())).toBeNull();
+  });
+});
+
+describe('restoring to an action with several entries', () => {
+  const at = (timestamp, id, entityId) => ({
+    id, timestamp, userId: 'u', action: 'updated', entityType: 'task', entityId,
+    changes: { title: { from: `${entityId} old`, to: `${entityId} new` } },
+  });
+  const history = [at('2026-01-03', 'e3', 'c'), at('2026-01-02', 'e2b', 'b'), at('2026-01-02', 'e2a', 'a')];
+  const current = snap(['a', 'b', 'c'].map(id => task(id, { title: `${id} new` })));
+
+  it.each(['e2a', 'e2b'])('should_keep_the_whole_action_when_restoring_to_%s', (id) => {
+    const restored = reconstructStateAt(id, history, current);
+
+    expect(restored.tasks.map(t => t.title)).toEqual(['a new', 'b new', 'c old']);
   });
 });
 

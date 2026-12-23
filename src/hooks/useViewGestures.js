@@ -8,6 +8,8 @@ import { MIN_WEEKS } from '../utils/constants';
 // Both clamp weeksShown to [MIN_WEEKS, maxWeeks]; maxWeeks depends on the
 // viewport (passed in, computed by App.jsx). With edit rights (canEdit) a touch
 // on a task belongs to Drag intake and does not swipe.
+// The grid is `touch-pan-y` (App.jsx): otherwise a swipe that turns sideways
+// after starting vertically navigates the browser back.
 
 const WHEEL_SWIPE_THRESHOLD = 80;
 const TOUCH_SWIPE_THRESHOLD = 60;

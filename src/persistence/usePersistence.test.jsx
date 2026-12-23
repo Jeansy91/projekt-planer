@@ -1,9 +1,11 @@
 // @vitest-environment jsdom
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { act, cleanup, render, renderHook } from '@testing-library/react';
 import { usePersistence } from './usePersistence';
-import { loadProjectFromLS, loadProjectList, deleteProjectFromLS } from '../data/localStorage';
+import { useUndoRedo } from '../hooks/useUndoRedo';
+import { loadProjectFromLS, loadProjectList, deleteProjectFromLS, saveProjectToLS } from '../data/localStorage';
+import { saveHistory } from '../data/historyDB';
 
 vi.mock('../data/historyDB', () => ({ saveHistory: vi.fn(async () => {}), deleteHistory: vi.fn(async () => {}) }));
 
@@ -91,5 +93,88 @@ describe('usePersistence — pending saves', () => {
     await vi.advanceTimersByTimeAsync(5000);
     expect(first.writes).toHaveLength(1);
     expect(second.writes).toHaveLength(0);
+  });
+});
+
+describe('usePersistence — project deleted in another tab', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    localStorage.clear();
+    saveHistory.mockClear();
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.useRealTimers();
+  });
+
+  const props = (projectTitle, setSaveStatus) => ({
+    state: { ...stateWith(projectTitle), history: [] }, storageType: 'local', fileHandle: null,
+    setSaveStatus, initialLoadDone: { current: true }, includeHistoryInFile: false,
+  });
+
+  it('should_not_recreate_a_saved_project_and_report_it', () => {
+    const setSaveStatus = vi.fn();
+    const { rerender } = renderPersistence(props('Plan', setSaveStatus));
+    vi.advanceTimersByTime(500);
+    deleteProjectFromLS('P1');
+    saveHistory.mockClear();
+
+    rerender(props('Edited', setSaveStatus));
+    vi.advanceTimersByTime(500);
+
+    expect(loadProjectFromLS('P1')).toBeNull();
+    expect(loadProjectList()).toEqual([]);
+    expect(saveHistory).not.toHaveBeenCalled();
+    expect(setSaveStatus).toHaveBeenLastCalledWith('deleted');
+  });
+
+  it('should_not_recreate_an_opened_project_that_was_not_saved_again_yet', () => {
+    saveProjectToLS('P1', 'Plan', [], []);
+    const { unmount } = renderPersistence(props('Plan', vi.fn()));
+    deleteProjectFromLS('P1');
+    unmount();
+
+    expect(loadProjectFromLS('P1')).toBeNull();
+    expect(loadProjectList()).toEqual([]);
+  });
+});
+
+describe('usePersistence — leaving with a pending history entry', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    localStorage.clear();
+    vi.mocked(saveHistory).mockClear();
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.useRealTimers();
+  });
+
+  // The order of the hooks in App: the store's effects come before persistence
+  const renderProject = (initialLoadDone) => renderHook(() => {
+    const [tasks, setTasks] = useState([]);
+    const [teams, setTeams] = useState([]);
+    const [history, setHistory] = useState([]);
+    const historyRef = useRef(history);
+    useEffect(() => { historyRef.current = history; }, [history]);
+    useUndoRedo(tasks, teams, setTasks, setTeams, 'P1', 'Plan', () => {}, setHistory, null, undefined, undefined, historyRef);
+    usePersistence({
+      state: { ...stateWith('Plan'), tasks, teams, history }, storageType: 'local', fileHandle: null,
+      setSaveStatus: () => {}, initialLoadDone, includeHistoryInFile: false, historyRef,
+    });
+    return { setTasks };
+  });
+
+  it('should_save_the_entry_that_is_still_debounced', () => {
+    const { result, unmount } = renderProject({ current: true });
+    act(() => { result.current.setTasks([{ id: 'a', title: 'A' }]); });
+    // The state is saved by now, the entry not yet committed
+    act(() => { vi.advanceTimersByTime(600); });
+    unmount();
+
+    expect(saveHistory).toHaveBeenLastCalledWith('P1', [expect.objectContaining({ action: 'created', entityId: 'a' })]);
+    expect(loadProjectFromLS('P1').tasks).toHaveLength(1);
   });
 });

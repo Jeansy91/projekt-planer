@@ -11,16 +11,22 @@ vi.mock('../data/supabase', () => ({
       // Every filter chain resolves to the result configured for its table
       select: () => {
         const query = Promise.resolve(results[table]);
-        for (const filter of ['eq', 'in', 'match', 'single', 'maybeSingle']) query[filter] = () => query;
+        for (const filter of ['eq', 'in', 'match', 'order', 'single', 'maybeSingle']) query[filter] = () => query;
         return query;
       },
       upsert: async (payload) => {
         calls.push(['upsert', table, payload]);
         return { error: null };
       },
+      delete: () => ({
+        eq: async (column, value) => {
+          calls.push(['delete', table, column, value]);
+          return { error: results.deleteError ?? null };
+        },
+      }),
       insert: (payload) => {
         calls.push(['insert', table, payload]);
-        const result = Promise.resolve({ error: null });
+        const result = Promise.resolve({ error: table === results.failingInsert ? { message: 'boom' } : null });
         result.select = () => ({ single: async () => ({ data: { id: 'project' }, error: null }) });
         return result;
       },
@@ -181,5 +187,66 @@ describe('useSupabaseProject loadProject', () => {
     results.projects = failed(code);
 
     expect(await render().loadProject('p1')).toBeNull();
+  });
+});
+
+describe('useSupabaseProject upload cleanup', () => {
+  beforeEach(() => {
+    calls.length = 0;
+  });
+  afterEach(() => {
+    delete results.failingInsert;
+    delete results.deleteError;
+    vi.restoreAllMocks();
+  });
+
+  const upload = () => render().uploadProject(
+    'Plan', [{ id: 'team', lanes: [{ id: 'lane' }] }], [{ id: 'task', teamId: 'team' }], {},
+  );
+  const deletions = () => calls.filter(([operation]) => operation === 'delete');
+
+  it.each(['teams', 'lanes', 'tasks'])('should_delete_the_new_project_when_inserting_%s_fails', async (table) => {
+    results.failingInsert = table;
+
+    await expect(upload()).rejects.toThrow('boom');
+
+    expect(deletions()).toEqual([['delete', 'projects', 'id', 'project']]);
+  });
+
+  it('should_keep_the_upload_error_when_the_cleanup_fails_too', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    results.failingInsert = 'tasks';
+    results.deleteError = { message: 'offline' };
+
+    await expect(upload()).rejects.toThrow('uploadTasks');
+
+    expect(log).toHaveBeenCalled();
+  });
+
+  it('should_not_delete_anything_after_a_successful_upload', async () => {
+    await upload();
+
+    expect(deletions()).toEqual([]);
+  });
+});
+
+describe('useSupabaseProject listed roles', () => {
+  afterEach(() => {
+    delete results.projects;
+    delete results.project_members;
+  });
+
+  it('should_assume_viewer_when_the_role_of_a_shared_project_is_unknown', async () => {
+    results.projects = { data: [
+      { id: 'own', owner_id: 'user' },
+      { id: 'member', owner_id: 'other' },
+      { id: 'no-role', owner_id: 'other' },
+      { id: 'no-membership', owner_id: 'other' },
+    ] };
+    results.project_members = { data: [{ project_id: 'member', role: 'editor' }, { project_id: 'no-role', role: null }] };
+
+    const listed = await render().listProjects();
+
+    expect(listed.map(p => p.role)).toEqual(['owner', 'editor', 'viewer', 'viewer']);
   });
 });

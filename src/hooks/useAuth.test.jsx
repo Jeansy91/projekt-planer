@@ -111,8 +111,8 @@ const callers = [
     body: { action: 'list' },
     data: { factors: [{ id: 'f1' }] },
     success: [{ id: 'f1' }],
-    dataError: [],
-    non2xx: [],
+    dataError: null,
+    non2xx: null,
   },
   {
     label: 'unenrollMfa',

@@ -1,5 +1,5 @@
 import { useRef, useCallback, useState, useEffect } from 'react';
-import { detectChanges, reconstructStateAt, stampEntries, MAX_HISTORY } from '../utils/historyCore';
+import { commitStartIndex, detectChanges, reconstructStateAt, stampEntries, MAX_HISTORY } from '../utils/historyCore';
 
 const MAX_UNDO = 50;
 const DEBOUNCE_MS = 800;
@@ -42,6 +42,7 @@ export const useUndoRedo = (tasks, teams, setTasks, setTeams, projectId, project
     setVersion(v => v + 1);
 
     onHistoryCommitRef.current?.(projectId, newEntries);
+    return newEntries;
   }, [setHistory, user, projectId]);
 
   const flushPending = useCallback(() => {
@@ -52,9 +53,10 @@ export const useUndoRedo = (tasks, teams, setTasks, setTeams, projectId, project
     const snap = historySnapshotRef.current;
     const pending = pendingStateRef.current;
     if (!snap.tasks || !pending) return;
-    commitChanges(snap, pending.tasks, pending.teams, pending.title);
+    const entries = commitChanges(snap, pending.tasks, pending.teams, pending.title);
     historySnapshotRef.current = pending;
     pendingStateRef.current = null;
+    return entries;
   }, [commitChanges]);
 
   // Commit a discrete action synchronously, bypassing the debounce detection.
@@ -131,6 +133,15 @@ export const useUndoRedo = (tasks, teams, setTasks, setTeams, projectId, project
     };
   }, [flushPending]);
 
+  // Commit the pending entry when the project is left. setHistory no longer runs
+  // then, so historyRef gets the entry for usePersistence to save.
+  const flushPendingRef = useRef(flushPending);
+  useEffect(() => { flushPendingRef.current = flushPending; }, [flushPending]);
+  useEffect(() => () => {
+    const entries = flushPendingRef.current();
+    if (entries && historyRef) historyRef.current = [...entries, ...historyRef.current].slice(0, MAX_HISTORY);
+  }, []);
+
   const undo = useCallback(() => {
     flushPending();
 
@@ -205,7 +216,7 @@ export const useUndoRedo = (tasks, teams, setTasks, setTeams, projectId, project
       targetState = reconstructStateAt(entryId, currentHistory, { tasks: tasksRef.current, teams: teamsRef.current, title: projectTitleRef.current });
       if (!targetState) return;
       const targetIdx = currentHistory.findIndex(e => e.id === entryId);
-      removedIds = currentHistory.slice(0, targetIdx).map(e => e.id);
+      removedIds = currentHistory.slice(0, commitStartIndex(currentHistory, targetIdx)).map(e => e.id);
       // Also include any current-session entries in undo meta
       const sessionIds = meta.flatMap(m => m.entries.map(e => e.id));
       removedIds = [...new Set([...removedIds, ...sessionIds])];
@@ -235,8 +246,9 @@ export const useUndoRedo = (tasks, teams, setTasks, setTeams, projectId, project
     const currentHistory = historyRef?.current ?? [];
     const targetIdx = currentHistory.findIndex(e => e.id === entryId);
     if (targetIdx === -1) return false;
-    // The most recent history entry is already the current state — no-op
-    if (targetIdx === 0) return false;
+    // Entries of the most recent action are already the current state — no-op
+    const newerCount = commitStartIndex(currentHistory, targetIdx);
+    if (newerCount === 0) return false;
     // In-session entries: check if in the last (most recent) group — also a no-op
     const meta = undoMetaRef.current;
     const groupIndex = meta.findIndex(m => m.entries.some(e => e.id === entryId));
@@ -245,7 +257,7 @@ export const useUndoRedo = (tasks, teams, setTasks, setTeams, projectId, project
       return true; // snapshot-based restore is always reliable
     }
     // Cross-session: all more-recent entries must be fully reversible
-    for (let i = 0; i < targetIdx; i++) {
+    for (let i = 0; i < newerCount; i++) {
       const e = currentHistory[i];
       if (e.action === 'deleted' && !e.changes?._snapshot) return false;
     }

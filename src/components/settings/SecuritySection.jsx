@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { Check, Shield, ShieldCheck, ShieldOff, AlertTriangle } from 'lucide-react';
@@ -32,7 +32,8 @@ const SecuritySection = ({
   const [passwordSuccess, setPasswordSuccess] = useState(false);
 
   // 2FA
-  const [mfaFactors, setMfaFactors] = useState([]);
+  // undefined = loading, null = could not be loaded
+  const [mfaFactors, setMfaFactors] = useState();
   const [mfaEnrolling, setMfaEnrolling] = useState(null);
   const [mfaCode, setMfaCode] = useState('');
   const [mfaError, setMfaError] = useState('');
@@ -47,25 +48,44 @@ const SecuritySection = ({
 
   // Password confirm modal
   const [passwordModal, setPasswordModal] = useState(null);
+  const passwordRequestRef = useRef(null);
+
+  const loadMfaFactors = useCallback(async () => {
+    setMfaFactors(undefined);
+    const factors = await onGetMfaFactors().catch(() => null);
+    setMfaFactors(factors);
+  }, [onGetMfaFactors]);
 
   useEffect(() => {
-    onGetMfaFactors?.().then(factors => setMfaFactors(factors || []));
+    loadMfaFactors();
   }, []);
 
+  // Ends the open password request; null means it was cancelled
+  const settlePassword = useCallback((password) => {
+    passwordRequestRef.current?.(password);
+    passwordRequestRef.current = null;
+  }, []);
+
+  useEffect(() => () => settlePassword(null), [settlePassword]);
+
   const requirePassword = useCallback((title) => {
+    settlePassword(null);
     return new Promise((resolve) => {
+      passwordRequestRef.current = resolve;
       setPasswordModal({
         title,
         onConfirm: async (password) => {
           const result = await onVerifyPassword(password);
+          // Cancelled during the check: the answer no longer belongs to an open dialog
+          if (passwordRequestRef.current !== resolve) return { error: null };
           if (result.error) return result;
           setPasswordModal(null);
-          resolve(password);
+          settlePassword(password);
           return { error: null };
         },
       });
     });
-  }, [onVerifyPassword]);
+  }, [onVerifyPassword, settlePassword]);
 
   // Email handler
   const handleUpdateEmail = useCallback(async () => {
@@ -73,6 +93,7 @@ const SecuritySection = ({
     setEmailSuccess(false);
     if (!newEmail.trim() || newEmail.trim() === user?.email) return;
     const password = await requirePassword(t('settings.security.changeEmail'));
+    if (password === null) return;
     const { error } = await onUpdateEmail(newEmail.trim(), password);
     if (error) {
       setEmailError(securityErrorMessage(error.message, t));
@@ -96,6 +117,7 @@ const SecuritySection = ({
       return;
     }
     const oldPassword = await requirePassword(t('settings.security.changePassword'));
+    if (oldPassword === null) return;
     const { error } = await onUpdatePassword(newPassword, oldPassword);
     if (error) {
       setPasswordError(securityErrorMessage(error.message, t));
@@ -129,26 +151,25 @@ const SecuritySection = ({
     }
     setMfaEnrolling(null);
     setMfaCode('');
-    const factors = await onGetMfaFactors();
-    setMfaFactors(factors || []);
-  }, [mfaCode, mfaEnrolling, onVerifyMfa, onGetMfaFactors]);
+    await loadMfaFactors();
+  }, [mfaCode, mfaEnrolling, onVerifyMfa, loadMfaFactors]);
 
   const handleUnenrollMfa = useCallback(async (factorId) => {
     setMfaError('');
-    await requirePassword(t('settings.security.disable2FA'));
+    if (await requirePassword(t('settings.security.disable2FA')) === null) return;
     const { error } = await onUnenrollMfa(factorId);
     if (error) {
       setMfaError(securityErrorMessage(error, t));
       return;
     }
-    const factors = await onGetMfaFactors();
-    setMfaFactors(factors || []);
-  }, [onUnenrollMfa, onGetMfaFactors, requirePassword, t]);
+    await loadMfaFactors();
+  }, [onUnenrollMfa, loadMfaFactors, requirePassword, t]);
 
   // Delete account
   const handleDeleteAccount = useCallback(async () => {
     setDeleteError('');
     const password = await requirePassword(t('settings.security.deleteAccount'));
+    if (password === null) return;
     setDeleting(true);
     const { error } = await onDeleteAccount(password);
     if (error) {
@@ -160,7 +181,7 @@ const SecuritySection = ({
     navigate('/');
   }, [onDeleteAccount, onSignOut, navigate, requirePassword, t]);
 
-  const hasMfa = mfaFactors.some(f => f.status === 'verified');
+  const hasMfa = !!mfaFactors?.some(f => f.status === 'verified');
   const confirmWord = t('settings.security.confirmWord');
 
   return (
@@ -236,7 +257,17 @@ const SecuritySection = ({
             </div>
           </div>
 
-          {hasMfa ? (
+          {mfaFactors === undefined ? null : mfaFactors === null ? (
+            <div role="alert" className="ml-7 space-y-2">
+              <p className="text-xs text-red-500">{t('settings.security.mfaStatusFailed')}</p>
+              <button
+                onClick={loadMfaFactors}
+                className="h-8 px-3 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-600 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 rounded-lg text-xs font-medium transition-colors"
+              >
+                {t('settings.security.retry')}
+              </button>
+            </div>
+          ) : hasMfa ? (
             <div className="ml-7 space-y-2">
               <p className="text-xs text-emerald-600 font-medium flex items-center gap-1"><ShieldCheck size={12} /> {t('settings.security.twoFactorEnabled')}</p>
               {mfaFactors.filter(f => f.status === 'verified').map(f => (
@@ -362,7 +393,7 @@ const SecuritySection = ({
         title={passwordModal?.title}
         email={user?.email}
         onConfirm={passwordModal?.onConfirm || (() => {})}
-        onCancel={() => setPasswordModal(null)}
+        onCancel={() => { setPasswordModal(null); settlePassword(null); }}
       />
     </>
   );

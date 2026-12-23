@@ -4,6 +4,8 @@ import { act, renderHook } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { useCloudBoot } from './useCloudBoot';
 
+const storedHandle = vi.hoisted(() => ({ current: null }));
+vi.mock('../data/historyDB', () => ({ loadFileHandle: async () => storedHandle.current }));
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (k) => k }) }));
 
 const deferred = () => {
@@ -101,7 +103,42 @@ describe('useCloudBoot reload with leftover navigation state', () => {
   it.each(['importedJson', 'openFileData'])('should_import_%s_under_the_url_id', (key) => {
     const importFromJson = vi.fn();
     const content = { tasks: [] };
+    if (key === 'openFileData') window.__pendingFileHandle = {};
     setup({ sbProject: {}, importFromJson, state: { [key]: content } });
     expect(importFromJson).toHaveBeenCalledWith(content, 'p1');
+  });
+});
+
+describe('useCloudBoot reload of an opened file', () => {
+  const state = { openFileData: { projectTitle: 'When opened' } };
+  const fileHandle = (permission, content) => ({
+    queryPermission: async () => permission,
+    getFile: async () => ({ text: async () => JSON.stringify(content) }),
+  });
+  const reload = async (handle) => {
+    storedHandle.current = handle;
+    const importFromJson = vi.fn();
+    const hook = setup({ sbProject: {}, importFromJson, state });
+    await act(async () => {});
+    return { ...hook, importFromJson };
+  };
+
+  it('should_read_the_file_again_when_access_is_still_granted', async () => {
+    const { importFromJson, calls, result } = await reload(fileHandle('granted', { projectTitle: 'On disk' }));
+    expect(importFromJson).toHaveBeenCalledExactlyOnceWith({ projectTitle: 'On disk' }, 'p1');
+    expect(calls).toContainEqual(['setStorageType', 'file']);
+    expect(result.current.lostFile).toBeNull();
+    expect(result.current.isProjectLoading).toBe(false);
+  });
+
+  it.each([
+    ['access_expired', fileHandle('prompt')],
+    ['handle_is_gone', null],
+  ])('should_show_nothing_of_the_old_content_when_the_%s', async (_, handle) => {
+    const { importFromJson, calls, result } = await reload(handle);
+    expect(importFromJson).not.toHaveBeenCalled();
+    expect(calls).toEqual([]);
+    expect(result.current.lostFile).toEqual({ handle });
+    expect(result.current.isProjectLoading).toBe(false);
   });
 });

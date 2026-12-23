@@ -167,3 +167,37 @@ test('should_zoom_by_pinching_on_the_empty_grid', async ({ page }) => {
 
   await expect(zoom).not.toContainText('12');
 });
+
+// A swipe that starts vertically is never claimed by the app, so the browser
+// must not turn its sideways part into "back"
+test('should_stay_in_the_project_when_a_swipe_turns_rightwards', async ({ page }) => {
+  await setupProject(page);
+  const cdp = await page.context().newCDPSession(page);
+  const send = (type, touchPoints) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints });
+
+  await send('touchStart', [{ x: 100, y: 450 }]);
+  for (let step = 1; step <= 6; step++) await send('touchMove', [{ x: 100, y: 450 - step * 5 }]);
+  for (let step = 1; step <= 6; step++) await send('touchMove', [{ x: 100 + step * 60, y: 420 }]);
+  await send('touchEnd', []);
+
+  // Longer than a back navigation takes
+  await page.waitForTimeout(800);
+  expect(page.url()).toContain('/project/');
+});
+
+test('should_zoom_by_pinching_with_the_first_finger_on_a_task', async ({ page }) => {
+  const task = await seedTask(page);
+  const zoom = page.locator('[data-testid="zoom-btn"]');
+  await expect(zoom).toContainText('12');
+
+  const { x, y } = await center(task);
+  const cdp = await page.context().newCDPSession(page);
+  const send = (type, touchPoints) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints });
+  const fingers = (gap) => [{ x, y, id: 1 }, { x: x + gap, y, id: 2 }];
+  await send('touchStart', [fingers(300)[0]]);
+  await send('touchStart', fingers(300));
+  for (let gap = 280; gap >= 80; gap -= 40) await send('touchMove', fingers(gap));
+  await send('touchEnd', []);
+
+  await expect(zoom).not.toContainText('12');
+});

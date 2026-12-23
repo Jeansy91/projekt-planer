@@ -172,3 +172,35 @@ describe('useUndoRedo — restoreToEntry', () => {
     expect(result.current.undo.canRestoreEntry(newest.id)).toBe(false);
   });
 });
+
+describe('useUndoRedo — restoring a stored action with several entries', () => {
+  const entry = (id, timestamp, entityId) => ({
+    id, timestamp, userId: 'u1', action: 'created', entityType: 'task', entityId,
+  });
+  // newest first, as loaded from a former session
+  const stored = [entry('e3', '2026-01-03', 'c'), entry('e2b', '2026-01-02', 'b'), entry('e2a', '2026-01-02', 'a')];
+
+  const renderStored = (history) => renderHook(() => {
+    const [tasks, setTasks] = useState([task('a'), task('b'), task('c')]);
+    const [teams, setTeams] = useState([]);
+    const [entries, setHistory] = useState(history);
+    const undo = useUndoRedo(
+      tasks, teams, setTasks, setTeams, 'p1', 'p', () => {}, setHistory, { id: 'u1' }, undefined, undefined, { current: entries }
+    );
+    return { tasks, history: entries, undo };
+  });
+
+  it('should_keep_all_entries_of_the_restored_action', () => {
+    const { result } = renderStored(stored);
+    act(() => { result.current.undo.restoreToEntry('e2a'); });
+
+    expect(result.current.tasks.map(t => t.id)).toEqual(['a', 'b']);
+    expect(result.current.history.map(e => e.id)).toEqual(['e2b', 'e2a']);
+  });
+
+  it('should_not_offer_to_restore_the_newest_action', () => {
+    const { result } = renderStored(stored.slice(1));
+
+    expect(result.current.undo.canRestoreEntry('e2a')).toBe(false);
+  });
+});
