@@ -1369,3 +1369,32 @@ describe('cloudSyncCoordinator — late echoes', () => {
     expect(app.sbProject.updateProjectSettings).toHaveBeenLastCalledWith('P1', { title: 'three' });
   });
 });
+
+describe('cloudSyncCoordinator — team positions with gaps', () => {
+  useQuietFakeTimers();
+
+  const teams = ['a', 'b', 'c'].map((id, position) => mkTeam(id, { position }));
+  const sent = (sbProject) => sbProject.upsertTeam.mock.calls.map(c => [c[0].id, c[2]]);
+
+  // Deleting a team leaves a gap, so the index of a later one is taken.
+  it('should_not_save_two_teams_at_the_same_position_after_a_delete', async () => {
+    const { sbProject, edit } = makeApp({ teams });
+    edit('team', [teams[1], teams[2]]);
+    await settle();
+
+    edit('team', [teams[1], { ...teams[2], name: 'C' }]);
+    await settle();
+    edit('team', [teams[1], { ...teams[2], name: 'C' }, mkTeam('d')]);
+    await settle();
+
+    expect(sent(sbProject)).toEqual([['c', 2], ['d', 3]]);
+  });
+
+  it('should_rewrite_all_positions_when_there_is_no_room_for_a_team', async () => {
+    const { sbProject, edit } = makeApp({ teams });
+    edit('team', [teams[0], mkTeam('d'), teams[1], teams[2]]);
+    await settle();
+
+    expect(sent(sbProject)).toEqual([['a', 0], ['d', 1], ['b', 2], ['c', 3]]);
+  });
+});

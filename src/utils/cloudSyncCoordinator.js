@@ -200,6 +200,14 @@ const createProjectSync = ({
 
   // ─── Flush (local → DB) ─────────────────────────────────────────────
 
+  // Where each Team goes while the order is as in the DB: known ones keep their
+  // position, new ones follow their neighbor. Deletes leave gaps, so the index
+  // may be taken. Null if that does not give the local order.
+  const freePositions = (teams) => {
+    let last = -1;
+    const result = teams.map(t => (last = positions.get(t.id) ?? last + 1));
+    return result.every((p, i) => i === 0 || p > result[i - 1]) ? result : null;
+  };
 
   // Latest known local state per kind — captured at noteLocalChange time so
   // the debounced/awaited flush sees the freshest values without React refs.
@@ -327,7 +335,10 @@ const createProjectSync = ({
     const lanesToRemove = diff.removedLanes.filter(l => !held.lanes.has(l.id));
     const heldBack = teamsToRemove.length < diff.removedTeams.length
       || lanesToRemove.length < diff.removedLanes.length;
-    const reorder = diff.reordered || orderDirty;
+    const free = freePositions(current);
+    const reorder = diff.reordered || orderDirty
+      || (!free && diff.addedTeams.length + diff.updatedTeams.length > 0);
+    const positionOf = (team) => (reorder ? current.indexOf(team) : free[current.indexOf(team)]);
     const teamWrites = reorder ? current : [...diff.addedTeams, ...diff.updatedTeams];
     const changedLanes = [...diff.addedLanes, ...diff.updatedLanes];
     const changedLaneIds = new Set(changedLanes.map(l => l.id));
@@ -357,15 +368,15 @@ const createProjectSync = ({
     }));
     const removal = () => null;
     const [teams, removedTeams, lanes, lanesRemoved] = await Promise.all([
-      send('team', teamWrites, t => ({ ...t, position: current.indexOf(t) }),
-        t => sbProject.upsertTeam(t, projectId, current.indexOf(t))),
+      send('team', teamWrites, t => ({ ...t, position: positionOf(t) }),
+        t => sbProject.upsertTeam(t, projectId, positionOf(t))),
       send('team', teamsToRemove, removal, t => sbProject.removeTeam(t.id)),
       send('lane', laneWrites, l => l, l => sbProject.upsertLane(l, l.teamId, l.position)),
       send('lane', lanesToRemove, removal, l => sbProject.removeLane(l.id)),
     ]);
     report(!heldBack && [...teams, ...removedTeams, ...lanes, ...lanesRemoved].every(([, ok]) => ok));
 
-    teams.forEach(([team, ok]) => { if (ok) positions.set(team.id, current.indexOf(team)); });
+    teams.forEach(([team, ok]) => { if (ok) positions.set(team.id, positionOf(team)); });
     if (reorder) orderDirty = !teams.every(([, ok]) => ok);
     lanes.forEach(([lane, ok]) => (ok ? staleLanes.delete(lane.id) : staleLanes.add(lane.id)));
     advanceTeamBaseline(prev, current, { removedTeams, teams, lanesRemoved, lanes });
