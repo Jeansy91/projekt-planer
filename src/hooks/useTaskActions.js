@@ -17,6 +17,9 @@ export const useTaskActions = (setTasks, flushPending, commitDirect, getSnapshot
       teamId,
       laneId,
       notes: '',
+      todos: [],
+      dueDate: null,
+      done: false,
       position: maxPos + 1,
     };
     const newTasks = [...currentTasks, newTask];
@@ -39,6 +42,9 @@ export const useTaskActions = (setTasks, flushPending, commitDirect, getSnapshot
       teamId,
       laneId: null,
       notes: '',
+      todos: [],
+      dueDate: null,
+      done: false,
       position: maxPos + 1,
     };
     const anchor = staging[0]?.startDate ?? new Date(viewStartDate).toISOString();
@@ -80,7 +86,8 @@ export const useTaskActions = (setTasks, flushPending, commitDirect, getSnapshot
       newIds.push(newId);
       const pos = (maxPosByTeam.get(t.teamId) ?? -1) + 1;
       maxPosByTeam.set(t.teamId, pos);
-      return { ...t, id: newId, laneId: null, position: pos };
+      const todos = (t.todos || []).map(todo => ({ ...todo, id: crypto.randomUUID() }));
+      return { ...t, id: newId, laneId: null, position: pos, todos };
     });
     const newTasks = [...currentTasks, ...duplicates];
     setTasks(newTasks);

@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { X, History, Plus, Pencil, Trash2, Copy, Move, ArrowLeftRight, RotateCcw, TriangleAlert } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { parseDateKey } from '../../utils/dateUtils';
 import { getProfilesByIds } from '../../utils/supabaseMembers';
 
 const ACTION_CONFIG = {
@@ -55,7 +56,24 @@ const formatTime = (iso, locale) => {
 
 const DATE_FIELDS = new Set(['startDate']);
 
-const formatValue = (field, value, locale) => {
+const formatDay = (key, locale) =>
+  parseDateKey(key).toLocaleDateString(locale, { day: '2-digit', month: '2-digit', year: 'numeric' });
+
+const formatTodo = (todo, locale, t) => {
+  const details = [t(`todos.status.${todo.status}`), todo.dueDate && formatDay(todo.dueDate, locale)].filter(Boolean);
+  return `${todo.title} (${details.join(', ')})`;
+};
+
+const formatValue = (field, value, locale, t) => {
+  if (field === 'todos') {
+    return value.length ? value.map(todo => formatTodo(todo, locale, t)).join('; ') : t('todos.none');
+  }
+  if (field === 'dueDate') {
+    return value ? formatDay(value, locale) : t('todos.noDate');
+  }
+  if (field === 'done') {
+    return t(`todos.status.${value ? 'done' : 'open'}`);
+  }
   if (DATE_FIELDS.has(field) && value && !isNaN(Date.parse(value))) {
     return new Date(value).toLocaleDateString(locale, { day: '2-digit', month: '2-digit', year: 'numeric' });
   }
@@ -70,9 +88,9 @@ const ChangeDetail = ({ field, from, to, locale, t }) => {
   return (
     <div className="text-[11px] text-slate-400 dark:text-slate-500 mt-1">
       <span className="text-slate-500 dark:text-slate-400">{fieldLabel}:</span>{' '}
-      <span className="line-through text-slate-400/70 dark:text-slate-500/70">{formatValue(field, from, locale)}</span>
+      <span className="line-through text-slate-400/70 dark:text-slate-500/70">{formatValue(field, from, locale, t)}</span>
       {' → '}
-      <span className="text-slate-600 dark:text-slate-300">{formatValue(field, to, locale)}</span>
+      <span className="text-slate-600 dark:text-slate-300">{formatValue(field, to, locale, t)}</span>
     </div>
   );
 };

@@ -3,6 +3,7 @@ import { GripVertical, Plus, Trash2, Pencil } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { TASK_INSET, taskBarStyle, taskBarTextClass } from '../utils/constants';
 import { gridInnerWidth, taskBoxPx, isTaskBoxOffScreen } from '../utils/taskRowGeometry';
+import TaskBarContent from './TaskBarContent';
 import DeleteConfirmDialog from './dialogs/DeleteConfirmDialog';
 
 const LANE_LABEL_WIDTH = 120;
@@ -140,12 +141,8 @@ const SwimlaneView = ({
                   >
                     <div className="flex items-center w-full h-full relative rounded-lg px-2 overflow-hidden">
                       {canEdit ? <div className="absolute left-0 w-2 h-full cursor-ew-resize hover:bg-white/20 z-10" onMouseDown={(e) => onResizeLeft(e, task)} onTouchStart={(e) => onResizeTouchLeft?.(e, task)} /> : null}
-                      <GripVertical size={12} className={`mr-1 shrink-0 ${canEdit ? 'opacity-30 dark:opacity-60' : 'opacity-0'}`} />
-                      <div className="flex-1 min-w-0 overflow-hidden pointer-events-none">
-                        <span className="whitespace-nowrap truncate select-none block leading-none">
-                          {task.title}
-                        </span>
-                      </div>
+                      <GripVertical size={12} className={`relative mr-1 shrink-0 ${canEdit ? 'opacity-30 dark:opacity-60' : 'opacity-0'}`} />
+                      <TaskBarContent task={task} title={task.title} />
                       {canEdit ? <div className="absolute right-0 w-2 h-full cursor-ew-resize hover:bg-white/20 z-10" onMouseDown={(e) => onResizeRight(e, task)} onTouchStart={(e) => onResizeTouchRight?.(e, task)} /> : null}
                     </div>
                   </div>
@@ -304,12 +301,8 @@ const SwimlaneView = ({
                     onClick={(e) => onTaskClick(e, task.id)}
                   >
                     <div className="flex items-center w-full h-full relative rounded-lg px-2 overflow-hidden">
-                      <GripVertical size={12} className={`mr-1 shrink-0 ${canEdit ? 'opacity-30 dark:opacity-60' : 'opacity-0'}`} />
-                      <div className="flex-1 min-w-0 overflow-hidden pointer-events-none">
-                        <span className="whitespace-nowrap truncate select-none block leading-none">
-                          {task.title}
-                        </span>
-                      </div>
+                      <GripVertical size={12} className={`relative mr-1 shrink-0 ${canEdit ? 'opacity-30 dark:opacity-60' : 'opacity-0'}`} />
+                      <TaskBarContent task={task} title={task.title} />
                       {canEdit ? <div className="absolute right-0 w-2 h-full cursor-ew-resize hover:bg-white/20 z-10" onMouseDown={(e) => onResizeRight(e, task)} /> : null}
                     </div>
                   </div>

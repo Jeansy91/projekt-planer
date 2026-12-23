@@ -110,6 +110,9 @@ export const useSupabaseProject = (user) => {
       lane_id: task.laneId || null,
       notes: task.notes || '',
       position: task.position ?? 0,
+      todos: task.todos || [],
+      due_date: task.dueDate || null,
+      done: Boolean(task.done),
     }), 'upsertTask');
   }, []);
 
@@ -276,6 +279,9 @@ export const useSupabaseProject = (user) => {
         lane_id: mapId(t.laneId),
         notes: t.notes || '',
         position: t.position ?? 0,
+        todos: t.todos || [],
+        due_date: t.dueDate || null,
+        done: Boolean(t.done),
       }));
       throwOnError(await supabase.from('tasks').insert(dbTasks), 'uploadTasks');
     }

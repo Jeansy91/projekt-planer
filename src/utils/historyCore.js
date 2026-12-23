@@ -1,4 +1,5 @@
 import { extractPlainText } from './notesUtils.js';
+import { fingerprint } from './cloudSyncCore.js';
 
 // History entry schema — the single source of truth for what a history entry is.
 //
@@ -21,7 +22,9 @@ import { extractPlainText } from './notesUtils.js';
 // `changes._snapshot` is required on 'deleted' entries to make them reversible
 // cross-session (`reconstructStateAt` reads it to re-materialize the entity).
 
-export const TRACKED_TASK_FIELDS = ['title', 'notes', 'color', 'teamId', 'laneId'];
+export const TRACKED_TASK_FIELDS = ['title', 'notes', 'color', 'teamId', 'laneId', 'todos', 'dueDate', 'done'];
+// Older Tasks lack these fields; missing counts as empty.
+const EMPTY_VALUES = { todos: [], dueDate: null, done: false };
 const TRACKED_TEAM_FIELDS = ['name', 'color', 'icon', 'viewMode'];
 
 // Diff two Project snapshots → raw history entries (no id/timestamp/userId yet).
@@ -45,7 +48,7 @@ export const detectChanges = (prev, next, { projectId } = {}) => {
     if (!nextTaskMap.has(task.id)) {
       entries.push({
         action: 'deleted', entityType: 'task', entityId: task.id, entityName: task.title,
-        changes: { _snapshot: { id: task.id, title: task.title, startDate: task.startDate, duration: task.duration, color: task.color, teamId: task.teamId, laneId: task.laneId, notes: task.notes, position: task.position } },
+        changes: { _snapshot: { id: task.id, title: task.title, startDate: task.startDate, duration: task.duration, color: task.color, teamId: task.teamId, laneId: task.laneId, notes: task.notes, position: task.position, todos: task.todos ?? [], dueDate: task.dueDate ?? null, done: task.done ?? false } },
       });
     }
   }
@@ -62,12 +65,14 @@ export const detectChanges = (prev, next, { projectId } = {}) => {
       changes.duration = { from: prevTask.duration, to: nextTask.duration };
     }
     for (const key of TRACKED_TASK_FIELDS) {
-      if (prevTask[key] !== nextTask[key]) {
-        if (key === 'notes') {
-          changes[key] = { from: extractPlainText(prevTask[key], '\n'), to: extractPlainText(nextTask[key], '\n') };
-        } else {
-          changes[key] = { from: prevTask[key], to: nextTask[key] };
-        }
+      const from = prevTask[key] ?? EMPTY_VALUES[key];
+      const to = nextTask[key] ?? EMPTY_VALUES[key];
+      // By content: todos are arrays and get a new reference on every reload.
+      if (from === to || (key === 'todos' && fingerprint(from) === fingerprint(to))) continue;
+      if (key === 'notes') {
+        changes[key] = { from: extractPlainText(from, '\n'), to: extractPlainText(to, '\n') };
+      } else {
+        changes[key] = { from, to };
       }
     }
 

@@ -403,7 +403,10 @@
       "notes": "Notizen",
       "teamId": "Team-Zuordnung",
       "icon": "Icon",
-      "viewMode": "Ansicht"
+      "viewMode": "Ansicht",
+      "todos": "Todo-Liste",
+      "dueDate": "Termin",
+      "done": "Status"
     },
     "by": "von {{name}}",
     "restoreLabel": "Auf diesen Stand zurücksetzen",
@@ -501,5 +504,28 @@
     "slate": "Schiefer",
     "amber": "Bernstein",
     "teal": "Petrol"
+  },
+  "todos": {
+    "title": "Todo-Liste",
+    "none": "Keine Todos",
+    "add": "Unteraufgabe hinzufügen",
+    "addPlaceholder": "Unteraufgabe hinzufügen, Enter zum Speichern",
+    "titleLabel": "Titel der Unteraufgabe",
+    "check": "{{title}} abhaken",
+    "delete": "{{title}} löschen",
+    "changeStatus": "Status wechseln",
+    "dueFor": "Termin für {{title}}",
+    "dueDate": "Zu erledigen bis",
+    "noDate": "Kein Termin",
+    "barEndHint": "Ohne eigenen Termin gilt das Balkenende: {{date}}",
+    "progressLabel": "Fortschritt",
+    "progress": "{{done}} von {{total}}",
+    "markDone": "Als erledigt markieren",
+    "reopen": "Wieder öffnen",
+    "status": {
+      "open": "Offen",
+      "in_progress": "In Arbeit",
+      "done": "Erledigt"
+    }
   }
 }
