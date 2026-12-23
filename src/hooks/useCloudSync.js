@@ -26,6 +26,7 @@ export const useCloudSync = ({
   setProjectTitle,
   suppressDetection,
   onSaveResult,
+  canWrite,
 }) => {
   const setTasksRef = useRef(setTasks);
   const setTeamsRef = useRef(setTeams);
@@ -35,6 +36,8 @@ export const useCloudSync = ({
   useEffect(() => { setTeamsRef.current = setTeams; }, [setTeams]);
   useEffect(() => { setProjectTitleRef.current = setProjectTitle; }, [setProjectTitle]);
   useEffect(() => { suppressDetectionRef.current = suppressDetection; }, [suppressDetection]);
+  const canWriteRef = useRef(canWrite);
+  useEffect(() => { canWriteRef.current = canWrite; }, [canWrite]);
 
   const coordinatorRef = useRef(null);
   if (coordinatorRef.current === null) {
@@ -47,6 +50,7 @@ export const useCloudSync = ({
       },
       suppressDetection: () => suppressDetectionRef.current?.(),
       onSaveResult,
+      canWrite: () => canWriteRef.current,
     });
   }
 
