@@ -1,5 +1,10 @@
 import { createPendingFlushRegistry } from './pendingFlushRegistry';
-import { diffTasks, diffTeamsAndLanes, isSuspiciousBulkDelete } from './cloudSyncCore';
+import {
+  collectLanes, diffTasks, diffTeamsAndLanes, fingerprint, isSuspiciousBulkDelete, stripLanesAndCollapsed,
+} from './cloudSyncCore';
+import {
+  applyLaneChange, applyToSnapshot, dropMissingReferences, mergeTasks, mergeTeams,
+} from './cloudSyncMerge';
 
 // Cloud sync coordinator — pure JS implementation of Cloud sync.
 //
@@ -9,7 +14,9 @@ import { diffTasks, diffTeamsAndLanes, isSuspiciousBulkDelete } from './cloudSyn
 // binding around it. See docs/glossary.md → "Cloud sync coordinator".
 //
 // Construction:
-//   createCloudSyncCoordinator({ sbProject, mutators, suppressDetection, onSaveResult })
+//   createCloudSyncCoordinator({ sbProject, mutators, suppressDetection, onSaveResult, canWrite })
+//
+// `canWrite()` is false for viewers: nothing they did not change is sent again.
 //
 // `onSaveResult(allSaved)` is called after each flush; `allSaved` is false while
 // the latest flush of any kind has failed.
@@ -23,6 +30,13 @@ import { diffTasks, diffTeamsAndLanes, isSuspiciousBulkDelete } from './cloudSyn
 const TASK_DEBOUNCE = 150;
 const TASK_MAX_WAIT = 1500;
 const TITLE_DEBOUNCE = 500;
+const RESYNC_TIMEOUT = 15_000;
+
+// Whether a baseline entry is still the one a flush was computed against. If
+// not, a remote event has replaced it meanwhile and must not be overwritten.
+const unchanged = (now, before) => fingerprint(now) === fingerprint(before);
+const teamRow = (team) => team && stripLanesAndCollapsed(team);
+const laneRow = (lane) => lane && { name: lane.name, teamId: lane.teamId };
 
 const withRetry = async (fn) => {
   try { await fn(); return true; }
@@ -36,18 +50,27 @@ const withRetry = async (fn) => {
   }
 };
 
-export const createCloudSyncCoordinator = ({ sbProject, mutators, suppressDetection, onSaveResult }) => {
+export const createCloudSyncCoordinator = ({
+  sbProject, mutators, suppressDetection, onSaveResult, canWrite = () => true,
+}) => {
   const registry = createPendingFlushRegistry();
 
   // Baselines — last DB-confirmed state per kind. null = not yet initialized.
   const baselines = { task: null, team: null, title: null };
 
   // Cross-kind flush coordination.
-  const inFlight = { task: null, team: null };
+  const inFlight = { task: null, team: null, title: null };
   const timers = { taskDebounce: null, taskMaxWait: null, titleDebounce: null };
 
   let projectId = null;
-  let resyncing = false;
+  // The running Resync. Flushes wait for it, so the server snapshot cannot
+  // miss a write of this client; remote events are collected to be re-applied.
+  let resyncRun = null;
+
+  // Writes the baseline cannot express: after a partial failure the order of
+  // Teams or the position of a Lane in the DB may differ from it.
+  let orderDirty = false;
+  const staleLanes = new Set();
 
   // Save results per kind. Flushes of one kind can overlap, so only the
   // latest one counts, and none that was started for another project.
@@ -83,82 +106,212 @@ export const createCloudSyncCoordinator = ({ sbProject, mutators, suppressDetect
     seededTitle = null;
     registry.clearAll();
     failing.clear();
+    resyncRun = null;
+    orderDirty = false;
+    staleLanes.clear();
+    latest.task = null;
+    latest.team = null;
+    latest.title = null;
   };
 
   // ─── Flush (local → DB) ─────────────────────────────────────────────
-
-  const flushTaskOps = async (diff) => {
-    const ops = [
-      ...[...diff.added, ...diff.updated].map(t => withRetry(() => sbProject.upsertTask(t, projectId))),
-      ...diff.removed.map(t => withRetry(() => sbProject.removeTask(t.id))),
-    ];
-    if (ops.length === 0) return true;
-    const report = trackSave('task');
-    const ok = (await Promise.all(ops)).every(Boolean);
-    report(ok);
-    return ok;
-  };
-
-  const flushTeamOps = async (diff, currentTeams) => {
-    const ops = [];
-
-    diff.addedTeams.forEach(t =>
-      ops.push(withRetry(() => sbProject.upsertTeam(t, projectId, currentTeams.indexOf(t)))));
-    diff.removedTeams.forEach(t =>
-      ops.push(withRetry(() => sbProject.removeTeam(t.id))));
-
-    if (diff.reordered) {
-      currentTeams.forEach((t, i) =>
-        ops.push(withRetry(() => sbProject.upsertTeam(t, projectId, i))));
-    } else {
-      diff.updatedTeams.forEach(t =>
-        ops.push(withRetry(() => sbProject.upsertTeam(t, projectId, currentTeams.indexOf(t)))));
-    }
-
-    diff.addedLanes.forEach(l =>
-      ops.push(withRetry(() => sbProject.upsertLane(l, l.teamId, l.position))));
-    diff.removedLanes.forEach(l =>
-      ops.push(withRetry(() => sbProject.removeLane(l.id))));
-    diff.updatedLanes.forEach(l =>
-      ops.push(withRetry(() => sbProject.upsertLane(l, l.teamId, l.position))));
-
-    if (ops.length === 0) return true;
-    const report = trackSave('team');
-    const ok = (await Promise.all(ops)).every(Boolean);
-    report(ok);
-    return ok;
-  };
 
   // Latest known local state per kind — captured at noteLocalChange time so
   // the debounced/awaited flush sees the freshest values without React refs.
   const latest = { task: null, team: null, title: null };
 
-  const doFlushTasks = async () => {
-    // Cross-kind ordering: Teams flush before Tasks so FKs resolve. Also wait
-    // for any prior in-flight task flush.
+  // One flush per kind at a time, so each diff sees what the previous one wrote.
+  const enqueue = (kind, run) => {
+    const prior = inFlight[kind];
+    const next = (prior ? prior.then(run) : run())
+      .catch(err => console.error('[CloudSync] Flush failed:', err.message))
+      .finally(() => { if (inFlight[kind] === next) inFlight[kind] = null; });
+    inFlight[kind] = next;
+  };
+
+  const settle = (kind) => {
+    if (failing.delete(kind)) onSaveResult?.(failing.size === 0);
+  };
+
+  // The baseline advances per successful operation, so that undoing a change
+  // after a partial failure still removes the part that was saved.
+  const flushTasks = async () => {
+    if (resyncRun) return;
+    const synced = baselines.task;
+    const current = latest.task;
+    if (!synced || !current || synced === current) return;
+
+    const diff = diffTasks(synced, current);
+    const upserts = [...diff.added, ...diff.updated];
+    if (!upserts.length && !diff.removed.length) {
+      baselines.task = current;
+      settle('task');
+      return;
+    }
+
+    const pid = projectId;
+    const report = trackSave('task');
+    upserts.forEach(t => registry.add('task', t.id, t));
+    const [upserted, removed] = await Promise.all([
+      Promise.all(upserts.map(t => withRetry(() => sbProject.upsertTask(t, pid)))),
+      Promise.all(diff.removed.map(t => withRetry(() => sbProject.removeTask(t.id)))),
+    ]);
+    registry.clear('task', [...upserts, ...diff.removed].map(t => t.id));
+    if (pid !== projectId) return;
+    report([...upserted, ...removed].every(Boolean));
+
+    const before = new Map(synced.map(t => [t.id, t]));
+    const next = new Map(baselines.task.map(t => [t.id, t]));
+    upserts.forEach((t, i) => {
+      if (upserted[i] && unchanged(next.get(t.id), before.get(t.id))) next.set(t.id, t);
+    });
+    diff.removed.forEach((t, i) => {
+      if (removed[i] && unchanged(next.get(t.id), t)) next.delete(t.id);
+    });
+    baselines.task = [...next.values()];
+  };
+
+  // Deleting a Team or Lane clears the reference on its Tasks in the DB. Mirror
+  // that in the Task baseline, so that bringing them back writes the Tasks again.
+  const clearTaskReferences = (teamIds, laneIds) => {
+    if (!baselines.task || (!teamIds.size && !laneIds.size)) return;
+    const local = new Map((latest.task || []).map(t => [t.id, t]));
+    const localTeamIds = new Set(latest.team.map(t => t.id));
+    const localLaneIds = new Set(collectLanes(latest.team).keys());
+    const clear = (task, key, deleted, existing) =>
+      deleted.has(task[key]) && (local.get(task.id)?.[key] !== task[key] || existing.has(task[key]));
+    baselines.task = baselines.task.map(t => {
+      const teamGone = clear(t, 'teamId', teamIds, localTeamIds);
+      const laneGone = clear(t, 'laneId', laneIds, localLaneIds);
+      return teamGone || laneGone
+        ? { ...t, ...(teamGone && { teamId: null }), ...(laneGone && { laneId: null }) }
+        : t;
+    });
+  };
+
+  const advanceTeamBaseline = (prev, next, { removedTeams, teams, lanesRemoved, lanes }) => {
+    let base = baselines.team;
+    const find = (list, id) => list.find(t => t.id === id);
+
+    removedTeams.forEach(([team, ok]) => {
+      if (ok && unchanged(teamRow(find(base, team.id)), teamRow(team))) base = base.filter(t => t.id !== team.id);
+    });
+    teams.forEach(([team, ok]) => {
+      const now = find(base, team.id);
+      if (!ok || !unchanged(teamRow(now), teamRow(find(prev, team.id)))) return;
+      base = now
+        ? base.map(t => t.id === team.id ? { ...team, lanes: t.lanes } : t)
+        : [...base, { ...team, lanes: [] }];
+    });
+    if (!orderDirty) {
+      const rank = new Map(next.map((t, i) => [t.id, i]));
+      const ordered = base.filter(t => rank.has(t.id)).sort((a, b) => rank.get(a.id) - rank.get(b.id));
+      base = base.map(t => rank.has(t.id) ? ordered.shift() : t);
+    }
+
+    const before = collectLanes(prev);
+    const rows = collectLanes(base);
+    const still = (id) => unchanged(laneRow(rows.get(id)), laneRow(before.get(id)));
+    lanesRemoved.forEach(([lane, ok]) => { if (ok && still(lane.id)) rows.delete(lane.id); });
+    const written = new Set();
+    lanes.forEach(([lane, ok]) => {
+      if (!ok || !still(lane.id)) return;
+      rows.set(lane.id, lane);
+      written.add(lane.id);
+    });
+
+    baselines.team = base.map(t => ({
+      ...t,
+      lanes: [...rows.values()]
+        .filter(l => l.teamId === t.id)
+        // A just written Lane goes before one still recorded at the same position.
+        .sort((a, b) => a.position - b.position || written.has(b.id) - written.has(a.id))
+        .map(({ id, name }) => ({ id, name })),
+    }));
+  };
+
+  const flushTeams = async () => {
+    if (resyncRun) return;
+    const prev = baselines.team;
+    const current = latest.team;
+    if (!prev || !current) return;
+    const diff = diffTeamsAndLanes(prev, current);
+    const reorder = diff.reordered || orderDirty;
+    const teamWrites = reorder ? current : [...diff.addedTeams, ...diff.updatedTeams];
+    const changedLanes = [...diff.addedLanes, ...diff.updatedLanes];
+    const changedLaneIds = new Set(changedLanes.map(l => l.id));
+    const laneWrites = [
+      ...changedLanes,
+      ...[...collectLanes(current).values()].filter(l => staleLanes.has(l.id) && !changedLaneIds.has(l.id)),
+    ];
+
+    if (!teamWrites.length && !laneWrites.length && !diff.removedTeams.length && !diff.removedLanes.length) {
+      baselines.team = current;
+      staleLanes.clear();
+      settle('team');
+      return;
+    }
+
+    if (isSuspiciousBulkDelete(diff, prev)) {
+      console.warn('[CloudSync] Refusing suspicious bulk delete:',
+        { removedTeams: diff.removedTeams.length, removedLanes: diff.removedLanes.length });
+      // Nothing of this state is saved, and the user has to know.
+      trackSave('team')(false);
+      return;
+    }
+
+    const pid = projectId;
+    const report = trackSave('team');
+    teamWrites.forEach(t => registry.add('team', t.id, t));
+    laneWrites.forEach(l => registry.add('lane', l.id, l));
+    const send = (items, op) =>
+      Promise.all(items.map(async item => [item, await withRetry(() => op(item))]));
+    const [teams, removedTeams, lanes, lanesRemoved] = await Promise.all([
+      send(teamWrites, t => sbProject.upsertTeam(t, pid, current.indexOf(t))),
+      send(diff.removedTeams, t => sbProject.removeTeam(t.id)),
+      send(laneWrites, l => sbProject.upsertLane(l, l.teamId, l.position)),
+      send(diff.removedLanes, l => sbProject.removeLane(l.id)),
+    ]);
+    registry.clear('team', [...teamWrites, ...diff.removedTeams].map(t => t.id));
+    registry.clear('lane', [...laneWrites, ...diff.removedLanes].map(l => l.id));
+    if (pid !== projectId) return;
+    report([...teams, ...removedTeams, ...lanes, ...lanesRemoved].every(([, ok]) => ok));
+
+    if (reorder) orderDirty = !teams.every(([, ok]) => ok);
+    lanes.forEach(([lane, ok]) => (ok ? staleLanes.delete(lane.id) : staleLanes.add(lane.id)));
+    advanceTeamBaseline(prev, current, { removedTeams, teams, lanesRemoved, lanes });
+    const succeeded = (results) => new Set(results.filter(([, ok]) => ok).map(([item]) => item.id));
+    clearTaskReferences(succeeded(removedTeams), succeeded(lanesRemoved));
+  };
+
+  const flushTitle = async () => {
+    if (resyncRun) return;
+    const title = latest.title;
+    if (title === null || baselines.title === null) return;
+    const pid = projectId;
+    const before = baselines.title;
+    if (title === before) {
+      registry.clearIfMatches('title', pid, title);
+      settle('title');
+      return;
+    }
+    const report = trackSave('title');
+    const ok = await withRetry(() => sbProject.updateProjectSettings(pid, { title }));
+    registry.clearIfMatches('title', pid, title);
+    if (pid !== projectId) return;
+    report(ok);
+    if (ok && baselines.title === before) baselines.title = title;
+    // Changed again while this one was running.
+    if (latest.title !== title) scheduleTitleFlush();
+  };
+
+  const runTaskFlush = async () => {
+    // Cross-kind ordering: Teams flush before Tasks so FKs resolve. Teams that
+    // failed to save go first as well.
+    if (canWrite()) enqueue('team', flushTeams);
     if (inFlight.team) await inFlight.team;
-    if (inFlight.task) await inFlight.task;
-
-    const run = async () => {
-      const current = latest.task;
-      const synced = baselines.task;
-      if (!synced || !current || synced === current) return;
-
-      const diff = diffTasks(synced, current);
-      if (!diff.added.length && !diff.removed.length && !diff.updated.length) {
-        baselines.task = current;
-        return;
-      }
-
-      [...diff.added, ...diff.updated].forEach(t => registry.add('task', t.id, t));
-      const ok = await flushTaskOps(diff);
-      registry.clear('task', [...diff.added, ...diff.updated, ...diff.removed].map(t => t.id));
-      if (ok) baselines.task = current;
-    };
-
-    inFlight.task = run();
-    try { await inFlight.task; }
-    finally { inFlight.task = null; }
+    enqueue('task', flushTasks);
+    await inFlight.task;
   };
 
   const scheduleTaskFlush = () => {
@@ -166,52 +319,24 @@ export const createCloudSyncCoordinator = ({ sbProject, mutators, suppressDetect
     timers.taskDebounce = setTimeout(async () => {
       if (timers.taskMaxWait) { clearTimeout(timers.taskMaxWait); timers.taskMaxWait = null; }
       timers.taskDebounce = null;
-      await doFlushTasks();
+      await runTaskFlush();
     }, TASK_DEBOUNCE);
 
     if (!timers.taskMaxWait) {
       timers.taskMaxWait = setTimeout(async () => {
         timers.taskMaxWait = null;
         if (timers.taskDebounce) { clearTimeout(timers.taskDebounce); timers.taskDebounce = null; }
-        await doFlushTasks();
+        await runTaskFlush();
       }, TASK_MAX_WAIT);
     }
   };
 
-  const flushTeamsImmediate = async (nextTeams) => {
-    const prev = baselines.team;
-    if (!prev) return;
-    const diff = diffTeamsAndLanes(prev, nextTeams);
-
-    if (isSuspiciousBulkDelete(diff, prev)) {
-      console.warn('[CloudSync] Refusing suspicious bulk delete:',
-        { removedTeams: diff.removedTeams.length, removedLanes: diff.removedLanes.length });
-      return;
-    }
-
-    [...diff.updatedTeams, ...diff.addedTeams].forEach(t => registry.add('team', t.id, t));
-    [...diff.addedLanes, ...diff.updatedLanes].forEach(l => registry.add('lane', l.id, l));
-
-    inFlight.team = flushTeamOps(diff, nextTeams)
-      .then((ok) => {
-        registry.clear('team', [...diff.addedTeams, ...diff.updatedTeams, ...diff.removedTeams].map(t => t.id));
-        registry.clear('lane', [...diff.addedLanes, ...diff.updatedLanes, ...diff.removedLanes].map(l => l.id));
-        if (ok) baselines.team = nextTeams;
-      })
-      .finally(() => { inFlight.team = null; });
-  };
-
   const scheduleTitleFlush = () => {
     if (timers.titleDebounce) clearTimeout(timers.titleDebounce);
-    timers.titleDebounce = setTimeout(async () => {
+    timers.titleDebounce = setTimeout(() => {
       timers.titleDebounce = null;
-      const title = latest.title;
-      const pid = projectId;
-      const report = trackSave('title');
-      const ok = await withRetry(() => sbProject.updateProjectSettings(pid, { title }));
-      report(ok);
-      if (ok) baselines.title = title;
-      registry.clearIfMatches('title', pid, title);
+      // A running title flush schedules the next one itself.
+      if (!inFlight.title) enqueue('title', flushTitle);
     }, TITLE_DEBOUNCE);
   };
 
@@ -226,18 +351,29 @@ export const createCloudSyncCoordinator = ({ sbProject, mutators, suppressDetect
       return;
     }
 
-    if (kind === 'task') {
-      scheduleTaskFlush();
-    } else if (kind === 'team') {
-      flushTeamsImmediate(current);
-    } else if (kind === 'title') {
-      if (current === baselines.title) return;
+    if (kind === 'team') enqueue('team', flushTeams);
+    if (kind === 'title' && current !== baselines.title) {
       registry.add('title', projectId, current);
       scheduleTitleFlush();
     }
+    // A change of any kind also sends what failed to save before. Only changes
+    // and a Resync do so, never a failed flush itself.
+    if (kind === 'task' || canWrite()) scheduleTaskFlush();
+    if (kind !== 'title' && canWrite()) retryTitle();
+  };
+
+  const retryTitle = () => {
+    const pending = latest.title !== null && latest.title !== baselines.title;
+    if ((pending || failing.has('title')) && !timers.titleDebounce) scheduleTitleFlush();
   };
 
   // ─── Receive (DB → local) ───────────────────────────────────────────
+
+  // The state an event leads to counts as seen before React reports it.
+  const keepLatest = (kind, next) => {
+    if (latest[kind] !== null) latest[kind] = next;
+    return next;
+  };
 
   // Task policy.
   const applyTaskEvent = ({ eventType, task, oldId }) => {
@@ -248,7 +384,7 @@ export const createCloudSyncCoordinator = ({ sbProject, mutators, suppressDetect
         if (baselines.task) {
           baselines.task = baselines.task.filter(t => t.id !== id);
         }
-        return prev.filter(t => t.id !== id);
+        return keepLatest('task', prev.filter(t => t.id !== id));
       });
       return;
     }
@@ -271,7 +407,7 @@ export const createCloudSyncCoordinator = ({ sbProject, mutators, suppressDetect
         if (eventType === 'INSERT' && !had) baselines.task = [...baseline, task];
         else if (eventType === 'UPDATE' && had) baselines.task = baseline.map(t => t.id === task.id ? { ...t, ...task } : t);
       }
-      return next;
+      return keepLatest('task', next);
     });
   };
 
@@ -284,7 +420,7 @@ export const createCloudSyncCoordinator = ({ sbProject, mutators, suppressDetect
         if (baselines.team) {
           baselines.team = baselines.team.filter(t => t.id !== id);
         }
-        return prev.filter(t => t.id !== id);
+        return keepLatest('team', prev.filter(t => t.id !== id));
       });
       return;
     }
@@ -325,73 +461,26 @@ export const createCloudSyncCoordinator = ({ sbProject, mutators, suppressDetect
             .sort((a, b) => (a.position ?? 0) - (b.position ?? 0));
         }
       }
-      return next;
+      return keepLatest('team', next);
     });
   };
 
-  const applyLaneEvent = ({ eventType, lane, oldId }) => {
-    if (eventType === 'DELETE') {
-      const id = oldId;
-      suppressDetection?.();
-      mutators.applyTeams(prev => {
-        if (baselines.team) {
-          baselines.team = baselines.team.map(t => ({
-            ...t,
-            lanes: (t.lanes || []).filter(l => l.id !== id),
-          }));
-        }
-        return prev.map(t => ({ ...t, lanes: (t.lanes || []).filter(l => l.id !== id) }));
-      });
-      return;
+  const applyLaneEvent = (event) => {
+    const { eventType, lane } = event;
+    if (eventType !== 'DELETE') {
+      if (!lane) return;
+      if (registry.isEcho('lane', lane.id, lane)) return;
     }
-
-    if (!lane) return;
-    if (registry.isEcho('lane', lane.id, lane)) return;
-
-    const laneData = { id: lane.id, name: lane.name, position: lane.position };
 
     suppressDetection?.();
     mutators.applyTeams(prev => {
-      const currentOwner = prev.find(t => (t.lanes || []).some(l => l.id === lane.id));
-      const movedTeam = currentOwner && lane.teamId !== currentOwner.id;
-
-      let next;
-      if (eventType === 'INSERT' || !currentOwner) {
-        next = prev.map(t => {
-          if (t.id !== lane.teamId) return t;
-          if ((t.lanes || []).some(l => l.id === lane.id)) return t;
-          const lanes = [...(t.lanes || []), laneData].sort((a, b) => (a.position ?? 0) - (b.position ?? 0));
-          return { ...t, lanes };
-        });
-      } else if (movedTeam) {
-        next = prev.map(t => {
-          if (t.id === currentOwner.id) return { ...t, lanes: (t.lanes || []).filter(l => l.id !== lane.id) };
-          if (t.id === lane.teamId) {
-            const lanes = [...(t.lanes || []).filter(l => l.id !== lane.id), laneData]
-              .sort((a, b) => (a.position ?? 0) - (b.position ?? 0));
-            return { ...t, lanes };
-          }
-          return t;
-        });
-      } else {
-        let changed = false;
-        next = prev.map(t => {
-          if (t.id !== lane.teamId) return t;
-          const existing = (t.lanes || []).find(l => l.id === lane.id);
-          if (!existing) return t;
-          if (existing.name === lane.name && existing.position === lane.position) return t;
-          changed = true;
-          const lanes = (t.lanes || []).map(l => l.id === lane.id ? laneData : l)
-            .sort((a, b) => (a.position ?? 0) - (b.position ?? 0));
-          return { ...t, lanes };
-        });
-        if (!changed) next = prev;
-      }
-
-      if (baselines.team) {
-        baselines.team = next.map(t => ({ ...t, lanes: [...(t.lanes || [])] }));
-      }
-      return next;
+      const owner = prev.find(t => (t.lanes || []).some(l => l.id === lane?.id));
+      const existing = owner?.lanes.find(l => l.id === lane.id);
+      const same = existing && owner.id === lane.teamId
+        && existing.name === lane.name && existing.position === lane.position;
+      // Only this Lane: unsaved local changes must stay out of the baseline.
+      if (baselines.team) baselines.team = applyLaneChange(baselines.team, event);
+      return keepLatest('team', same ? prev : applyLaneChange(prev, event));
     });
   };
 
@@ -400,56 +489,117 @@ export const createCloudSyncCoordinator = ({ sbProject, mutators, suppressDetect
     if (registry.isEcho('title', projectId, project.title)) return;
     if (baselines.title === project.title) return;
     baselines.title = project.title;
+    if (latest.title !== null) latest.title = project.title;
     mutators.applyTitle(project.title);
   };
 
-  const onRemoteEvent = (kind, event) => {
+  const dispatch = (kind, event) => {
     if (kind === 'task') applyTaskEvent(event);
     else if (kind === 'team') applyTeamEvent(event);
     else if (kind === 'lane') applyLaneEvent(event);
     else if (kind === 'project') applyProjectEvent(event);
   };
 
+  const isOwnEcho = (kind, { eventType, task, team, lane, project }) => {
+    if (eventType === 'DELETE') return false;
+    if (kind === 'project') return registry.isEcho('title', projectId, project?.title);
+    const payload = { task, team, lane }[kind];
+    return !!payload && registry.isEcho(kind, payload.id, payload);
+  };
+
+  const onRemoteEvent = (kind, event) => {
+    if (resyncRun && !isOwnEcho(kind, event)) resyncRun.events.push([kind, event]);
+    dispatch(kind, event);
+  };
+
   // ─── Resync ─────────────────────────────────────────────────────────
+
+  // Merge the server snapshot with what is not saved yet. A viewer cannot save,
+  // so their state is replaced by the server's.
+  const applySnapshot = ({ tasks: serverTasks, teams: serverTeams, title: serverTitle }) => {
+    const merge = canWrite();
+    suppressDetection?.();
+
+    if (serverTeams) {
+      const base = merge ? baselines.team : null;
+      const local = latest.team ?? base;
+      // A refused bulk delete stays refused: the server structure comes back.
+      const options = base && {
+        restoreRemoved: isSuspiciousBulkDelete(diffTeamsAndLanes(base, local), base),
+        orderDirty,
+        staleLanes: new Set(staleLanes),
+      };
+      const mergeWith = (prev) => base
+        ? mergeTeams(base, prev, serverTeams, options)
+        // Preserve local per-user collapsed state.
+        : serverTeams.map(t => {
+          const existing = prev.find(p => p.id === t.id);
+          return existing ? { ...t, collapsed: existing.collapsed } : t;
+        });
+      baselines.team = serverTeams;
+      latest.team = base ? mergeWith(local) : serverTeams;
+      orderDirty = false;
+      staleLanes.clear();
+      mutators.applyTeams(prev => (latest.team = mergeWith(prev)));
+    }
+
+    if (serverTasks) {
+      const base = merge ? baselines.task : null;
+      const teams = latest.team;
+      const repair = (task) => (teams ? dropMissingReferences(task, teams) : task);
+      const mergeWith = (prev) => (base ? mergeTasks(base, prev, serverTasks).map(repair) : serverTasks);
+      const local = latest.task ?? base;
+      const merged = base ? mergeTasks(base, local, serverTasks) : serverTasks;
+      // Clearing a reference on an unchanged Task is not a change to save: the
+      // DB does the same when the Team or Lane is deleted.
+      const fromServer = new Set(merged);
+      baselines.task = base ? serverTasks.map(t => (fromServer.has(t) ? repair(t) : t)) : serverTasks;
+      latest.task = base ? merged.map(repair) : merged;
+      mutators.applyTasks(prev => (latest.task = mergeWith(prev)));
+    }
+
+    if (serverTitle) {
+      const unsaved = merge && baselines.title !== null && latest.title !== null && latest.title !== baselines.title;
+      baselines.title = serverTitle;
+      if (!unsaved) {
+        latest.title = serverTitle;
+        mutators.applyTitle(serverTitle);
+      }
+    }
+  };
 
   // `loaders` is supplied by the caller because the coordinator should not
   // import Supabase directly. Shape:
-  //   { fetchAll(projectId) → { tasks, teams, lanes, title } | null }
+  //   { fetchAll(projectId) → { tasks, teams, title } | null }
   const resync = async (loaders) => {
-    if (!projectId || resyncing) return;
-    resyncing = true;
+    if (!projectId || resyncRun) return;
+    const run = { events: [] };
+    resyncRun = run;
+    const id = projectId;
+    let timeout;
+    let data = null;
     try {
-      const data = await loaders.fetchAll(projectId);
-      if (!data) return;
-      const { tasks: nextTasks, teams: nextTeams, title: nextTitle } = data;
-
-      suppressDetection?.();
-
-      if (nextTasks) {
-        baselines.task = nextTasks;
-        latest.task = nextTasks;
-        mutators.applyTasks(() => nextTasks);
-      }
-
-      if (nextTeams) {
-        baselines.team = nextTeams;
-        latest.team = nextTeams;
-        // Preserve local per-user collapsed state.
-        mutators.applyTeams(prev => nextTeams.map(t => {
-          const existing = prev.find(p => p.id === t.id);
-          return existing ? { ...t, collapsed: existing.collapsed } : t;
-        }));
-      }
-
-      if (nextTitle) {
-        baselines.title = nextTitle;
-        latest.title = nextTitle;
-        mutators.applyTitle(nextTitle);
-      }
+      const load = async () => {
+        await Promise.all(Object.values(inFlight));
+        return loaders.fetchAll(id);
+      };
+      // A request that never answers must not hold back saving for good.
+      data = await Promise.race([load(), new Promise((_, reject) => {
+        timeout = setTimeout(() => reject(new Error('timeout')), RESYNC_TIMEOUT);
+      })]);
     } catch (err) {
       console.warn('[CloudSync] Resync failed:', err.message);
     } finally {
-      resyncing = false;
+      clearTimeout(timeout);
+    }
+
+    // The project changed meanwhile.
+    if (resyncRun !== run) return;
+    resyncRun = null;
+    if (data) applySnapshot(run.events.reduce((snapshot, [kind, event]) => applyToSnapshot(snapshot, kind, event), data));
+    if (canWrite()) {
+      scheduleTaskFlush();
+      retryTitle();
     }
   };
 

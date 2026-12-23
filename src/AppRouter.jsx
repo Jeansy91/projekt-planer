@@ -20,7 +20,7 @@ const AppRouter = () => {
   const { theme, setTheme } = useTheme();
   const auth = useAuth();
   const { isAvailable: isCloudAvailable, isChecked: isCloudAvailabilityChecked } = useCloudAvailability();
-  const { user, profile, isAuthenticated, mfaRequired, isSupabaseConfigured, passwordRecovery, checkEmailExists, signInWithPassword, signUp, signOut, resetPasswordForEmail, updatePassword, updateEmail, updateProfile, uploadAvatar, removeAvatar, deleteAccount, getMfaFactors, enrollMfa, verifyMfa, unenrollMfa, verifyPassword } = auth;
+  const { user, profile, isAuthenticated, mfaRequired, isSupabaseConfigured, passwordRecovery, mfaCheckFailed, retryMfaCheck, checkEmailExists, signInWithPassword, signUp, signOut, resetPasswordForEmail, updatePassword, updateEmail, updateProfile, uploadAvatar, removeAvatar, deleteAccount, getMfaFactors, enrollMfa, verifyMfa, unenrollMfa, verifyPassword } = auth;
   const sbProject = useSupabaseProject(user);
   const [projectLoadAttempt, setProjectLoadAttempt] = useState(0);
 
@@ -224,6 +224,7 @@ const AppRouter = () => {
         onUpdateProfile={updateProfile}
         onGetMfaFactors={getMfaFactors}
         onVerifyMfa={verifyMfa}
+        onRetryMfaCheck={mfaCheckFailed ? retryMfaCheck : undefined}
       />
     </>
   );

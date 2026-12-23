@@ -40,7 +40,7 @@ const App = ({ auth, sbProject, theme, onThemeChange, isCloudAvailable, isCloudA
   const { t, i18n } = useTranslation();
   const currentLocale = i18n.language === 'en' ? 'en-US' : 'de-DE';
 
-  const { user, profile, loading: authLoading, isAuthenticated, mfaRequired, isSupabaseConfigured, passwordRecovery, checkEmailExists, signInWithPassword, signUp, signOut, resetPasswordForEmail, updatePassword, updateProfile, getMfaFactors, verifyMfa } = auth;
+  const { user, profile, loading: authLoading, isAuthenticated, mfaRequired, isSupabaseConfigured, passwordRecovery, mfaCheckFailed, retryMfaCheck, checkEmailExists, signInWithPassword, signUp, signOut, resetPasswordForEmail, updatePassword, updateProfile, getMfaFactors, verifyMfa } = auth;
 
   const [storageType, setStorageType] = useState(null); // null | 'local' | 'file' | 'cloud'
 
@@ -196,6 +196,7 @@ const App = ({ auth, sbProject, theme, onThemeChange, isCloudAvailable, isCloudA
     setTeams,
     setProjectTitle,
     suppressDetection,
+    canWrite: projectRole !== 'viewer',
     onSaveResult: (allSaved) => setSaveStatus(allSaved ? 'idle' : 'error'),
   });
   useProjectViewSave({
@@ -637,6 +638,7 @@ const App = ({ auth, sbProject, theme, onThemeChange, isCloudAvailable, isCloudA
         onResetPassword={resetPasswordForEmail} onUpdatePassword={updatePassword}
         onUpdateProfile={updateProfile}
         onGetMfaFactors={getMfaFactors} onVerifyMfa={verifyMfa}
+        onRetryMfaCheck={mfaCheckFailed ? retryMfaCheck : undefined}
       />
 
       <ShareProjectModal show={showShareModal} onClose={() => setShowShareModal(false)}
