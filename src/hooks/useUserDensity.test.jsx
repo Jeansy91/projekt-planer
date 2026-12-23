@@ -28,6 +28,22 @@ describe('useUserDensity', () => {
     vi.useRealTimers();
   });
 
+  it('should_load_the_cloud_density_when_the_user_arrives_later', async () => {
+    localStorage.setItem('user_density', '1');
+    const sbProject = fakeProject(2);
+    const { result, rerender } = renderDensity(sbProject, null);
+    expect(result.current.density).toBe(1);
+
+    rerender({ user });
+    rerender({ user: { ...user } });
+    await act(async () => {});
+
+    expect(result.current.density).toBe(2);
+    expect(sbProject.loadUserSettings).toHaveBeenCalledOnce();
+    act(() => { vi.advanceTimersByTime(600); });
+    expect(sbProject.saveUserSettings).not.toHaveBeenCalled();
+  });
+
   it('should_save_a_pending_change_when_unmounted', async () => {
     const sbProject = fakeProject(0);
     const { result, unmount } = renderDensity(sbProject);
