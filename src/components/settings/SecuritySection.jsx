@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { Check, Shield, ShieldCheck, ShieldOff, AlertTriangle } from 'lucide-react';
@@ -48,6 +48,7 @@ const SecuritySection = ({
 
   // Password confirm modal
   const [passwordModal, setPasswordModal] = useState(null);
+  const passwordRequestRef = useRef(null);
 
   const loadMfaFactors = useCallback(async () => {
     setMfaFactors(undefined);
@@ -59,20 +60,32 @@ const SecuritySection = ({
     loadMfaFactors();
   }, []);
 
+  // Ends the open password request; null means it was cancelled
+  const settlePassword = useCallback((password) => {
+    passwordRequestRef.current?.(password);
+    passwordRequestRef.current = null;
+  }, []);
+
+  useEffect(() => () => settlePassword(null), [settlePassword]);
+
   const requirePassword = useCallback((title) => {
+    settlePassword(null);
     return new Promise((resolve) => {
+      passwordRequestRef.current = resolve;
       setPasswordModal({
         title,
         onConfirm: async (password) => {
           const result = await onVerifyPassword(password);
+          // Cancelled during the check: the answer no longer belongs to an open dialog
+          if (passwordRequestRef.current !== resolve) return { error: null };
           if (result.error) return result;
           setPasswordModal(null);
-          resolve(password);
+          settlePassword(password);
           return { error: null };
         },
       });
     });
-  }, [onVerifyPassword]);
+  }, [onVerifyPassword, settlePassword]);
 
   // Email handler
   const handleUpdateEmail = useCallback(async () => {
@@ -80,6 +93,7 @@ const SecuritySection = ({
     setEmailSuccess(false);
     if (!newEmail.trim() || newEmail.trim() === user?.email) return;
     const password = await requirePassword(t('settings.security.changeEmail'));
+    if (password === null) return;
     const { error } = await onUpdateEmail(newEmail.trim(), password);
     if (error) {
       setEmailError(securityErrorMessage(error.message, t));
@@ -103,6 +117,7 @@ const SecuritySection = ({
       return;
     }
     const oldPassword = await requirePassword(t('settings.security.changePassword'));
+    if (oldPassword === null) return;
     const { error } = await onUpdatePassword(newPassword, oldPassword);
     if (error) {
       setPasswordError(securityErrorMessage(error.message, t));
@@ -141,7 +156,7 @@ const SecuritySection = ({
 
   const handleUnenrollMfa = useCallback(async (factorId) => {
     setMfaError('');
-    await requirePassword(t('settings.security.disable2FA'));
+    if (await requirePassword(t('settings.security.disable2FA')) === null) return;
     const { error } = await onUnenrollMfa(factorId);
     if (error) {
       setMfaError(securityErrorMessage(error, t));
@@ -154,6 +169,7 @@ const SecuritySection = ({
   const handleDeleteAccount = useCallback(async () => {
     setDeleteError('');
     const password = await requirePassword(t('settings.security.deleteAccount'));
+    if (password === null) return;
     setDeleting(true);
     const { error } = await onDeleteAccount(password);
     if (error) {
@@ -377,7 +393,7 @@ const SecuritySection = ({
         title={passwordModal?.title}
         email={user?.email}
         onConfirm={passwordModal?.onConfirm || (() => {})}
-        onCancel={() => setPasswordModal(null)}
+        onCancel={() => { setPasswordModal(null); settlePassword(null); }}
       />
     </>
   );

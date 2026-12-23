@@ -69,3 +69,95 @@ describe('SecuritySection 2FA status', () => {
     expect(button('settings.security.enable2FA')).toBeNull();
   });
 });
+
+describe('SecuritySection password confirmation', () => {
+  const type = (placeholder, value) => {
+    fireEvent.change(screen.getByPlaceholderText(placeholder), { target: { value } });
+  };
+
+  const actions = [
+    {
+      label: 'change the email',
+      handler: 'onUpdateEmail',
+      start: async () => {
+        type('settings.security.newEmailPlaceholder', 'new@example.com');
+        await click(button('settings.security.updateEmail'));
+      },
+    },
+    {
+      label: 'change the password',
+      handler: 'onUpdatePassword',
+      start: async () => {
+        type('settings.security.newPassword', 'secret1');
+        type('settings.security.confirmNewPassword', 'secret1');
+        await click(button('settings.security.updatePassword'));
+      },
+    },
+    {
+      label: 'disable 2FA',
+      handler: 'onUnenrollMfa',
+      start: async () => click(button('settings.security.disable2FA')),
+    },
+    {
+      label: 'delete the account',
+      handler: 'onDeleteAccount',
+      start: async () => {
+        if (!button('settings.security.deleteAccountBtn')) {
+          await click(button('settings.security.deleteAccount'));
+          fireEvent.change(document.querySelector('input[autocomplete="off"]'), { target: { value: 'settings.security.confirmWord' } });
+        }
+        await click(button('settings.security.deleteAccountBtn'));
+      },
+    },
+  ];
+
+  const confirmPassword = async () => {
+    type('settings.security.currentPassword', 'pw');
+    await click(button('settings.security.confirm'));
+  };
+
+  // The dialog's cancel button comes after the one of the delete confirmation
+  const cancel = () => click(screen.getAllByRole('button', { name: 'dialogs.delete.cancel' }).at(-1));
+
+  const settingsFor = (overrides) => setup({ onGetMfaFactors: vi.fn(async () => verified), ...overrides });
+
+  it.each(actions)('should not $label after cancelling, and work on the next attempt', async ({ handler, start }) => {
+    const { props } = await settingsFor();
+    await start();
+    await cancel();
+    expect(screen.queryByPlaceholderText('settings.security.currentPassword')).toBeNull();
+    expect(props[handler]).not.toHaveBeenCalled();
+    expect(screen.queryByText(/wrongPassword|actionFailed|deleteAccountFailed/)).toBeNull();
+
+    await start();
+    await confirmPassword();
+    expect(props[handler]).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(actions)('should not $label when cancelled while the password is being checked', async ({ handler, start }) => {
+    const checks = [];
+    const onVerifyPassword = vi.fn(() => new Promise(resolve => checks.push(resolve)));
+    const { props } = await settingsFor({ onVerifyPassword });
+    await start();
+    await confirmPassword();
+    await cancel();
+    await start();
+    await act(async () => { checks[0]({ error: null }); });
+    expect(props[handler]).not.toHaveBeenCalled();
+
+    await confirmPassword();
+    await act(async () => { checks[1]({ error: null }); });
+    expect(props[handler]).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(actions)('should not $label when leaving the page with the dialog open', async ({ handler, start }) => {
+    const checks = [];
+    const onVerifyPassword = vi.fn(() => new Promise(resolve => checks.push(resolve)));
+    const { props, unmount } = await settingsFor({ onVerifyPassword });
+    await start();
+    await confirmPassword();
+    unmount();
+    await act(async () => { checks[0]({ error: null }); });
+    expect(props[handler]).not.toHaveBeenCalled();
+  });
+});
