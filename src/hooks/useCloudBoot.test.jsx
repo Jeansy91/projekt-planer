@@ -56,13 +56,23 @@ describe('useCloudBoot loading state', () => {
     expect(calls).toContainEqual(['setStorageType', 'cloud']);
   });
 
-  it('should_reset_loading_when_the_cloud_request_fails', async () => {
+  it('should_report_a_failed_load_without_applying_any_state', async () => {
     const load = deferred();
     vi.spyOn(console, 'error').mockImplementation(() => {});
-    const { result } = setup({ sbProject: { loadProject: () => load.promise } });
+    const { result, calls } = setup({ sbProject: { loadProject: () => load.promise } });
     expect(result.current.isProjectLoading).toBe(true);
+    expect(result.current.loadFailed).toBe(false);
     await act(async () => { load.reject(new Error('boom')); });
     expect(result.current.isProjectLoading).toBe(false);
+    expect(result.current.loadFailed).toBe(true);
+    // Without a storage type neither autosave, Cloud sync nor history runs
+    expect(calls).toEqual([]);
+  });
+
+  it('should_not_report_a_failure_for_a_project_that_does_not_exist', async () => {
+    const { result } = setup({ sbProject: { loadProject: async () => null } });
+    await act(async () => {});
+    expect(result.current.loadFailed).toBe(false);
   });
 
   it('should_not_report_loading_for_a_local_project', () => {

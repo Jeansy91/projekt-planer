@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { createResyncLoader } from './cloudSyncLoaders';
-import { fromDbTask, fromDbTeam } from './supabaseMappers';
+import { fromDbTask, fromDbTeams } from './supabaseMappers';
 
 // Stub supabase client — chainable query builder over in-memory tables.
 const makeStubSupabase = (tables) => {
@@ -29,7 +29,7 @@ describe('createResyncLoader', () => {
   it('returns null when projectId is missing', async () => {
     const load = createResyncLoader({
       supabase: makeStubSupabase({}),
-      mappers: { fromDbTask, fromDbTeam },
+      mappers: { fromDbTask, fromDbTeams },
     });
     expect(await load(null)).toBeNull();
   });
@@ -51,7 +51,7 @@ describe('createResyncLoader', () => {
       projects: [{ id: 'p1', title: 'My project' }],
     });
 
-    const load = createResyncLoader({ supabase, mappers: { fromDbTask, fromDbTeam } });
+    const load = createResyncLoader({ supabase, mappers: { fromDbTask, fromDbTeams } });
     const result = await load('p1');
 
     expect(result.title).toBe('My project');
@@ -60,6 +60,31 @@ describe('createResyncLoader', () => {
     expect(result.teams[0].lanes.map(l => l.id)).toEqual(['l1', 'l2']); // sorted by position
     // Lanes only carry the trimmed shape consumed by the coordinator.
     expect(result.teams[0].lanes[0]).toEqual({ id: 'l1', name: 'Lane 1', position: 0 });
+  });
+
+  it('pins the full team shape, keeping the lane position', async () => {
+    const supabase = makeStubSupabase({
+      tasks: [],
+      teams: [
+        { id: 'tm2', name: 'Beta', color: 'g', icon: null, view_mode: 'list', collapsed: true, position: 1, project_id: 'p1' },
+        { id: 'tm1', name: 'Alpha', color: 'b', icon: 'star', view_mode: 'swimlane', collapsed: false, position: 0, project_id: 'p1' },
+      ],
+      lanes: [
+        { id: 'l2', team_id: 'tm1', name: 'Lane 2', position: 1 },
+        { id: 'l1', team_id: 'tm1', name: 'Lane 1', position: 0 },
+      ],
+      projects: [{ id: 'p1', title: 'My project' }],
+    });
+
+    const load = createResyncLoader({ supabase, mappers: { fromDbTask, fromDbTeams } });
+
+    expect((await load('p1')).teams).toStrictEqual([
+      {
+        id: 'tm1', name: 'Alpha', color: 'b', icon: 'star', viewMode: 'swimlane', collapsed: false, position: 0,
+        lanes: [{ id: 'l1', name: 'Lane 1', position: 0 }, { id: 'l2', name: 'Lane 2', position: 1 }],
+      },
+      { id: 'tm2', name: 'Beta', color: 'g', icon: null, viewMode: 'list', collapsed: true, position: 1, lanes: [] },
+    ]);
   });
 
   it('returns null and warns when any base query errors', async () => {
@@ -74,7 +99,7 @@ describe('createResyncLoader', () => {
         }),
       }),
     };
-    const load = createResyncLoader({ supabase, mappers: { fromDbTask, fromDbTeam } });
+    const load = createResyncLoader({ supabase, mappers: { fromDbTask, fromDbTeams } });
     expect(await load('p1')).toBeNull();
   });
 });

@@ -18,6 +18,11 @@
     "cloudUnavailableMessage": "Dieses Projekt wird online gespeichert und ist gerade nicht erreichbar. Prüfe deine Internetverbindung. Lokale Projekte bleiben offline verfügbar.",
     "backToProjects": "Zur Projektübersicht"
   },
+  "projectLoad": {
+    "failedTitle": "Projekt konnte nicht geladen werden",
+    "failedMessage": "Beim Laden ist ein Fehler aufgetreten. Deine gespeicherten Daten wurden nicht verändert.",
+    "retry": "Erneut versuchen"
+  },
   "landing": {
     "welcome": "Willkommen beim Projekt-Planer",
     "subtitle": "Erstelle und verwalte deine Projektpläne mit Gantt-Diagramm.",

@@ -22,6 +22,7 @@ export const useCloudBoot = ({
     const s = location.state;
     return !!urlProjectId && !(s?.newLocal || s?.importedJson || s?.newFile || s?.openFileData);
   });
+  const [loadFailed, setLoadFailed] = useState(false);
 
   useEffect(() => {
     if (urlBootDone.current || !urlProjectId) return;
@@ -138,10 +139,10 @@ export const useCloudBoot = ({
       setIsProjectLoading(false);
     }).catch((err) => {
       console.error('loadProject failed:', err);
+      setLoadFailed(true);
       setIsProjectLoading(false);
-      navigate('/', { replace: true });
     });
   }, [urlProjectId, user, sbProject, authLoading, isCloudAvailable, isCloudAvailabilityChecked]);
 
-  return { isProjectLoading };
+  return { isProjectLoading, loadFailed };
 };
