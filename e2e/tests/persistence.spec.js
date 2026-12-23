@@ -136,3 +136,46 @@ test('should_persist_swimlane_viewMode_after_reload', async ({ page }) => {
 
   await expect(page.locator('[data-team-id]').filter({ hasText: 'Persist Team' })).toBeVisible();
 });
+
+// Navigation state survives a reload, so these go through the UI instead of setupProject.
+const addTask = async (page, name) => {
+  await page.click('[data-testid="add-task-null"]');
+  await page.fill('[data-testid="task-name-input"]', name);
+  await page.keyboard.press('Enter');
+};
+
+const storedProjects = (page) => page.evaluate(() => Object.keys(localStorage)
+  .filter(k => k.startsWith('planner_project_'))
+  .map(k => JSON.parse(localStorage.getItem(k))));
+
+const waitForStoredTask = (page, name) => expect.poll(async () =>
+  (await storedProjects(page)).flatMap(p => p.tasks.map(t => t.title))).toContain(name);
+
+test('should_keep_tasks_of_a_new_local_project_after_reload', async ({ page }) => {
+  await page.goto('/');
+  await page.click('[data-testid="landing-new-project"]');
+  await page.click('[data-testid="new-project-local"]');
+  await addTask(page, 'Survives Reload');
+  await waitForStoredTask(page, 'Survives Reload');
+
+  await page.reload();
+
+  await expect(page.locator('[data-task-id]').filter({ hasText: 'Survives Reload' })).toBeVisible();
+  expect(await storedProjects(page)).toHaveLength(1);
+});
+
+test('should_keep_edits_of_an_imported_project_after_reload', async ({ page }) => {
+  await page.goto('/');
+  await page.locator('input[type="file"]').setInputFiles({
+    name: 'import.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify({ projectTitle: 'Imported', teams: [], tasks: [] })),
+  });
+  await addTask(page, 'Added After Import');
+  await waitForStoredTask(page, 'Added After Import');
+
+  await page.reload();
+
+  await expect(page.locator('[data-task-id]').filter({ hasText: 'Added After Import' })).toBeVisible();
+  expect(await storedProjects(page)).toHaveLength(1);
+});
