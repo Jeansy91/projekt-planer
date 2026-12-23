@@ -298,7 +298,6 @@ const LandingPage = ({ isSupabaseConfigured, isCloudAvailable, isCloudAvailabili
         localProjects={localProjects}
         onLoad={handleLoadLocal}
         onDelete={handleDeleteLocal}
-        onFileInput={() => fileInputRef.current.click()}
         onFileOpen={() => { onPickAndOpenFile(); setShowOpenDialog(false); }}
         isFileSystemApiSupported={isFileSystemApiSupported}
         fileInputRef={fileInputRef}

@@ -1,6 +1,6 @@
 # View settings are per-user, not part of a Project
 
-The [glossary](../glossary.md) defines **View** (`viewStartDate`, `weeksShown`) as per-user, not shared. The cloud already enforces this: per-user-per-project fields live in `user_project_settings` (synced by `useCloudUserSettings`), and `density` lives in `user_settings`. The project blob in localStorage and in file exports, however, still carries these fields for historical reasons — predating the per-user split.
+The [glossary](../glossary.md) defines **View** (`viewStartDate`, `weeksShown`) as per-user, not shared. The cloud already enforces this: per-user-per-project fields live in `user_project_settings` (saved by `useProjectViewSave`), and `density` lives in `user_settings` (synced by `useUserDensity`). The project blob in localStorage and in file exports, however, still carries these fields for historical reasons — predating the per-user split.
 
 The **Project intake validator** introduced for local-origin loads (localStorage open, file open, import) strips per-user fields from incoming data. A Project means Tasks, Teams, Lanes, title, and id — nothing else. File exports likewise stop emitting per-user fields. On load, the current user's View is preserved; nothing from the imported file overrides it.
 
