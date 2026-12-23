@@ -1,5 +1,6 @@
 import { useCallback } from 'react';
 import { colors, STAGING_TASK_DURATION } from '../utils/constants';
+import { createTask } from '../utils/createTask';
 import { compactStagingRow, getStagingTasks } from '../utils/staging';
 import { getTeamTasks } from '../utils/taskFilters';
 
@@ -8,20 +9,15 @@ export const useTaskActions = (setTasks, flushPending, commitDirect, getSnapshot
     flushPending();
     const { tasks: currentTasks, teams } = getSnapshot();
     const maxPos = getTeamTasks(currentTasks, teamId).reduce((max, t) => Math.max(max, t.position ?? 0), -1);
-    const newTask = {
-      id: crypto.randomUUID(),
+    const newTask = createTask({
       title,
       startDate: viewStartDate.toISOString(),
       duration: 2,
       color: colors[currentTasks.length % colors.length],
       teamId,
       laneId,
-      notes: '',
-      todos: [],
-      dueDate: null,
-      done: false,
       position: maxPos + 1,
-    };
+    });
     const newTasks = [...currentTasks, newTask];
     setTasks(newTasks);
     commitDirect(newTasks, teams);
@@ -33,20 +29,14 @@ export const useTaskActions = (setTasks, flushPending, commitDirect, getSnapshot
     const { tasks: currentTasks, teams } = getSnapshot();
     const staging = getStagingTasks(currentTasks, teamId);
     const maxPos = getTeamTasks(currentTasks, teamId).reduce((max, t) => Math.max(max, t.position ?? 0), -1);
-    const newTask = {
-      id: crypto.randomUUID(),
+    const newTask = createTask({
       title,
       startDate: new Date(viewStartDate).toISOString(),
       duration: STAGING_TASK_DURATION,
       color: colors[currentTasks.length % colors.length],
       teamId,
-      laneId: null,
-      notes: '',
-      todos: [],
-      dueDate: null,
-      done: false,
       position: maxPos + 1,
-    };
+    });
     const anchor = staging[0]?.startDate ?? new Date(viewStartDate).toISOString();
     const compacted = compactStagingRow([...staging, newTask], anchor);
     const compactedMap = new Map(compacted.map(c => [c.id, c.startDate]));

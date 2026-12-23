@@ -1,0 +1,132 @@
+// @vitest-environment jsdom
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { renderHook } from '@testing-library/react';
+import { useSupabaseProject } from './useSupabaseProject';
+
+const { calls } = vi.hoisted(() => ({ calls: [] }));
+
+vi.mock('../utils/supabase', () => ({
+  supabase: {
+    from: (table) => ({
+      upsert: async (payload) => {
+        calls.push(['upsert', table, payload]);
+        return { error: null };
+      },
+      insert: (payload) => {
+        calls.push(['insert', table, payload]);
+        const result = Promise.resolve({ error: null });
+        result.select = () => ({ single: async () => ({ data: { id: 'project' }, error: null }) });
+        return result;
+      },
+    }),
+  },
+}));
+
+const fullTask = {
+  id: 'task', title: 'T', startDate: '2026-01-05T00:00:00.000Z', duration: 3, color: 'red',
+  teamId: 'team', laneId: 'lane', notes: 'N', position: 4, todos: [{ id: 'todo' }],
+  dueDate: '2026-02-01', done: true, unknown: 'dropped',
+};
+const bareTask = { id: 'bare-task' };
+
+const fullRow = {
+  title: 'T', start_date: '2026-01-05T00:00:00.000Z', duration: 3, color: 'red',
+  notes: 'N', position: 4, todos: [{ id: 'todo' }], due_date: '2026-02-01', done: true,
+};
+const bareRow = {
+  title: undefined, start_date: undefined, duration: undefined, color: undefined,
+  team_id: null, lane_id: null, notes: '', position: 0, todos: [], due_date: null, done: false,
+};
+
+const fullTeam = { id: 'team', name: 'A', color: 'red', icon: 'star', viewMode: 'list', collapsed: true, position: 9 };
+const fullTeamRow = { name: 'A', color: 'red', icon: 'star', view_mode: 'list' };
+const bareTeamRow = { name: undefined, color: 'blue', icon: 'users', view_mode: 'gantt' };
+
+const render = () => renderHook(() => useSupabaseProject({ id: 'user' })).result.current;
+
+describe('useSupabaseProject row payloads', () => {
+  beforeEach(() => {
+    calls.length = 0;
+    let n = 0;
+    vi.spyOn(crypto, 'randomUUID').mockImplementation(() => `uuid-${++n}`);
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  it('upserts a task with all fields', async () => {
+    await render().upsertTask(fullTask, 'project');
+
+    expect(calls).toStrictEqual([
+      ['upsert', 'tasks', { ...fullRow, id: 'task', project_id: 'project', team_id: 'team', lane_id: 'lane' }],
+    ]);
+  });
+
+  it('upserts a task with optional fields missing', async () => {
+    await render().upsertTask(bareTask, 'project');
+
+    expect(calls).toStrictEqual([['upsert', 'tasks', { ...bareRow, id: 'bare-task', project_id: 'project' }]]);
+  });
+
+  it('upserts teams with and without optional fields', async () => {
+    const sb = render();
+    await sb.upsertTeam(fullTeam, 'project', 2);
+    await sb.upsertTeam({ id: 'bare' }, 'project', 0);
+
+    expect(calls).toStrictEqual([
+      ['upsert', 'teams', { ...fullTeamRow, id: 'team', project_id: 'project', position: 2 }],
+      ['upsert', 'teams', { ...bareTeamRow, id: 'bare', project_id: 'project', position: 0 }],
+    ]);
+  });
+
+  it('upserts lanes with and without a name', async () => {
+    const sb = render();
+    await sb.upsertLane({ id: 'lane', name: 'L', teamId: 'other', position: 9 }, 'team', 1);
+    await sb.upsertLane({ id: 'bare' }, 'team', 0);
+
+    expect(calls).toStrictEqual([
+      ['upsert', 'lanes', { id: 'lane', team_id: 'team', name: 'L', position: 1 }],
+      ['upsert', 'lanes', { id: 'bare', team_id: 'team', name: undefined, position: 0 }],
+    ]);
+  });
+
+  it('uploads the project defaults for missing settings', async () => {
+    await render().uploadProject('P', [], [], {});
+
+    expect(calls).toStrictEqual([
+      ['insert', 'projects', {
+        title: 'P', owner_id: 'user', view_start_date: null, weeks_shown: 12,
+        density: 0, unassigned_group_collapsed: false,
+      }],
+    ]);
+  });
+
+  it('uploads a project with remapped ids', async () => {
+    const teams = [{ ...fullTeam, lanes: [{ id: 'lane', name: 'L' }, { id: 'lane2' }] }, { id: 'bare' }];
+    const settings = { viewStartDate: '2026-01-05', weeksShown: 8, density: 2, unassignedGroupCollapsed: true };
+
+    const result = await render().uploadProject('P', teams, [fullTask, bareTask], settings);
+
+    expect(calls).toStrictEqual([
+      ['insert', 'projects', {
+        title: 'P', owner_id: 'user', view_start_date: '2026-01-05', weeks_shown: 8,
+        density: 2, unassigned_group_collapsed: true,
+      }],
+      ['insert', 'teams', [
+        { ...fullTeamRow, id: 'uuid-1', project_id: 'project', position: 0 },
+        { ...bareTeamRow, id: 'uuid-2', project_id: 'project', position: 1 },
+      ]],
+      ['insert', 'lanes', [
+        { id: 'uuid-3', team_id: 'uuid-1', name: 'L', position: 0 },
+        { id: 'uuid-4', team_id: 'uuid-1', name: undefined, position: 1 },
+      ]],
+      ['insert', 'tasks', [
+        { ...fullRow, id: 'uuid-5', project_id: 'project', team_id: 'uuid-1', lane_id: 'uuid-3' },
+        { ...bareRow, id: 'uuid-6', project_id: 'project' },
+      ]],
+    ]);
+    expect(result.project).toStrictEqual({ id: 'project' });
+    expect([...result.idMap]).toStrictEqual([
+      ['team', 'uuid-1'], ['bare', 'uuid-2'], ['lane', 'uuid-3'], ['lane2', 'uuid-4'],
+      ['task', 'uuid-5'], ['bare-task', 'uuid-6'],
+    ]);
+  });
+});
