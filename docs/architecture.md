@@ -57,6 +57,7 @@ src/
     useCloudSync.js       React binding of the cloud sync coordinator
     useRealtimeChannel.js Realtime transport: subscribe, reconnect, dispatch
   persistence/            LocalStorage and file system persistence
+  data/                   Data access: Supabase, Edge Functions, localStorage, IndexedDB
   utils/                  Pure functions, grouped by domain
     dragProjection.js     projectDrag(): next task state for a drag
     cloudSync*.js         Cloud sync coordinator, core logic and loaders

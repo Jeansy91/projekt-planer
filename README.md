@@ -179,7 +179,7 @@ See [SECURITY.md](SECURITY.md) for how to report a vulnerability.
 ## Project Structure
 
 ```
-src/                    # React app: components, hooks, persistence, utils, locales
+src/                    # React app: components, hooks, persistence, data, utils, locales
 supabase/
   migrations/           # Database schema and Row Level Security
   functions/            # Edge Functions

@@ -1,5 +1,5 @@
-import { saveProjectToLS } from '../utils/localStorage';
-import { saveHistory } from '../utils/historyDB';
+import { saveProjectToLS } from '../data/localStorage';
+import { saveHistory } from '../data/historyDB';
 
 const DEBOUNCE_MS = 500;
 

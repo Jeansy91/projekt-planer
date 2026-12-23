@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { isSupabaseConfigured, supabase } from '../utils/supabase';
+import { isSupabaseConfigured, supabase } from '../data/supabase';
 
 const CHECK_INTERVAL_MS = 30000;
 

@@ -1,7 +1,7 @@
 import { useCallback } from 'react';
-import { supabase } from '../utils/supabase';
-import { fromDbTeams, fromDbTasks, toDbTask, toDbTeam, toDbLane } from '../utils/supabaseMappers';
-import * as members from '../utils/supabaseMembers';
+import { supabase } from '../data/supabase';
+import { fromDbTeams, fromDbTasks, toDbTask, toDbTeam, toDbLane } from '../data/supabaseMappers';
+import * as members from '../data/supabaseMembers';
 import { MAX_HISTORY } from '../utils/historyCore';
 
 // Throw on Supabase errors so callers (withRetry) can catch and retry

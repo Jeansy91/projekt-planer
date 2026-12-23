@@ -5,7 +5,7 @@ import { useSupabaseProject } from './useSupabaseProject';
 
 const { calls, results } = vi.hoisted(() => ({ calls: [], results: {} }));
 
-vi.mock('../utils/supabase', () => ({
+vi.mock('../data/supabase', () => ({
   supabase: {
     from: (table) => ({
       // Every filter chain resolves to the result configured for its table

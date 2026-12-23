@@ -3,9 +3,9 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { useEffect, useState } from 'react';
 import { act, cleanup, render, renderHook } from '@testing-library/react';
 import { usePersistence } from './usePersistence';
-import { loadProjectFromLS, loadProjectList, deleteProjectFromLS } from '../utils/localStorage';
+import { loadProjectFromLS, loadProjectList, deleteProjectFromLS } from '../data/localStorage';
 
-vi.mock('../utils/historyDB', () => ({ saveHistory: vi.fn(async () => {}), deleteHistory: vi.fn(async () => {}) }));
+vi.mock('../data/historyDB', () => ({ saveHistory: vi.fn(async () => {}), deleteHistory: vi.fn(async () => {}) }));
 
 const stateWith = (projectTitle) => ({ projectId: 'P1', projectTitle, tasks: [], teams: [] });
 

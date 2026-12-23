@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react';
 import { X, History, Plus, Pencil, Trash2, Copy, Move, ArrowLeftRight, RotateCcw, TriangleAlert } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { parseDateKey, dateLocale } from '../../utils/dateUtils';
-import { getProfilesByIds } from '../../utils/supabaseMembers';
+import { getProfilesByIds } from '../../data/supabaseMembers';
 
 const ACTION_CONFIG = {
   created:    { icon: Plus,           color: 'text-emerald-500 dark:text-emerald-400', bg: 'bg-emerald-50 dark:bg-emerald-900/30' },

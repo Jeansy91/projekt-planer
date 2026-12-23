@@ -5,7 +5,7 @@ import { useAuth } from './hooks/useAuth';
 import { useSupabaseProject } from './hooks/useSupabaseProject';
 import { useCloudAvailability } from './hooks/useCloudAvailability';
 import { useTheme } from './hooks/useTheme';
-import { loadProjectList } from './utils/localStorage';
+import { loadProjectList } from './data/localStorage';
 import LandingPage from './components/LandingPage';
 import Dashboard from './components/Dashboard';
 import App from './App';

@@ -22,7 +22,7 @@ vi.mock('react-i18next', () => {
   const i18n = { language: 'en', changeLanguage: () => {} };
   return { useTranslation: () => ({ t, i18n }), Trans: ({ i18nKey }) => i18nKey };
 });
-vi.mock('./utils/supabase', () => ({ supabase: null, isSupabaseConfigured: true }));
+vi.mock('./data/supabase', () => ({ supabase: null, isSupabaseConfigured: true }));
 vi.mock('./hooks/useAuth', () => {
   const auth = { user: { id: 'u1' }, loading: false, isAuthenticated: true, isSupabaseConfigured: true };
   return { useAuth: () => auth };

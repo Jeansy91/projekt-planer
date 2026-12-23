@@ -1,5 +1,5 @@
-import { isDateKey } from './dateUtils';
-import { validateTodos } from './validateProject';
+import { isDateKey } from '../utils/dateUtils';
+import { validateTodos } from '../utils/validateProject';
 
 const LS_KEY = 'planner_personal_tasks';
 

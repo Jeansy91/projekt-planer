@@ -1,9 +1,9 @@
 import { useEffect, useRef } from 'react';
-import { supabase } from '../utils/supabase';
-import { fromDbTask, fromDbTeams } from '../utils/supabaseMappers';
+import { supabase } from '../data/supabase';
+import { fromDbTask, fromDbTeams } from '../data/supabaseMappers';
 import { useRealtimeChannel } from './useRealtimeChannel';
 import { createCloudSyncCoordinator } from '../utils/cloudSyncCoordinator';
-import { createResyncLoader } from '../utils/cloudSyncLoaders';
+import { createResyncLoader } from '../data/cloudSyncLoaders';
 
 // Bidirectional Cloud sync — React binding around the Cloud sync coordinator.
 // The coordinator (pure JS) owns the baselines, Pending flush registry,

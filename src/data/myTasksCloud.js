@@ -1,6 +1,6 @@
 import { supabase } from './supabase';
 import { fromDbTask } from './supabaseMappers';
-import { toItem } from './myTasksItems';
+import { toItem } from '../utils/myTasksItems';
 
 const PAGE_SIZE = 1000;
 const COLUMNS = { todos: 'todos', dueDate: 'due_date', done: 'done' };

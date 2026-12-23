@@ -17,7 +17,7 @@ import { useViewGestures } from './hooks/useViewGestures';
 import { useSplitDivider } from './hooks/useSplitDivider';
 import { useCloudBoot } from './hooks/useCloudBoot';
 import { usePersistence } from './persistence/usePersistence';
-import { loadHistory as loadHistoryFromDB } from './utils/historyDB';
+import { loadHistory as loadHistoryFromDB } from './data/historyDB';
 
 import { DENSITY_LEVELS } from './utils/constants';
 import { compactTeamStaging } from './utils/staging';

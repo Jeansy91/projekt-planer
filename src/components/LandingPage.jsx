@@ -4,7 +4,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { Plus, Cloud, FolderOpen, BarChart3, Users, Upload, Globe, ChevronDown, Check, LogIn, Moon, Sun, Monitor, ListTodo } from 'lucide-react';
 import { NewProjectDialog, OpenProjectDialog, DeleteConfirmDialog } from './dialogs';
 import LicenseNotice from './LicenseNotice';
-import { loadProjectList, deleteProjectFromLS } from '../utils/localStorage';
+import { loadProjectList, deleteProjectFromLS } from '../data/localStorage';
 
 const LANGUAGES = [
   { code: 'de', label: 'Deutsch' },

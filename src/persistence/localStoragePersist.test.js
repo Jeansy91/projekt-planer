@@ -1,8 +1,8 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { createLocalStorageAdapter } from './localStoragePersist';
-import { saveHistory } from '../utils/historyDB';
+import { saveHistory } from '../data/historyDB';
 
-vi.mock('../utils/historyDB', () => ({ saveHistory: vi.fn(async () => {}) }));
+vi.mock('../data/historyDB', () => ({ saveHistory: vi.fn(async () => {}) }));
 
 const state = { projectId: 'P1', projectTitle: 'Plan', tasks: [], teams: [], history: [] };
 

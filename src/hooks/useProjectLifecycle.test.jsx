@@ -2,7 +2,7 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { act, cleanup, renderHook } from '@testing-library/react';
 import { useProjectStore } from './useProjectStore';
-import { saveProjectToLS } from '../utils/localStorage';
+import { saveProjectToLS } from '../data/localStorage';
 
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (k) => k }) }));
 

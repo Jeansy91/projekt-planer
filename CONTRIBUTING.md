@@ -36,6 +36,7 @@ yarn test:e2e:cloud   # E2E tests against a local Supabase
 - Components: one per file in `src/components/`. Dialogs: one per file in `src/components/dialogs/`, re-exported from `index.js`.
 - Hooks: one per file in `src/hooks/`, named after the concern they own. State is composed through `useProjectStore`.
 - Utils: pure functions in `src/utils/`, grouped by domain. Unit tests sit next to them as `*.test.js`.
+- Data: access to Supabase, Edge Functions, localStorage and IndexedDB in `src/data/`. Unit tests sit next to them as `*.test.js`.
 - When a file outgrows its purpose, split it.
 
 ### Minimal code
