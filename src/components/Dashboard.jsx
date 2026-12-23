@@ -6,6 +6,7 @@ import { NewProjectDialog, DeleteConfirmDialog } from './dialogs';
 import { getInitials, safeAvatarUrl } from '../utils/avatarUtils';
 import LicenseNotice from './LicenseNotice';
 import { loadProjectList, deleteProjectFromLS } from '../utils/localStorage';
+import { dateLocale } from '../utils/dateUtils';
 
 const LANGUAGES = [
   { code: 'de', label: 'Deutsch' },
@@ -34,7 +35,7 @@ const Dashboard = ({
   const [pendingDeleteType, setPendingDeleteType] = useState('local');
   const accountRef = useRef(null);
   const currentLang = LANGUAGES.find(l => i18n.language.startsWith(l.code)) || LANGUAGES[0];
-  const currentLocale = i18n.language === 'en' ? 'en-GB' : 'de-DE';
+  const currentLocale = dateLocale(i18n.language);
 
   // Sync local projects when parent refreshes (e.g. navigating back)
   useEffect(() => {

@@ -8,7 +8,7 @@ import TaskProgress from './TaskProgress';
 import TodoList from './TodoList';
 import DoneToggle from './DoneToggle';
 import { effectiveDueDate, progress } from '../utils/todoUtils';
-import { parseDateKey } from '../utils/dateUtils';
+import { parseDateKey, dateLocale } from '../utils/dateUtils';
 
 const TaskDetailsPanel = ({
   task,
@@ -23,7 +23,7 @@ const TaskDetailsPanel = ({
   canEdit = true
 }) => {
   const { t, i18n } = useTranslation();
-  const currentLocale = i18n.language === 'en' ? 'en-GB' : 'de-DE';
+  const currentLocale = dateLocale(i18n.language);
 
   if (!task) return null;
 

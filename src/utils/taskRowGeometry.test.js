@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { MS_PER_WEEK, gridInnerWidth, taskBoxPx, isTaskBoxOffScreen } from './taskRowGeometry';
+import { MS_PER_WEEK } from './dateUtils';
+import { gridInnerWidth, taskBoxPx, isTaskBoxOffScreen } from './taskRowGeometry';
 
 describe('gridInnerWidth', () => {
   it('subtracts horizontal padding when measured', () => {
@@ -59,11 +60,5 @@ describe('isTaskBoxOffScreen', () => {
   });
   it('false when partially visible from the left', () => {
     expect(isTaskBoxOffScreen({ leftPx: -50, widthPx: 200 }, 1200)).toBe(false);
-  });
-});
-
-describe('MS_PER_WEEK', () => {
-  it('matches the constant duplicated across the codebase', () => {
-    expect(MS_PER_WEEK).toBe(7 * 24 * 60 * 60 * 1000);
   });
 });

@@ -3,7 +3,7 @@
 // in one place so a future view (timeline, calendar) reuses it instead of
 // forking yet another `(taskDate - viewStartDate) / msPerWeek` calculation.
 
-export const MS_PER_WEEK = 7 * 24 * 60 * 60 * 1000;
+import { MS_PER_WEEK } from './dateUtils';
 
 // Outer container width minus horizontal padding (px-4 = 32px total).
 // Falls back to 1000 before the ResizeObserver has measured anything.

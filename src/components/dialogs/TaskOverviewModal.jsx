@@ -2,10 +2,11 @@ import React from 'react';
 import { X, Trash2, Calendar, Clock, ListChecks } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { extractPlainText } from '../../utils/notesUtils';
+import { dateLocale } from '../../utils/dateUtils';
 
 const TaskOverviewModal = ({ show, team, tasks, onClose, onDeleteTask }) => {
   const { t, i18n } = useTranslation();
-  const currentLocale = i18n.language === 'en' ? 'en-GB' : 'de-DE';
+  const currentLocale = dateLocale(i18n.language);
 
   if (!show || !team) return null;
 

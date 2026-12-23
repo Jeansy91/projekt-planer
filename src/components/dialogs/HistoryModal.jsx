@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { X, History, Plus, Pencil, Trash2, Copy, Move, ArrowLeftRight, RotateCcw, TriangleAlert } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { parseDateKey } from '../../utils/dateUtils';
+import { parseDateKey, dateLocale } from '../../utils/dateUtils';
 import { getProfilesByIds } from '../../utils/supabaseMembers';
 
 const ACTION_CONFIG = {
@@ -209,7 +209,7 @@ const HistoryModal = ({ show, onClose, history, storageType, onRestoreTo, canRes
 
   if (!show) return null;
 
-  const locale = i18n.language === 'en' ? 'en-GB' : 'de-DE';
+  const locale = dateLocale(i18n.language);
   const isCloud = storageType === 'cloud';
   const groups = groupByDate(history, t, locale);
 

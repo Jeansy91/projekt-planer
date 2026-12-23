@@ -1,5 +1,5 @@
-import { describe, it, expect } from 'vitest';
-import { mondayOf } from './dateUtils';
+import { describe, it, expect, vi, afterEach } from 'vitest';
+import { dateLocale, getCurrentWeekMonday, mondayOf, MS_PER_WEEK } from './dateUtils';
 
 describe('mondayOf', () => {
   it.each([
@@ -11,5 +11,28 @@ describe('mondayOf', () => {
     ['a midyear Sunday', new Date(2026, 6, 19, 23, 59), new Date(2026, 6, 13)],
   ])('should_return_local_midnight_monday_for_%s', (_, input, expected) => {
     expect(mondayOf(input)).toEqual(expected);
+  });
+});
+
+describe('getCurrentWeekMonday', () => {
+  afterEach(() => vi.useRealTimers());
+
+  it('should_return_the_iso_timestamp_of_this_weeks_monday', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(2027, 0, 2, 12));
+
+    expect(getCurrentWeekMonday()).toBe(new Date(2026, 11, 28).toISOString());
+  });
+});
+
+describe('MS_PER_WEEK', () => {
+  it('should_be_seven_days_in_milliseconds', () => {
+    expect(MS_PER_WEEK).toBe(604_800_000);
+  });
+});
+
+describe('dateLocale', () => {
+  it.each([['en', 'en-GB'], ['de', 'de-DE'], [undefined, 'de-DE']])('should_map_%s_to_%s', (language, locale) => {
+    expect(dateLocale(language)).toBe(locale);
   });
 });

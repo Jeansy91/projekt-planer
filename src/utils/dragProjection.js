@@ -1,3 +1,4 @@
+import { MS_PER_WEEK } from './dateUtils';
 import { compactStagingRow, compactTeamStaging, writeStartDates } from './staging';
 
 // Week-index math + lane collision/clamp helpers are projection internals — kept
@@ -5,7 +6,6 @@ import { compactStagingRow, compactTeamStaging, writeStartDates } from './stagin
 // `reindexGanttPositions`). See docs/glossary.md → "Drag projection".
 
 const EPOCH = Date.UTC(2020, 0, 6); // Monday of ISO week 1, 2020
-const MS_PER_WEEK = 7 * 24 * 60 * 60 * 1000;
 
 const toWeekIndex = (task) => {
   const d = new Date(task.startDate);

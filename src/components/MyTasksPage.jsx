@@ -10,7 +10,7 @@ import TaskRow from './myTasks/TaskRow';
 import TaskDetailAside from './myTasks/TaskDetailAside';
 import DeleteConfirmDialog from './dialogs/DeleteConfirmDialog';
 import { groupByDue, groupByProject, searchItems, weekEnds } from '../utils/myTasksGrouping';
-import { parseDateKey } from '../utils/dateUtils';
+import { parseDateKey, dateLocale } from '../utils/dateUtils';
 import { colors } from '../utils/constants';
 
 const PERSONAL_COLOR = 'emerald';
@@ -18,7 +18,7 @@ const PROJECT_COLORS = colors.filter(c => c !== PERSONAL_COLOR && c !== 'rose');
 
 const MyTasksPage = ({ user, sbProject, isSupabaseConfigured, isCloudAvailable, isReady }) => {
   const { t, i18n } = useTranslation();
-  const locale = i18n.language === 'en' ? 'en-GB' : 'de-DE';
+  const locale = dateLocale(i18n.language);
   const { items, projects, isLoading, loadFailed, saveFailed, dismissSaveError, reload, addItem, updateItem, deleteItem } =
     useMyTasks({ user, sbProject, isCloudAvailable, isReady });
   const [grouping, setGrouping] = useStoredGrouping();

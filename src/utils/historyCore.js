@@ -22,6 +22,8 @@ import { fingerprint } from './cloudSyncCore.js';
 // `changes._snapshot` is required on 'deleted' entries to make them reversible
 // cross-session (`reconstructStateAt` reads it to re-materialize the entity).
 
+export const MAX_HISTORY = 200;
+
 export const TRACKED_TASK_FIELDS = ['title', 'notes', 'color', 'teamId', 'laneId', 'todos', 'dueDate', 'done'];
 // Older Tasks lack these fields; missing counts as empty.
 const EMPTY_VALUES = { todos: [], dueDate: null, done: false };

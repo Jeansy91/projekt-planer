@@ -2,6 +2,7 @@ import { useCallback } from 'react';
 import { supabase } from '../utils/supabase';
 import { fromDbTeams, fromDbTasks, toDbTask, toDbTeam, toDbLane } from '../utils/supabaseMappers';
 import * as members from '../utils/supabaseMembers';
+import { MAX_HISTORY } from '../utils/historyCore';
 
 // Throw on Supabase errors so callers (withRetry) can catch and retry
 const throwOnError = ({ data, error }, operation) => {
@@ -289,7 +290,7 @@ export const useSupabaseProject = (user) => {
         .select('*')
         .eq('project_id', projectId)
         .order('created_at', { ascending: false })
-        .limit(200);
+        .limit(MAX_HISTORY);
       if (error) console.warn('[SupabaseProject] loadHistory failed:', error.message);
       return (data || []).map(row => ({
         id: row.id,
