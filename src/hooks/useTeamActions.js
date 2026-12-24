@@ -31,25 +31,26 @@ export const useTeamActions = (setTeams, setTasks, flushPending, commitTeamsDire
     setTeams(prev => prev.map(t => t.id === id ? { ...t, collapsed: !t.collapsed } : t));
   }, [setTeams]);
 
-  const moveTeamUp = useCallback((teamId) => {
-    setTeams(prev => {
-      const idx = prev.findIndex(t => t.id === teamId);
-      if (idx <= 0) return prev;
-      const next = [...prev];
-      [next[idx - 1], next[idx]] = [next[idx], next[idx - 1]];
+  // Reordering records no history entry, but is an undo step of its own
+  const moveTeam = useCallback((teamId, offset) => {
+    flushPending();
+    const move = (teams) => {
+      const idx = teams.findIndex(t => t.id === teamId);
+      const target = idx + offset;
+      if (idx < 0 || target < 0 || target >= teams.length) return teams;
+      const next = [...teams];
+      [next[idx], next[target]] = [next[target], next[idx]];
       return next;
-    });
-  }, [setTeams]);
+    };
+    const { teams: currentTeams } = getSnapshot();
+    const newTeams = move(currentTeams);
+    if (newTeams === currentTeams) return;
+    setTeams(move);
+    commitTeamsDirect(newTeams, { isReorder: true });
+  }, [setTeams, flushPending, commitTeamsDirect, getSnapshot]);
 
-  const moveTeamDown = useCallback((teamId) => {
-    setTeams(prev => {
-      const idx = prev.findIndex(t => t.id === teamId);
-      if (idx < 0 || idx >= prev.length - 1) return prev;
-      const next = [...prev];
-      [next[idx], next[idx + 1]] = [next[idx + 1], next[idx]];
-      return next;
-    });
-  }, [setTeams]);
+  const moveTeamUp = useCallback((teamId) => moveTeam(teamId, -1), [moveTeam]);
+  const moveTeamDown = useCallback((teamId) => moveTeam(teamId, 1), [moveTeam]);
 
   return { addTeam, updateTeam, deleteTeam, toggleCollapse, moveTeamUp, moveTeamDown };
 };

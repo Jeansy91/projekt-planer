@@ -15,7 +15,7 @@ The undo history tracks all changes to project data:
 
 - Tasks: create, rename, move, resize, delete, duplicate
 - Teams: create, rename, delete, reorder, switch view mode
-- Lanes: create, rename, delete
+- Lanes: create, rename, delete, reorder, move to another team
 - Color changes, notes edits, team assignments
 
 Not tracked:
@@ -23,6 +23,8 @@ Not tracked:
 - Zoom settings and row height
 - Navigation position (current week)
 - Collapsing/expanding teams
+
+Reordering teams, or lanes within a team, can be undone but does not appear in the Activity Log.
 
 ## Shared projects
 

@@ -1,8 +1,10 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, renderHook } from '@testing-library/react';
-import { useState } from 'react';
+import { StrictMode, useRef, useState } from 'react';
 import { useUndoRedo } from './useUndoRedo';
+import { useTeamActions } from './useTeamActions';
+import { useLaneActions } from './useLaneActions';
 
 // Composes useUndoRedo with React state slots so a test can drive the hook
 // the way App.jsx does: setTasks/setTeams flow back into the hook on rerender.
@@ -330,7 +332,7 @@ describe('useUndoRedo — changes of others', () => {
       initialTeams: [{ id: 'x', name: 'x' }, { id: 'y', name: 'y' }],
     });
     edit(result, 'a', { title: 'A2' });
-    // Reordering Teams records nothing
+    // Not through an action, so it is no step of its own
     act(() => { result.current.setTeams(prev => [...prev].reverse()); });
     act(() => { vi.advanceTimersByTime(900); });
     remote(result, change('a', { color: 'red' }));
@@ -339,5 +341,200 @@ describe('useUndoRedo — changes of others', () => {
 
     expect(result.current.teams.map(t => t.id)).toEqual(['x', 'y']);
     expect(fields(result)).toEqual(['a:A:red']);
+  });
+});
+
+describe('useUndoRedo — own change rendered together with an automatic one', () => {
+  beforeEach(() => { vi.useFakeTimers(); });
+  afterEach(() => { vi.useRealTimers(); });
+
+  const change = (id, updates) => prev => prev.map(t => (t.id === id ? { ...t, ...updates } : t));
+  const titles = (result) => result.current.tasks.map(t => `${t.id}:${t.title}:${t.color}`);
+  const two = () => setup({ initialTasks: [task('a', { title: 'A' }), task('b', { title: 'B' })] });
+
+  const both = (result, own, ...others) => {
+    act(() => {
+      own(result.current);
+      others.forEach(update => {
+        result.current.undo.suppressDetection();
+        result.current.setTasks(update);
+      });
+    });
+    act(() => { vi.advanceTimersByTime(900); });
+  };
+
+  it('should_record_the_own_change_but_not_the_one_of_others', () => {
+    const { result } = two();
+
+    both(result, r => r.setTasks(change('a', { title: 'mine' })),
+      change('b', { title: 'theirs' }), change('b', { color: 'red' }));
+
+    expect(result.current.history.map(e => e.entityId)).toEqual(['a']);
+    act(() => { result.current.undo.undo(); });
+    expect(titles(result)).toEqual(['a:A:blue', 'b:theirs:red']);
+  });
+
+  it('should_record_it_once_in_strict_mode', () => {
+    const { result } = renderHook(() => {
+      const [tasks, setTasks] = useState(() => [task('a', { title: 'A' }), task('b', { title: 'B' })]);
+      const [teams, setTeams] = useState(() => []);
+      const [title, setTitle] = useState('P');
+      const [history, setHistory] = useState([]);
+      const undo = useUndoRedo(tasks, teams, setTasks, setTeams, 'p1', title, setTitle, setHistory, null);
+      return { tasks, setTasks, title, setTitle, history, undo };
+    }, { wrapper: StrictMode });
+
+    both(result, r => { r.setTasks(change('a', { title: 'mine' })); r.setTitle('Q'); },
+      change('b', { title: 'theirs' }));
+
+    expect(result.current.history.map(e => e.entityType)).toEqual(['task', 'project']);
+    act(() => { result.current.undo.undo(); });
+    expect(titles(result)).toEqual(['a:A:blue', 'b:theirs:blue']);
+    expect(result.current.title).toBe('P');
+  });
+
+  it('should_join_it_with_the_pending_change', () => {
+    const { result } = two();
+    act(() => { result.current.setTasks(change('a', { title: 'mine' })); });
+
+    both(result, r => r.setTasks(change('a', { color: 'red' })), change('b', { title: 'theirs' }));
+
+    expect(result.current.undo.undoDepth).toBe(1);
+    act(() => { result.current.undo.undo(); });
+    expect(titles(result)).toEqual(['a:A:blue', 'b:theirs:blue']);
+  });
+
+  it('should_record_it_even_if_others_put_the_old_value_back', () => {
+    const { result } = two();
+
+    both(result, r => r.setTasks(change('a', { title: 'mine' })), change('a', { title: 'A' }));
+
+    expect(result.current.history).toHaveLength(1);
+  });
+
+  it('should_not_record_the_undo_when_an_automatic_change_comes_before_it', () => {
+    const { result } = two();
+    act(() => { result.current.setTasks(change('a', { title: 'mine' })); });
+    act(() => { vi.advanceTimersByTime(900); });
+
+    act(() => {
+      result.current.undo.suppressDetection();
+      result.current.setTasks(change('b', { title: 'theirs' }));
+      result.current.undo.undo();
+    });
+    act(() => { vi.advanceTimersByTime(900); });
+
+    expect(result.current.history).toHaveLength(0);
+    expect(result.current.undo.canUndo).toBe(false);
+    expect(titles(result)[0]).toBe('a:A:blue');
+  });
+});
+
+describe('useUndoRedo — reordering', () => {
+  beforeEach(() => { vi.useFakeTimers(); });
+  afterEach(() => { vi.useRealTimers(); });
+
+  const initialTeams = [
+    { id: 'x', name: 'x', lanes: [{ id: 'l1', name: '1' }, { id: 'l2', name: '2' }] },
+    { id: 'y', name: 'y', lanes: [] },
+    { id: 'z', name: 'z', lanes: [] },
+  ];
+  const withActions = () => {
+    const onCommit = vi.fn();
+    const onDelete = vi.fn();
+    const rendered = renderHook(() => {
+      const [tasks, setTasks] = useState([task('a', { title: 'A', teamId: 'x', laneId: 'l1' })]);
+      const [teams, setTeams] = useState(initialTeams);
+      const [title, setTitle] = useState('P');
+      const [history, setHistory] = useState([]);
+      const historyRef = useRef(history);
+      historyRef.current = history;
+      const undo = useUndoRedo(tasks, teams, setTasks, setTeams, 'p1', title, setTitle,
+        setHistory, null, onCommit, onDelete, historyRef);
+      const args = [setTeams, setTasks, undo.flushPending, undo.commitTeamsDirect, undo.commitDirect, undo.getSnapshot];
+      return { tasks, setTasks, teams, setTeams, history, undo, ...useTeamActions(...args), ...useLaneActions(...args) };
+    });
+    return { ...rendered, onCommit, onDelete };
+  };
+  const order = (result) => result.current.teams.map(t => t.id).join('');
+  const lanes = (result) => result.current.teams.map(t => t.lanes.map(l => l.id).join(','));
+  const run = (result, fn) => {
+    act(() => { fn(result.current); });
+    act(() => { vi.advanceTimersByTime(900); });
+  };
+
+  it('should_undo_and_redo_reordering_teams_as_the_first_action', () => {
+    const { result, onCommit, onDelete } = withActions();
+    run(result, r => r.moveTeamDown('x'));
+
+    expect(result.current.undo.undoDepth).toBe(1);
+    run(result, r => r.undo.undo());
+    expect(order(result)).toBe('xyz');
+    run(result, r => r.undo.redo());
+    expect(order(result)).toBe('yxz');
+    expect(result.current.history).toHaveLength(0);
+    expect(onCommit).not.toHaveBeenCalled();
+    expect(onDelete).not.toHaveBeenCalled();
+  });
+
+  it('should_make_one_step_per_quick_move', () => {
+    const { result } = withActions();
+    run(result, r => { r.moveTeamDown('x'); r.moveTeamDown('x'); r.moveTeamUp('z'); });
+    expect(order(result)).toBe('zyx');
+
+    expect(result.current.undo.undoDepth).toBe(3);
+    run(result, r => r.undo.undo());
+    expect(order(result)).toBe('yzx');
+    run(result, r => r.undo.undo());
+    run(result, r => r.undo.undo());
+    expect(order(result)).toBe('xyz');
+  });
+
+  it('should_undo_reordering_lanes_and_ignore_a_drop_in_place', () => {
+    const { result } = withActions();
+    run(result, r => r.moveLane('x', 'x', 'l1', 0));
+    expect(result.current.undo.canUndo).toBe(false);
+
+    run(result, r => r.moveLane('x', 'x', 'l1', 1));
+    expect(lanes(result)[0]).toBe('l2,l1');
+    run(result, r => r.undo.undo());
+    expect(lanes(result)[0]).toBe('l1,l2');
+  });
+
+  it('should_undo_moving_a_lane_to_another_team', () => {
+    const { result } = withActions();
+    run(result, r => r.moveLane('x', 'y', 'l1', 0));
+
+    run(result, r => r.undo.undo());
+
+    expect(lanes(result)).toEqual(['l1,l2', '', '']);
+    expect(result.current.tasks[0].teamId).toBe('x');
+  });
+
+  it('should_restore_the_order_after_an_entry_when_restoring_it', () => {
+    const { result } = withActions();
+    const rename = (title) => run(result, r => r.setTasks(prev => prev.map(t => ({ ...t, title }))));
+    rename('B');
+    const entry = result.current.history[0];
+    run(result, r => r.moveTeamDown('x'));
+    vi.setSystemTime(Date.now() + 1000);
+    rename('C');
+    run(result, r => r.moveTeamDown('x'));
+
+    act(() => { expect(result.current.undo.canRestoreEntry(entry.id)).toBe(true); });
+    run(result, r => r.undo.restoreToEntry(entry.id));
+
+    expect(order(result)).toBe('xyz');
+    expect(result.current.tasks[0].title).toBe('B');
+    expect(result.current.history).toEqual([entry]);
+    expect(result.current.undo.undoDepth).toBe(1);
+  });
+
+  it('should_not_make_a_step_of_collapsing_or_of_reordering_by_others', () => {
+    const { result } = withActions();
+    run(result, r => r.toggleCollapse('x'));
+    run(result, r => { r.undo.suppressDetection(); r.setTeams(prev => [...prev].reverse()); });
+
+    expect(result.current.undo.canUndo).toBe(false);
   });
 });

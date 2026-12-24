@@ -53,6 +53,8 @@ export const useLaneActions = (setTeams, setTasks, flushPending, commitTeamsDire
     if (sourceTeamId === targetTeamId) {
       const lanes = (sourceTeam.lanes || []).filter(l => l.id !== laneId);
       const idx = Math.max(0, Math.min(lanes.length, targetIndex));
+      // Dropped where it was
+      if (idx === sourceTeam.lanes.indexOf(lane)) return;
       lanes.splice(idx, 0, lane);
       newTeams = currentTeams.map(t => t.id === sourceTeamId ? { ...t, lanes } : t);
     } else {
@@ -77,7 +79,7 @@ export const useLaneActions = (setTeams, setTasks, flushPending, commitTeamsDire
       setTasks(newTasks);
       commitDirect(newTasks, newTeams);
     } else {
-      commitTeamsDirect(newTeams);
+      commitTeamsDirect(newTeams, { isReorder: true });
     }
   }, [setTeams, setTasks, flushPending, commitTeamsDirect, commitDirect, getSnapshot]);
 
