@@ -14,6 +14,7 @@ export const useProjectStore = (externalSetters = {}) => {
     tasks, setTasks,
     teams, setTeams,
     replaceProject,
+    live,
   } = useProjectState();
 
   // Density is per-user, not part of Project (ADR-0002), so the lifecycle leaves
@@ -36,7 +37,7 @@ export const useProjectStore = (externalSetters = {}) => {
     user, onHistoryCommit, onHistoryDelete,
     setViewStartDate, setWeeksShown, setUnassignedCollapsed,
   } = externalSetters;
-  const { undo, redo, canUndo, canRedo, undoDepth, suppressDetection, commitDirect, commitTeamsDirect, getSnapshot, flushPending, restoreToEntry, canRestoreEntry } = useUndoRedo(tasks, teams, setTasks, setTeams, projectId, projectTitle, setProjectTitle, setHistory, user, onHistoryCommit, onHistoryDelete, historyRef);
+  const { undo, redo, canUndo, canRedo, undoDepth, suppressDetection, commitDirect, commitTeamsDirect, getSnapshot, flushPending, restoreToEntry, canRestoreEntry } = useUndoRedo(tasks, teams, setTasks, setTeams, projectId, projectTitle, setProjectTitle, setHistory, user, onHistoryCommit, onHistoryDelete, historyRef, live);
 
   const taskActions = useTaskActions(setTasks, flushPending, commitDirect, getSnapshot);
   const teamActions = useTeamActions(setTeams, setTasks, flushPending, commitTeamsDirect, commitDirect, getSnapshot);

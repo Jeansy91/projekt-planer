@@ -147,6 +147,16 @@ const repackStaging = (tasks, teams, current, from, to) => teams
     return writeStartDates(result, compactStagingRow(order, now[0].startDate));
   }, tasks);
 
+// Collapsing is no part of any step: Teams that are there stay as shown.
+export const keepCollapsed = (teams, current) => {
+  const shown = byId(current);
+  const result = teams.map(team => {
+    const now = shown.get(team.id);
+    return !now || now.collapsed === team.collapsed ? team : { ...team, collapsed: now.collapsed };
+  });
+  return result.some((team, i) => team !== teams[i]) ? result : teams;
+};
+
 /**
  * Apply the change `from` → `to` to `current`; all three are `{ tasks, teams, title }`.
  * `force` applies it even where `current` has moved on, for the own changes of

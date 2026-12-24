@@ -3,8 +3,14 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, renderHook } from '@testing-library/react';
 import { StrictMode, useRef, useState } from 'react';
 import { useUndoRedo } from './useUndoRedo';
+import { useLiveProject } from './useProjectState';
 import { useTeamActions } from './useTeamActions';
 import { useLaneActions } from './useLaneActions';
+import { useProjectStore } from './useProjectStore';
+import { useDragDrop } from './useDragDrop';
+
+const hover = vi.hoisted(() => ({ target: null }));
+vi.mock('../utils/hoverDetection', () => ({ detectHoverTarget: () => hover.target }));
 
 // Composes useUndoRedo with React state slots so a test can drive the hook
 // the way App.jsx does: setTasks/setTeams flow back into the hook on rerender.
@@ -16,13 +22,12 @@ const setup = ({
   user = { id: 'u1' },
 } = {}) => {
   return renderHook(() => {
-    const [tasks, setTasks] = useState(initialTasks);
-    const [teams, setTeams] = useState(initialTeams);
-    const [projectTitle, setProjectTitle] = useState(initialTitle);
+    const { tasks, setTasks, teams, setTeams, projectTitle, setProjectTitle, live } =
+      useLiveProject({ tasks: initialTasks, teams: initialTeams, title: initialTitle });
     const [history, setHistory] = useState([]);
     const undo = useUndoRedo(
       tasks, teams, setTasks, setTeams, projectId, projectTitle, setProjectTitle,
-      setHistory, user, undefined, undefined, { current: history }
+      setHistory, user, undefined, undefined, { current: history }, live
     );
     return { tasks, setTasks, teams, setTeams, projectTitle, setProjectTitle, history, undo };
   });
@@ -168,13 +173,12 @@ describe('useUndoRedo — project switch', () => {
   it('clears undo / redo stacks on project id change', () => {
     vi.useFakeTimers();
     const { result, rerender } = renderHook(({ pid }) => {
-      const [tasks, setTasks] = useState([task('a')]);
-      const [teams, setTeams] = useState([]);
-      const [title, setTitle] = useState('p');
+      const { tasks, setTasks, teams, setTeams, projectTitle: title, setProjectTitle: setTitle, live } =
+        useLiveProject({ tasks: [task('a')], teams: [], title: 'p' });
       const [history, setHistory] = useState([]);
       const undo = useUndoRedo(
         tasks, teams, setTasks, setTeams, pid, title, setTitle,
-        setHistory, { id: 'u1' }, undefined, undefined, { current: history }
+        setHistory, { id: 'u1' }, undefined, undefined, { current: history }, live
       );
       return { tasks, setTasks, undo, history };
     }, { initialProps: { pid: 'p1' } });
@@ -223,11 +227,11 @@ describe('useUndoRedo — restoring a stored action with several entries', () =>
   const stored = [entry('e3', '2026-01-03', 'c'), entry('e2b', '2026-01-02', 'b'), entry('e2a', '2026-01-02', 'a')];
 
   const renderStored = (history) => renderHook(() => {
-    const [tasks, setTasks] = useState([task('a'), task('b'), task('c')]);
-    const [teams, setTeams] = useState([]);
+    const { tasks, setTasks, teams, setTeams, live } =
+      useLiveProject({ tasks: [task('a'), task('b'), task('c')], teams: [], title: 'p' });
     const [entries, setHistory] = useState(history);
     const undo = useUndoRedo(
-      tasks, teams, setTasks, setTeams, 'p1', 'p', () => {}, setHistory, { id: 'u1' }, undefined, undefined, { current: entries }
+      tasks, teams, setTasks, setTeams, 'p1', 'p', () => {}, setHistory, { id: 'u1' }, undefined, undefined, { current: entries }, live
     );
     return { tasks, history: entries, undo };
   });
@@ -376,11 +380,10 @@ describe('useUndoRedo — own change rendered together with an automatic one', (
 
   it('should_record_it_once_in_strict_mode', () => {
     const { result } = renderHook(() => {
-      const [tasks, setTasks] = useState(() => [task('a', { title: 'A' }), task('b', { title: 'B' })]);
-      const [teams, setTeams] = useState(() => []);
-      const [title, setTitle] = useState('P');
+      const { tasks, setTasks, teams, setTeams, projectTitle: title, setProjectTitle: setTitle, live } =
+        useLiveProject({ tasks: [task('a', { title: 'A' }), task('b', { title: 'B' })], teams: [], title: 'P' });
       const [history, setHistory] = useState([]);
-      const undo = useUndoRedo(tasks, teams, setTasks, setTeams, 'p1', title, setTitle, setHistory, null);
+      const undo = useUndoRedo(tasks, teams, setTasks, setTeams, 'p1', title, setTitle, setHistory, null, undefined, undefined, undefined, live);
       return { tasks, setTasks, title, setTitle, history, undo };
     }, { wrapper: StrictMode });
 
@@ -443,14 +446,13 @@ describe('useUndoRedo — reordering', () => {
     const onCommit = vi.fn();
     const onDelete = vi.fn();
     const rendered = renderHook(() => {
-      const [tasks, setTasks] = useState([task('a', { title: 'A', teamId: 'x', laneId: 'l1' })]);
-      const [teams, setTeams] = useState(initialTeams);
-      const [title, setTitle] = useState('P');
+      const { tasks, setTasks, teams, setTeams, projectTitle: title, setProjectTitle: setTitle, live } =
+        useLiveProject({ tasks: [task('a', { title: 'A', teamId: 'x', laneId: 'l1' })], teams: initialTeams, title: 'P' });
       const [history, setHistory] = useState([]);
       const historyRef = useRef(history);
       historyRef.current = history;
       const undo = useUndoRedo(tasks, teams, setTasks, setTeams, 'p1', title, setTitle,
-        setHistory, null, onCommit, onDelete, historyRef);
+        setHistory, null, onCommit, onDelete, historyRef, live);
       const args = [setTeams, setTasks, undo.flushPending, undo.commitTeamsDirect, undo.commitDirect, undo.getSnapshot];
       return { tasks, setTasks, teams, setTeams, history, undo, ...useTeamActions(...args), ...useLaneActions(...args) };
     });
@@ -530,11 +532,171 @@ describe('useUndoRedo — reordering', () => {
     expect(result.current.undo.undoDepth).toBe(1);
   });
 
+  const collapsed = (result) => result.current.teams.filter(t => t.collapsed).map(t => t.id).sort().join('');
+
+  it.each([
+    ['team', r => r.updateTeam('y', { name: 'renamed' })],
+    ['reorder', r => r.moveTeamDown('x')],
+    ['lane', r => r.addLane('y', 'new')],
+  ])('should_leave_collapsing_alone_on_undo_and_redo_of_a_%s_step', (_, action) => {
+    const { result } = withActions();
+    run(result, action);
+    run(result, r => r.toggleCollapse('x'));
+
+    run(result, r => r.undo.undo());
+    expect(collapsed(result)).toBe('x');
+    run(result, r => r.toggleCollapse('x'));
+    run(result, r => r.undo.redo());
+    expect(collapsed(result)).toBe('');
+  });
+
+  it('should_leave_collapsing_alone_on_restoring_an_entry', () => {
+    const { result } = withActions();
+    run(result, r => r.addTeam('first'));
+    const entry = result.current.history[0];
+    vi.setSystemTime(Date.now() + 1000);
+    run(result, r => r.addTeam('second'));
+    run(result, r => r.toggleCollapse('x'));
+
+    run(result, r => r.undo.restoreToEntry(entry.id));
+
+    expect(result.current.teams).toHaveLength(4);
+    expect(collapsed(result)).toBe('x');
+  });
+
   it('should_not_make_a_step_of_collapsing_or_of_reordering_by_others', () => {
     const { result } = withActions();
     run(result, r => r.toggleCollapse('x'));
     run(result, r => { r.undo.suppressDetection(); r.setTeams(prev => [...prev].reverse()); });
 
     expect(result.current.undo.canUndo).toBe(false);
+  });
+});
+
+describe('useProjectStore — change of others not rendered yet', () => {
+  beforeEach(() => { vi.useFakeTimers(); });
+  afterEach(() => { vi.useRealTimers(); });
+
+  const WEEK = 100;
+  const run = (result, fn) => {
+    act(() => { fn(result.current); });
+    act(() => { vi.advanceTimersByTime(900); });
+  };
+  const render = () => {
+    const containerRef = { current: document.createElement('div') };
+    const rendered = renderHook(() => {
+      const store = useProjectStore();
+      const drag = useDragDrop({
+        ...store, containerRef, weeksShown: 10, containerWidth: 1000, ROW_HEIGHT: 36, ROW_GAP: 8,
+      });
+      return { ...store, drag };
+    });
+    act(() => { vi.advanceTimersByTime(900); });
+    act(() => {
+      rendered.result.current.suppressDetection();
+      rendered.result.current.setTeams([{ id: 'x', name: 'x', lanes: [] }]);
+      rendered.result.current.setTasks([task('a', { title: 'A' }), task('b', { title: 'B' })]);
+    });
+    run(rendered.result, r => r.updateTask('a', { title: 'A2' }));
+    return rendered;
+  };
+
+  // As Cloud sync applies a remote event, rendered only after what follows
+  const theirs = (store) => {
+    store.suppressDetection(() => {
+      store.setTasks(prev => [...prev.map(t => (t.id === 'b' ? { ...t, title: 'theirs' } : t)), task('r', { title: 'R' })]);
+    });
+    store.suppressDetection(() => { store.setProjectTitle('their title'); });
+  };
+  // As Cloud sync did it before: the flag stays until the next render
+  const theirsFlagged = (store) => {
+    store.suppressDetection();
+    store.setTasks(prev => [...prev.map(t => (t.id === 'b' ? { ...t, title: 'theirs' } : t)), task('r', { title: 'R' })]);
+    store.setProjectTitle('their title');
+  };
+  const titles = (result) => result.current.tasks.map(t => t.title);
+  const expectTheirs = (result) => {
+    expect(titles(result)).toEqual(expect.arrayContaining(['theirs', 'R']));
+    expect(result.current.projectTitle).toBe('their title');
+    expect(result.current.history.map(e => e.entityId)).not.toContain('r');
+    expect(result.current.history.map(e => e.entityType)).not.toContain('project');
+  };
+
+  const drop = (result) => {
+    hover.target = { teamId: null, insertIndex: 0 };
+    const mouse = (name) => { window.dispatchEvent(new MouseEvent(name, { clientX: WEEK })); };
+    act(() => result.current.drag.handleMouseDown(
+      { clientX: 0, clientY: 0, stopPropagation: () => {}, preventDefault: () => {} },
+      result.current.tasks.find(t => t.id === 'a'), 'move', [],
+    ));
+    act(() => { mouse('mousemove'); });
+    return () => mouse('mouseup');
+  };
+
+  describe.each([['automatic update', theirs], ['flagged update', theirsFlagged]])('%s', (_, others) => {
+    it.each([
+      ['task_action', r => r.addTask('new', new Date('2026-01-05'))],
+      ['deleting_a_task', r => r.deleteTask('a')],
+      ['team_action', r => r.addTeam('new')],
+      ['deleting_a_team', r => r.deleteTeam('x')],
+    ])('should_keep_it_apart_from_a_%s', (_name, action) => {
+      const { result } = render();
+      const before = result.current.tasks;
+
+      run(result, r => { others(r); action(r); });
+
+      expectTheirs(result);
+      expect(result.current.undoDepth).toBe(2);
+      run(result, r => r.undo());
+      expectTheirs(result);
+      expect(titles(result).slice(0, 2)).toEqual(before.map(t => (t.id === 'b' ? 'theirs' : t.title)));
+      expect(result.current.tasks).toHaveLength(3);
+    });
+
+    it('should_keep_it_apart_from_undo_and_redo', () => {
+      const { result } = render();
+
+      run(result, r => { others(r); r.undo(); });
+      expectTheirs(result);
+      expect(titles(result)).toEqual(['A', 'theirs', 'R']);
+      expect(result.current.undoDepth).toBe(0);
+
+      run(result, r => {
+        r.suppressDetection(() => r.setTasks(prev => prev.map(t => (t.id === 'r' ? { ...t, color: 'red' } : t))));
+        r.redo();
+      });
+      expectTheirs(result);
+      expect(titles(result)).toEqual(['A2', 'theirs', 'R']);
+      expect(result.current.tasks[2].color).toBe('red');
+      expect(result.current.undoDepth).toBe(1);
+    });
+
+    it('should_keep_it_apart_from_a_drop', () => {
+      const { result } = render();
+      const release = drop(result);
+
+      run(result, r => { others(r); release(); });
+
+      expectTheirs(result);
+      expect(result.current.undoDepth).toBe(2);
+      expect(result.current.tasks.find(t => t.id === 'a').startDate).not.toBe('2026-01-05');
+      run(result, r => r.undo());
+      expectTheirs(result);
+      expect(result.current.tasks.find(t => t.id === 'a').startDate).toBe('2026-01-05');
+    });
+  });
+
+  it.each([
+    ['after_it', (r, own) => { theirs(r); own(); }],
+    ['between_two', (r, own) => { theirs(r); own(); r.suppressDetection(() => r.setTasks(prev => [...prev, task('r2')])); }],
+  ])('should_record_an_own_change_made_in_the_same_batch_%s', (_, batch) => {
+    const { result } = render();
+
+    run(result, r => batch(r, () => r.updateTask('a', { color: 'red' })));
+
+    expect(result.current.undoDepth).toBe(2);
+    run(result, r => r.undo());
+    expectTheirs(result);
+    expect(result.current.tasks[0]).toMatchObject({ title: 'A2', color: 'blue' });
   });
 });
