@@ -427,6 +427,8 @@ const App = ({ auth, sbProject, theme, onThemeChange, isCloudAvailable, isCloudA
       exportProject(withHistory ? history : undefined);
     } else if (action === 'newFile') {
       setIncludeHistoryInFile(withHistory);
+      // The new array triggers the save that puts the log into the file, which marks the choice
+      if (withHistory) setHistory(prev => [...prev]);
     }
   };
 

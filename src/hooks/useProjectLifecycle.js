@@ -23,12 +23,13 @@ export const useProjectLifecycle = (deps) => {
     setUnassignedCollapsed(data.unassignedGroupCollapsed || false);
   }, [setViewStartDate, setWeeksShown, setUnassignedCollapsed]);
 
-  const newProject = useCallback(async (storageType) => {
-    const id = crypto.randomUUID();
+  // Returns false when the file picker was cancelled, else the file handle of a file project or true
+  const newProject = useCallback(async (storageType, id = crypto.randomUUID()) => {
+    let handle = null;
 
     if (storageType === 'fileSystem') {
       try {
-        const handle = await window.showSaveFilePicker({ suggestedName: 'planung.json' });
+        handle = await window.showSaveFilePicker({ suggestedName: 'planung.json' });
         setFileHandle(handle);
       } catch {
         return false;
@@ -47,7 +48,7 @@ export const useProjectLifecycle = (deps) => {
     setWeeksShown(12);
     setUnassignedCollapsed(false);
     if (setHistory) setHistory([]);
-    return true;
+    return handle || true;
   }, [t, setFileHandle, replaceProject, setViewStartDate, setWeeksShown, setUnassignedCollapsed, setHistory]);
 
   const openProject = useCallback((idToLoad) => {
