@@ -233,3 +233,27 @@ test('should_not_trigger_app_undo_when_ctrl_z_pressed_inside_notes_editor', asyn
   // Assert — the task still exists (app-level undo was NOT triggered)
   await expect(page.locator('[data-task-id]')).toHaveCount(1);
 });
+
+test('should_undo_and_redo_team_reorder_when_ctrl_z_pressed', async ({ page }) => {
+  // Arrange
+  await setupProject(page);
+  for (const name of ['Alpha', 'Beta']) {
+    await page.locator('[data-testid="add-team-btn"]').click();
+    await page.locator('[data-testid="add-team-input"]').fill(name);
+    await page.locator('[data-testid="add-team-submit"]').click();
+  }
+  const teamNames = page.locator('[data-team-id] [data-testid="team-name"]');
+  await expect(teamNames).toHaveText(['Alpha', 'Beta', /.+/]);
+  await waitForUndoReady(page, 2);
+
+  // Act
+  await page.locator('[data-testid^="team-down-"]').first().click();
+  await expect(teamNames).toHaveText(['Beta', 'Alpha', /.+/]);
+  await waitForUndoReady(page, 3);
+  await page.keyboard.press('Control+z');
+
+  // Assert
+  await expect(teamNames).toHaveText(['Alpha', 'Beta', /.+/]);
+  await page.keyboard.press('Control+y');
+  await expect(teamNames).toHaveText(['Beta', 'Alpha', /.+/]);
+});

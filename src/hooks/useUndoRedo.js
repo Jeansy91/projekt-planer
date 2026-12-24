@@ -7,7 +7,7 @@ const DEBOUNCE_MS = 800;
 
 export const useUndoRedo = (tasks, teams, setTasks, setTeams, projectId, projectTitle, setProjectTitle, setHistory, user, onHistoryCommit, onHistoryDelete, historyRef) => {
   // A step: {beforeSnapshot, afterSnapshot, entries}, snapshots = {tasks, teams, title}.
-  // The two differ by the own change of the step only.
+  // The two differ by the own change of the step only. Reordering has no entries.
   const undoMetaRef = useRef([]);
   // Steps taken back, most recent last
   const redoStackRef = useRef([]);
@@ -34,7 +34,7 @@ export const useUndoRedo = (tasks, teams, setTasks, setTeams, projectId, project
   useEffect(() => { onHistoryCommitRef.current = onHistoryCommit; }, [onHistoryCommit]);
   useEffect(() => { onHistoryDeleteRef.current = onHistoryDelete; }, [onHistoryDelete]);
 
-  // An own change without a history entry (collapsing, reordering) belongs to
+  // An own change that is no step (collapsing) belongs to
   // the state the neighboring steps lead to, so Undo and Redo still take it along.
   const foldIntoSteps = useCallback((from, to) => {
     if (from.tasks === to.tasks && from.teams === to.teams && from.title === to.title) return;
@@ -47,22 +47,22 @@ export const useUndoRedo = (tasks, teams, setTasks, setTeams, projectId, project
     redoStackRef.current = fold(redoStackRef.current, 'beforeSnapshot');
   }, []);
 
-  const commitChanges = useCallback((snap, currentTasks, currentTeams, currentTitle) => {
+  const commitChanges = useCallback((snap, currentTasks, currentTeams, currentTitle, { isReorder = false } = {}) => {
     const next = { tasks: currentTasks, teams: currentTeams, title: currentTitle };
     const rawEntries = detectChanges(snap, next, { projectId });
-    if (rawEntries.length === 0) {
+    if (rawEntries.length === 0 && !isReorder) {
       foldIntoSteps(snap, next);
       return;
     }
 
     const newEntries = stampEntries(rawEntries, { userId: user?.id || null });
 
-    setHistory(prev => [...newEntries, ...prev].slice(0, MAX_HISTORY));
+    if (newEntries.length) setHistory(prev => [...newEntries, ...prev].slice(0, MAX_HISTORY));
     undoMetaRef.current = [...undoMetaRef.current, { beforeSnapshot: snap, afterSnapshot: next, entries: newEntries }].slice(-MAX_UNDO);
     redoStackRef.current = [];
     setVersion(v => v + 1);
 
-    onHistoryCommitRef.current?.(projectId, newEntries);
+    if (newEntries.length) onHistoryCommitRef.current?.(projectId, newEntries);
     return newEntries;
   }, [setHistory, user, projectId, foldIntoSteps]);
 
@@ -93,11 +93,11 @@ export const useUndoRedo = (tasks, teams, setTasks, setTeams, projectId, project
     historySnapshotRef.current = { tasks: newTasks, teams: currentTeams, title: currentTitle };
   }, [commitChanges]);
 
-  const commitTeamsDirect = useCallback((newTeams) => {
+  const commitTeamsDirect = useCallback((newTeams, options) => {
     const snap = historySnapshotRef.current;
     if (!snap.tasks) return;
     const currentTitle = projectTitleRef.current;
-    commitChanges(snap, tasksRef.current, newTeams, currentTitle);
+    commitChanges(snap, tasksRef.current, newTeams, currentTitle, options);
     teamsRef.current = newTeams;
     historySnapshotRef.current = { tasks: tasksRef.current, teams: newTeams, title: currentTitle };
   }, [commitChanges]);
@@ -208,8 +208,10 @@ export const useUndoRedo = (tasks, teams, setTasks, setTeams, projectId, project
     redoStackRef.current = [...redoStackRef.current, step];
 
     const entryIds = new Set(step.entries.map(e => e.id));
-    setHistory(prev => prev.filter(e => !entryIds.has(e.id)));
-    onHistoryDeleteRef.current?.([...entryIds]);
+    if (entryIds.size) {
+      setHistory(prev => prev.filter(e => !entryIds.has(e.id)));
+      onHistoryDeleteRef.current?.([...entryIds]);
+    }
 
     applyStep(step.afterSnapshot, step.beforeSnapshot);
   }, [setHistory, flushPending, applyStep]);
@@ -225,8 +227,10 @@ export const useUndoRedo = (tasks, teams, setTasks, setTeams, projectId, project
     redoStackRef.current = stack.slice(0, -1);
     undoMetaRef.current = [...undoMetaRef.current, step];
 
-    setHistory(prev => [...step.entries, ...prev]);
-    onHistoryCommitRef.current?.(projectId, step.entries);
+    if (step.entries.length) {
+      setHistory(prev => [...step.entries, ...prev]);
+      onHistoryCommitRef.current?.(projectId, step.entries);
+    }
 
     applyStep(step.beforeSnapshot, step.afterSnapshot);
   }, [setHistory, projectId, flushPending, applyStep]);
