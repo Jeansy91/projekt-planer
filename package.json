@@ -1,7 +1,7 @@
 {
   "name": "projekt-planer",
   "private": true,
-  "version": "4.6.19",
+  "version": "4.6.20",
   "description": "Interactive project planner with Gantt chart and swimlane view",
   "license": "AGPL-3.0-or-later",
   "repository": {
