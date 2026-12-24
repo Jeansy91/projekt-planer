@@ -244,3 +244,100 @@ describe('useUndoRedo — restoring a stored action with several entries', () =>
     expect(result.current.undo.canRestoreEntry('e2a')).toBe(false);
   });
 });
+
+describe('useUndoRedo — changes of others', () => {
+  beforeEach(() => { vi.useFakeTimers(); });
+  afterEach(() => { vi.useRealTimers(); });
+
+  const edit = (result, id, updates) => {
+    act(() => { result.current.setTasks(prev => prev.map(t => (t.id === id ? { ...t, ...updates } : t))); });
+    act(() => { vi.advanceTimersByTime(900); });
+  };
+  // As Cloud sync applies a remote event
+  const remote = (result, update) => {
+    act(() => {
+      result.current.undo.suppressDetection();
+      result.current.setTasks(update);
+    });
+  };
+  const change = (id, updates) => prev => prev.map(t => (t.id === id ? { ...t, ...updates } : t));
+  const fields = (result) => result.current.tasks.map(t => `${t.id}:${t.title}:${t.color}`);
+
+  it('should_keep_changes_of_others_across_undo_and_redo_of_several_steps', () => {
+    const { result } = setup({ initialTasks: [task('a', { title: 'A' }), task('b', { title: 'B' })] });
+    edit(result, 'a', { title: 'A2' });
+    remote(result, change('b', { title: 'theirs' }));
+    edit(result, 'a', { color: 'red' });
+    remote(result, prev => [...prev, task('r', { title: 'R' })]);
+
+    act(() => { result.current.undo.undo(); });
+    expect(fields(result)).toEqual(['a:A2:blue', 'b:theirs:blue', 'r:R:blue']);
+    remote(result, change('a', { notes: 'theirs' }));
+    act(() => { result.current.undo.undo(); });
+    expect(fields(result)).toEqual(['a:A:blue', 'b:theirs:blue', 'r:R:blue']);
+    act(() => { result.current.undo.redo(); });
+    act(() => { result.current.undo.redo(); });
+
+    expect(fields(result)).toEqual(['a:A2:red', 'b:theirs:blue', 'r:R:blue']);
+    expect(result.current.tasks[0].notes).toBe('theirs');
+    expect(result.current.history).toHaveLength(2);
+    expect(result.current.undo.undoDepth).toBe(2);
+    expect(result.current.undo.canRedo).toBe(false);
+  });
+
+  it('should_not_take_back_a_change_of_others_that_arrived_while_the_own_one_was_pending', () => {
+    const { result } = setup({ initialTasks: [task('a', { title: 'A' })] });
+    act(() => { result.current.setTasks([task('a', { title: 'A2' })]); });
+    remote(result, change('a', { color: 'red' }));
+
+    act(() => { result.current.undo.undo(); });
+    expect(fields(result)).toEqual(['a:A:red']);
+    act(() => { result.current.undo.redo(); });
+    expect(fields(result)).toEqual(['a:A2:red']);
+  });
+
+  it('should_use_up_a_step_others_have_overwritten_and_record_the_next_change', () => {
+    const { result } = setup({ initialTasks: [task('a', { title: 'A' })] });
+    edit(result, 'a', { title: 'A2' });
+    remote(result, change('a', { title: 'theirs' }));
+
+    act(() => { result.current.undo.undo(); });
+    expect(fields(result)).toEqual(['a:theirs:blue']);
+    expect(result.current.history).toHaveLength(0);
+    expect(result.current.undo.canUndo).toBe(false);
+    expect(result.current.undo.canRedo).toBe(true);
+
+    edit(result, 'a', { title: 'mine' });
+    expect(result.current.undo.undoDepth).toBe(1);
+    act(() => { result.current.undo.undo(); });
+    expect(fields(result)).toEqual(['a:theirs:blue']);
+  });
+
+  it('should_undo_two_steps_at_once_on_top_of_a_change_of_others', () => {
+    const { result } = setup({ initialTasks: [task('a', { title: 'A' })] });
+    edit(result, 'a', { title: 'A2' });
+    edit(result, 'a', { title: 'A3' });
+    remote(result, change('a', { color: 'red' }));
+
+    act(() => { result.current.undo.undo(); result.current.undo.undo(); });
+
+    expect(fields(result)).toEqual(['a:A:red']);
+  });
+
+  it('should_take_back_an_unrecorded_own_change_along_with_the_step_before_it', () => {
+    const { result } = setup({
+      initialTasks: [task('a', { title: 'A' })],
+      initialTeams: [{ id: 'x', name: 'x' }, { id: 'y', name: 'y' }],
+    });
+    edit(result, 'a', { title: 'A2' });
+    // Reordering Teams records nothing
+    act(() => { result.current.setTeams(prev => [...prev].reverse()); });
+    act(() => { vi.advanceTimersByTime(900); });
+    remote(result, change('a', { color: 'red' }));
+
+    act(() => { result.current.undo.undo(); });
+
+    expect(result.current.teams.map(t => t.id)).toEqual(['x', 'y']);
+    expect(fields(result)).toEqual(['a:A:red']);
+  });
+});

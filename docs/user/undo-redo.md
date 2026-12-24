@@ -24,6 +24,14 @@ Not tracked:
 - Navigation position (current week)
 - Collapsing/expanding teams
 
+## Shared projects
+
+Undo and Redo only affect your own change. What others have changed in the meantime stays:
+
+- A field somebody else changed after you keeps their value.
+- A task, team or lane you deleted comes back, one you created disappears, even if others have edited it.
+- Undoing an edit does not bring back something others have deleted.
+
 ## Persistent history
 
 The undo history is saved along with the project in LocalStorage or in the cloud. When closing and reopening the app, the history remains available.

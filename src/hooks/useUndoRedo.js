@@ -1,13 +1,15 @@
 import { useRef, useCallback, useState, useEffect } from 'react';
 import { commitStartIndex, detectChanges, reconstructStateAt, stampEntries, MAX_HISTORY } from '../utils/historyCore';
+import { applyChange } from '../utils/undoMerge';
 
 const MAX_UNDO = 50;
 const DEBOUNCE_MS = 800;
 
 export const useUndoRedo = (tasks, teams, setTasks, setTeams, projectId, projectTitle, setProjectTitle, setHistory, user, onHistoryCommit, onHistoryDelete, historyRef) => {
-  // Undo metadata: [{beforeSnapshot: {tasks, teams, title}, entries: [...historyEntries]}]
+  // A step: {beforeSnapshot, afterSnapshot, entries}, snapshots = {tasks, teams, title}.
+  // The two differ by the own change of the step only.
   const undoMetaRef = useRef([]);
-  // Redo stack: [{afterSnapshot: {tasks, teams, title}, entries: [...historyEntries]}]
+  // Steps taken back, most recent last
   const redoStackRef = useRef([]);
 
   const skipDetectionRef = useRef(false);
@@ -32,20 +34,37 @@ export const useUndoRedo = (tasks, teams, setTasks, setTeams, projectId, project
   useEffect(() => { onHistoryCommitRef.current = onHistoryCommit; }, [onHistoryCommit]);
   useEffect(() => { onHistoryDeleteRef.current = onHistoryDelete; }, [onHistoryDelete]);
 
+  // An own change without a history entry (collapsing, reordering) belongs to
+  // the state the neighboring steps lead to, so Undo and Redo still take it along.
+  const foldIntoSteps = useCallback((from, to) => {
+    if (from.tasks === to.tasks && from.teams === to.teams && from.title === to.title) return;
+    const fold = (stack, key) => {
+      const step = stack[stack.length - 1];
+      if (!step) return stack;
+      return [...stack.slice(0, -1), { ...step, [key]: applyChange(step[key], from, to, { force: true }) }];
+    };
+    undoMetaRef.current = fold(undoMetaRef.current, 'afterSnapshot');
+    redoStackRef.current = fold(redoStackRef.current, 'beforeSnapshot');
+  }, []);
+
   const commitChanges = useCallback((snap, currentTasks, currentTeams, currentTitle) => {
-    const rawEntries = detectChanges(snap, { tasks: currentTasks, teams: currentTeams, title: currentTitle }, { projectId });
-    if (rawEntries.length === 0) return;
+    const next = { tasks: currentTasks, teams: currentTeams, title: currentTitle };
+    const rawEntries = detectChanges(snap, next, { projectId });
+    if (rawEntries.length === 0) {
+      foldIntoSteps(snap, next);
+      return;
+    }
 
     const newEntries = stampEntries(rawEntries, { userId: user?.id || null });
 
     setHistory(prev => [...newEntries, ...prev].slice(0, MAX_HISTORY));
-    undoMetaRef.current = [...undoMetaRef.current, { beforeSnapshot: snap, entries: newEntries }].slice(-MAX_UNDO);
+    undoMetaRef.current = [...undoMetaRef.current, { beforeSnapshot: snap, afterSnapshot: next, entries: newEntries }].slice(-MAX_UNDO);
     redoStackRef.current = [];
     setVersion(v => v + 1);
 
     onHistoryCommitRef.current?.(projectId, newEntries);
     return newEntries;
-  }, [setHistory, user, projectId]);
+  }, [setHistory, user, projectId, foldIntoSteps]);
 
   const flushPending = useCallback(() => {
     if (!debounceRef.current) return;
@@ -155,59 +174,62 @@ export const useUndoRedo = (tasks, teams, setTasks, setTeams, projectId, project
   useEffect(() => { flushOnLeaveRef.current = flushOnLeave; }, [flushOnLeave]);
   useEffect(() => () => flushOnLeaveRef.current(), []);
 
-  const undo = useCallback(() => {
-    flushPending();
-
-    const meta = undoMetaRef.current;
-    if (meta.length === 0) return;
-
-    const { beforeSnapshot, entries } = meta[meta.length - 1];
-    undoMetaRef.current = meta.slice(0, -1);
-
-    const entryIds = new Set(entries.map(e => e.id));
-    redoStackRef.current = [...redoStackRef.current, {
-      afterSnapshot: { tasks: tasksRef.current, teams: teamsRef.current, title: projectTitleRef.current },
-      entries,
-    }];
-
-    setHistory(prev => prev.filter(e => !entryIds.has(e.id)));
-    onHistoryDeleteRef.current?.([...entryIds]);
-
-    skipDetectionRef.current = true;
-    setTasks(beforeSnapshot.tasks);
-    setTeams(beforeSnapshot.teams);
-    if (beforeSnapshot.title != null) setProjectTitle(beforeSnapshot.title);
-    setVersion(v => v + 1);
-  }, [setTasks, setTeams, setProjectTitle, setHistory, flushPending]);
-
-  const redo = useCallback(() => {
-    const stack = redoStackRef.current;
-    if (stack.length === 0) return;
-
-    const { afterSnapshot, entries } = stack[stack.length - 1];
-    redoStackRef.current = stack.slice(0, -1);
-
-    undoMetaRef.current = [...undoMetaRef.current, {
-      beforeSnapshot: { tasks: tasksRef.current, teams: teamsRef.current, title: projectTitleRef.current },
-      entries,
-    }];
-
-    setHistory(prev => [...entries, ...prev]);
-    onHistoryCommitRef.current?.(projectId, entries);
-
-    skipDetectionRef.current = true;
-    setTasks(afterSnapshot.tasks);
-    setTeams(afterSnapshot.teams);
-    if (afterSnapshot.title != null) setProjectTitle(afterSnapshot.title);
-    setVersion(v => v + 1);
-  }, [setTasks, setTeams, setProjectTitle, setHistory, projectId]);
-
   // Call together with the automatic update. The counter runs the detection even
   // if that update changes nothing, so the flag never swallows a later change.
   const suppressDetection = useCallback(() => {
     skipDetectionRef.current = true;
     setSuppressions(n => n + 1);
   }, []);
+
+  // Take the change `from` → `to` over into the current state.
+  const applyStep = useCallback((from, to) => {
+    const next = applyChange(
+      { tasks: tasksRef.current, teams: teamsRef.current, title: projectTitleRef.current }, from, to);
+    tasksRef.current = next.tasks;
+    teamsRef.current = next.teams;
+    projectTitleRef.current = next.title;
+    historySnapshotRef.current = next;
+    // Nothing may be left to change, hence the counter.
+    suppressDetection();
+    setTasks(next.tasks);
+    setTeams(next.teams);
+    if (next.title != null) setProjectTitle(next.title);
+    setVersion(v => v + 1);
+  }, [setTasks, setTeams, setProjectTitle, suppressDetection]);
+
+  const undo = useCallback(() => {
+    flushPending();
+
+    const meta = undoMetaRef.current;
+    if (meta.length === 0) return;
+
+    const step = meta[meta.length - 1];
+    undoMetaRef.current = meta.slice(0, -1);
+    redoStackRef.current = [...redoStackRef.current, step];
+
+    const entryIds = new Set(step.entries.map(e => e.id));
+    setHistory(prev => prev.filter(e => !entryIds.has(e.id)));
+    onHistoryDeleteRef.current?.([...entryIds]);
+
+    applyStep(step.afterSnapshot, step.beforeSnapshot);
+  }, [setHistory, flushPending, applyStep]);
+
+  const redo = useCallback(() => {
+    // A pending change is a new edit and ends Redo
+    flushPending();
+
+    const stack = redoStackRef.current;
+    if (stack.length === 0) return;
+
+    const step = stack[stack.length - 1];
+    redoStackRef.current = stack.slice(0, -1);
+    undoMetaRef.current = [...undoMetaRef.current, step];
+
+    setHistory(prev => [...step.entries, ...prev]);
+    onHistoryCommitRef.current?.(projectId, step.entries);
+
+    applyStep(step.beforeSnapshot, step.afterSnapshot);
+  }, [setHistory, projectId, flushPending, applyStep]);
 
   const restoreToEntry = useCallback((entryId) => {
     flushPending();

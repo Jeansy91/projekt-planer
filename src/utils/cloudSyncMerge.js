@@ -35,7 +35,7 @@ export const isReordered = (base, local) => {
 };
 
 // The order of one side, with what only the other side knows at its index there.
-const orderItems = (primary, secondary, items) => {
+export const orderItems = (primary, secondary, items) => {
   const result = primary.filter(x => items.has(x.id)).map(x => items.get(x.id));
   const placed = new Set(result.map(x => x.id));
   secondary.forEach((x, i) => {
