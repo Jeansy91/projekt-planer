@@ -74,18 +74,28 @@ export const diffTeamsAndLanes = (prev, current) => {
 export const BULK_DELETE_RATIO = 0.5;
 export const BULK_DELETE_MIN = 3;
 
+// Lanes that go with their Team are left out of the Lane check: the removed ones
+// of the Teams that stay, and how many Lanes those Teams had.
+export const laneRemovals = (diff, prevTeams) => {
+  const gone = new Set(diff.removedTeams.map(t => t.id));
+  return {
+    removed: diff.removedLanes.filter(l => !gone.has(l.teamId)),
+    total: prevTeams.filter(t => !gone.has(t.id)).reduce((sum, t) => sum + (t.lanes?.length || 0), 0),
+  };
+};
+
 export const isSuspiciousBulkDelete = (diff, prevTeams) => {
   const prevTeamCount = prevTeams.length;
-  const prevLaneCount = prevTeams.reduce((sum, t) => sum + (t.lanes?.length || 0), 0);
+  const lanes = laneRemovals(diff, prevTeams);
 
   const teamWipe = diff.removedTeams.length >= BULK_DELETE_MIN
     && prevTeamCount > 0
     && diff.removedTeams.length / prevTeamCount >= BULK_DELETE_RATIO
     && diff.addedTeams.length === 0;
 
-  const laneWipe = diff.removedLanes.length >= BULK_DELETE_MIN
-    && prevLaneCount > 0
-    && diff.removedLanes.length / prevLaneCount >= BULK_DELETE_RATIO
+  const laneWipe = lanes.removed.length >= BULK_DELETE_MIN
+    && lanes.total > 0
+    && lanes.removed.length / lanes.total >= BULK_DELETE_RATIO
     && diff.addedLanes.length === 0;
 
   return teamWipe || laneWipe;

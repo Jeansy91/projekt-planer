@@ -2,7 +2,7 @@ import { fromDbTask, toDbTask, toDbTeam } from '../data/supabaseMappers';
 import { createPendingFlushRegistry } from './pendingFlushRegistry';
 import {
   BULK_DELETE_MIN, BULK_DELETE_RATIO, collectLanes, diffTasks, diffTeamsAndLanes, fingerprint,
-  isSuspiciousBulkDelete, stripLanesAndCollapsed,
+  isSuspiciousBulkDelete, laneRemovals, stripLanesAndCollapsed,
 } from './cloudSyncCore';
 import {
   applyLaneChange, applyToSnapshot, dropMissingReferences, isReordered, mergeRemote, mergeTasks, mergeTeams,
@@ -146,8 +146,10 @@ const createProjectSync = ({
     const ids = (list) => list.map(x => x.id);
     if (isSuspiciousBulkDelete({ ...diff, removedLanes: [] }, prev)) {
       refused.push({ kind: 'teams', total: prev.length, teams: ids(diff.removedTeams), lanes: ids(diff.removedLanes) });
-    } else if (isSuspiciousBulkDelete({ ...diff, removedTeams: [] }, prev)) {
-      refused.push({ kind: 'lanes', total: collectLanes(prev).size, teams: [], lanes: ids(diff.removedLanes) });
+    } else if (isSuspiciousBulkDelete(diff, prev)) {
+      // Not the Teams, so the Lanes. Those of removed Teams go with their Team.
+      const { removed, total } = laneRemovals(diff, prev);
+      refused.push({ kind: 'lanes', total, teams: [], lanes: ids(removed) });
     }
     if (isSuspiciousBulkDelete(diff, prev)) {
       console.warn('[CloudSync] Refusing suspicious bulk delete:',
@@ -655,6 +657,7 @@ const createProjectSync = ({
     if (unsaved) return;
     sentState.set(key, title);
     if (latest.title !== null) latest.title = title;
+    suppressDetection?.();
     mutators.applyTitle(title);
   };
 

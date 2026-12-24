@@ -1434,3 +1434,68 @@ describe('cloudSyncCoordinator — cascade events of an own delete', () => {
     expect(mutators.state().tasks[0].teamId).toBe(null);
   });
 });
+
+describe('cloudSyncCoordinator — lanes of a deleted team', () => {
+  useQuietFakeTimers();
+
+  const lanes = (...ids) => ids.map(id => mkLane(id));
+
+  it('should_delete_a_team_that_holds_most_of_the_lanes', async () => {
+    const teams = [mkTeam('t1', { lanes: lanes('a', 'b', 'c') }), mkTeam('t2', { lanes: lanes('d') })];
+    const { sbProject, onSaveResult, edit } = makeApp({ teams });
+    edit('team', [teams[1]]);
+    await settle();
+
+    expect(written(sbProject.removeTeam)).toEqual(['t1']);
+    expect(written(sbProject.removeLane)).toEqual(['a', 'b', 'c']);
+    expect(onSaveResult).toHaveBeenLastCalledWith(true);
+  });
+
+  it('should_still_refuse_a_lane_wipe_of_a_remaining_team_and_release_it_when_most_lanes_are_back', async () => {
+    const teams = [mkTeam('t1', { lanes: lanes('a', 'b', 'c') }), mkTeam('t2', { lanes: lanes('d', 'e', 'f', 'g') })];
+    const { sbProject, onSaveResult, edit } = makeApp({ teams });
+    edit('team', [mkTeam('t2', { lanes: lanes('g') })]);
+    await settle();
+
+    expect(written(sbProject.removeTeam)).toEqual(['t1']);
+    expect(written(sbProject.removeLane)).toEqual(['a', 'b', 'c']);
+    expect(onSaveResult).toHaveBeenLastCalledWith(false);
+
+    edit('team', [mkTeam('t2', { lanes: lanes('d', 'e', 'g') })]);
+    await settle();
+
+    expect(written(sbProject.removeLane)).toContain('f');
+    expect(onSaveResult).toHaveBeenLastCalledWith(true);
+  });
+});
+
+describe('cloudSyncCoordinator — remote project rename', () => {
+  const setup = () => {
+    const mutators = makeInMemoryMutators();
+    const suppressDetection = vi.fn();
+    const coord = createCloudSyncCoordinator({ sbProject: makeStubProject(), mutators, suppressDetection });
+    coord.setProjectId('P1');
+    mutators.seed({ title: 'Title' });
+    coord.noteLocalChange('title', 'Title');
+    const rename = (title) => coord.onRemoteEvent('project', { eventType: 'UPDATE', project: { title } });
+    return { coord, mutators, suppressDetection, rename };
+  };
+
+  it('should_keep_a_remote_rename_out_of_the_undo_history', () => {
+    const { mutators, suppressDetection, rename } = setup();
+    rename('Theirs');
+
+    expect(mutators.state().title).toBe('Theirs');
+    expect(suppressDetection).toHaveBeenCalledTimes(1);
+  });
+
+  it('should_not_suppress_detection_for_a_dropped_project_event', () => {
+    const { coord, suppressDetection, rename } = setup();
+    rename('Title');
+    coord.noteLocalChange('title', 'Mine');
+    rename('Theirs');
+
+    expect(suppressDetection).not.toHaveBeenCalled();
+    coord.dispose();
+  });
+});

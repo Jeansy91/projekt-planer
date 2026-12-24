@@ -126,6 +126,13 @@ describe('isSuspiciousBulkDelete', () => {
     expect(isSuspiciousBulkDelete(diff, prev)).toBe(true);
   });
 
+  it('should_not_count_the_lanes_of_removed_teams', () => {
+    const prev = [{ id: 't1', lanes: [{}, {}, {}] }, { id: 't2', lanes: [{}] }];
+    const lanes = [{ teamId: 't1' }, { teamId: 't1' }, { teamId: 't1' }];
+    const diff = { removedTeams: [{ id: 't1' }], addedTeams: [], removedLanes: lanes, addedLanes: [] };
+    expect(isSuspiciousBulkDelete(diff, prev)).toBe(false);
+  });
+
   it('should_return_false_for_empty_diff', () => {
     const diff = { removedTeams: [], addedTeams: [], removedLanes: [], addedLanes: [] };
     expect(isSuspiciousBulkDelete(diff, mkTeams(10))).toBe(false);
