@@ -4,6 +4,7 @@ import SwimlaneView from './SwimlaneView';
 import TaskBarContent from './TaskBarContent';
 import { useTranslation } from 'react-i18next';
 import { TASK_INSET, taskBarStyle, taskBarTextClass } from '../utils/constants';
+import { sortByPosition } from '../utils/taskFilters';
 import { gridInnerWidth, taskBoxPx, isTaskBoxOffScreen } from '../utils/taskRowGeometry';
 import { getTeamIcon } from './dialogs/TeamDetailModal';
 
@@ -150,8 +151,7 @@ const TaskGrid = ({
     <div className="relative pt-2 select-none">
       {groups.map((group, gIdx) => {
         const draggingIds = dragState?.taskIds || [];
-        let groupTasks = getEffectiveTasks({ kind: 'gantt', teamId: group.id ?? null })
-          .slice().sort((a, b) => (a.position ?? 0) - (b.position ?? 0));
+        let groupTasks = sortByPosition(getEffectiveTasks({ kind: 'gantt', teamId: group.id ?? null }));
         const collapsed = group.id === null ? Boolean(group.collapsed) : Boolean(groups.find(g => g.id === group.id)?.collapsed);
 
         if (dragState && dragStartedRef.current && (group.viewMode || 'gantt') === 'gantt') {
