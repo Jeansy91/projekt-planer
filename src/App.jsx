@@ -199,6 +199,7 @@ const App = ({ auth, sbProject, theme, onThemeChange, isCloudAvailable, isCloudA
     setProjectTitle,
     suppressDetection,
     canWrite: projectRole !== 'viewer',
+    viewStartDate: viewStartDateIso,
     onSaveResult: (allSaved) => setSaveStatus(allSaved ? 'idle' : 'error'),
   });
   useProjectViewSave({
@@ -262,6 +263,13 @@ const App = ({ auth, sbProject, theme, onThemeChange, isCloudAvailable, isCloudA
 
   useKeyboardShortcuts(tasks, selectedTaskIds, setSelectedTaskIds, showDeleteConfirm, requestDeleteTasks, handleDuplicate, canEdit, undo, redo);
 
+  // The project route that is shown; null once the page is left
+  const openRouteRef = useRef(null);
+  useEffect(() => {
+    openRouteRef.current = urlProjectId;
+    return () => { openRouteRef.current = null; };
+  }, [urlProjectId]);
+
   const convertingRef = useRef(false);
   const handleConvertToCloud = async () => {
     if (!isCloudAvailable || convertingRef.current) return;
@@ -282,6 +290,9 @@ const App = ({ auth, sbProject, theme, onThemeChange, isCloudAvailable, isCloudA
     }
     convertingRef.current = false;
     setIsConverting(false);
+    // Left meanwhile: stay where the user went. The upload is complete and listed
+    // in the dashboard, the local project is kept as after any conversion.
+    if (openRouteRef.current !== urlProjectId) return;
     if (!result) { setConvertFailed(true); return; }
     const { project, idMap } = result;
 

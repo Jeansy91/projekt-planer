@@ -27,6 +27,7 @@ export const useCloudSync = ({
   suppressDetection,
   onSaveResult,
   canWrite,
+  viewStartDate,
 }) => {
   const setTasksRef = useRef(setTasks);
   const setTeamsRef = useRef(setTeams);
@@ -38,6 +39,8 @@ export const useCloudSync = ({
   useEffect(() => { suppressDetectionRef.current = suppressDetection; }, [suppressDetection]);
   const canWriteRef = useRef(canWrite);
   useEffect(() => { canWriteRef.current = canWrite; }, [canWrite]);
+  const viewStartDateRef = useRef(viewStartDate);
+  useEffect(() => { viewStartDateRef.current = viewStartDate; }, [viewStartDate]);
 
   const coordinatorRef = useRef(null);
   if (coordinatorRef.current === null) {
@@ -51,6 +54,7 @@ export const useCloudSync = ({
       suppressDetection: () => suppressDetectionRef.current?.(),
       onSaveResult,
       canWrite: () => canWriteRef.current,
+      stagingAnchor: () => viewStartDateRef.current,
     });
   }
 

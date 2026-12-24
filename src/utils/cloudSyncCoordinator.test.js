@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { createCloudSyncCoordinator } from './cloudSyncCoordinator';
 import { fromDbTaskChange, toDbTask } from '../data/supabaseMappers';
+import { compactTeamStaging, getStagingTasks } from './staging';
 
 // Stub sbProject — records ops; resolves immediately.
 const makeStubProject = () => {
@@ -881,6 +882,76 @@ describe('cloudSyncCoordinator — refused bulk delete', () => {
   });
 });
 
+describe('cloudSyncCoordinator — deleting a team after a refused lane delete', () => {
+  useQuietFakeTimers();
+
+  const lanes = ['a', 'b', 'c', 'd'].map(id => mkLane(id));
+  const t1 = mkTeam('t1', { lanes });
+  const t2 = mkTeam('t2');
+  const inLane = mkTask('x', { teamId: 't1', laneId: 'a' });
+
+  const refusedLaneDelete = async () => {
+    const app = makeApp({ tasks: [inLane], teams: [t1, t2] });
+    app.edit('team', [{ ...t1, lanes: [lanes[3]] }, t2]);
+    app.edit('task', [{ ...inLane, laneId: null }]);
+    await settle();
+    expect(app.onSaveResult).toHaveBeenLastCalledWith(false);
+    expect(app.sbProject.upsertTask).not.toHaveBeenCalled();
+    return app;
+  };
+
+  it('should_send_the_team_delete_with_its_lanes_and_clear_the_error', async () => {
+    const { sbProject, onSaveResult, edit } = await refusedLaneDelete();
+
+    edit('task', []);
+    edit('team', [t2]);
+    await settle();
+
+    expect(written(sbProject.removeTeam)).toEqual(['t1']);
+    expect(written(sbProject.removeTask)).toEqual(['x']);
+    expect(onSaveResult).toHaveBeenLastCalledWith(true);
+  });
+
+  it('should_send_the_held_task_change_when_the_task_outlives_the_team', async () => {
+    const { sbProject, onSaveResult, edit } = await refusedLaneDelete();
+
+    edit('task', [{ ...inLane, title: 'mine', teamId: null, laneId: null }]);
+    edit('team', [t2]);
+    await settle();
+
+    expect(sbProject.upsertTask.mock.calls.map(c => [c[0].title, c[0].teamId, c[0].laneId])).toEqual([['mine', null, null]]);
+    expect(onSaveResult).toHaveBeenLastCalledWith(true);
+  });
+
+  it('should_keep_the_lanes_of_other_teams_refused', async () => {
+    const other = mkTeam('t3', { lanes: [mkLane('e'), mkLane('f')] });
+    const first = mkTeam('t1', { lanes: [mkLane('a'), mkLane('b')] });
+    const { sbProject, onSaveResult, edit } = makeApp({ teams: [first, other] });
+    edit('team', [{ ...first, lanes: [] }, { ...other, lanes: [] }]);
+    await settle();
+
+    edit('team', [{ ...other, lanes: [] }]);
+    await settle();
+
+    expect(written(sbProject.removeTeam)).toEqual(['t1']);
+    expect(written(sbProject.removeLane)).not.toContain('e');
+    expect(written(sbProject.removeLane)).not.toContain('f');
+    expect(onSaveResult).toHaveBeenLastCalledWith(false);
+  });
+
+  it('should_keep_the_lanes_refused_when_their_team_goes_in_a_refused_delete', async () => {
+    const teams = [t1, t2, mkTeam('t3'), mkTeam('t4')];
+    const { sbProject, onSaveResult, edit } = makeApp({ teams });
+    edit('team', [{ ...t1, lanes: [lanes[3]] }, ...teams.slice(1)]);
+    edit('team', [teams[3]]);
+    await settle();
+
+    expect(sbProject.removeTeam).not.toHaveBeenCalled();
+    expect(sbProject.removeLane).not.toHaveBeenCalled();
+    expect(onSaveResult).toHaveBeenLastCalledWith(false);
+  });
+});
+
 describe('cloudSyncCoordinator — lane order on remote events', () => {
   useQuietFakeTimers();
 
@@ -1497,5 +1568,181 @@ describe('cloudSyncCoordinator — remote project rename', () => {
 
     expect(suppressDetection).not.toHaveBeenCalled();
     coord.dispose();
+  });
+});
+
+// Two users on one DB. Each packs the Staging rows from the own View, as App does
+// when the View or the Teams change (ADR 0002: the View is per user).
+describe('cloudSyncCoordinator — staging rows of two Views', () => {
+  useQuietFakeTimers();
+
+  const week = (n) => new Date(2026, 0, 5 + 7 * n).toISOString();
+  const staged = (id, n, extra = {}) => mkTask(id, { teamId: 't1', startDate: week(n), ...extra });
+  const swimlane = mkTeam('t1', { viewMode: 'swimlane', lanes: [mkLane('l1')] });
+
+  const makeDb = (tasks) => {
+    const rows = new Map(tasks.map(t => [t.id, { ...t }]));
+    const users = [];
+    const writes = [];
+    const emit = (kind, event) => users.forEach(u => setTimeout(() => u.coord.onRemoteEvent(kind, structuredClone(event)), 10));
+    const snapshot = () => ({ tasks: [...rows.values()].map(t => ({ ...t })), teams: [structuredClone(swimlane)], title: 'Title' });
+    const order = () => [...rows.values()].filter(t => !t.laneId)
+      .sort((a, b) => a.startDate.localeCompare(b.startDate)).map(t => t.id);
+
+    const open = (anchor, { canWrite } = {}) => {
+      const user = { anchor, tasks: snapshot().tasks, teams: snapshot().teams };
+      const sbProject = {
+        ...makeStubProject(),
+        upsertTask: async (task) => {
+          writes.push([task.id, task.startDate]);
+          const eventType = rows.has(task.id) ? 'UPDATE' : 'INSERT';
+          rows.set(task.id, { ...task });
+          emit('task', { eventType, task });
+        },
+        removeTask: async (id) => {
+          writes.push([id, null]);
+          rows.delete(id);
+          emit('task', { eventType: 'DELETE', oldId: id });
+        },
+      };
+      // Like React: an applied change is reported to the watcher afterwards.
+      const apply = (key, kind) => (fn) => {
+        const next = fn(user[key]);
+        if (next === user[key]) return;
+        user[key] = next;
+        setTimeout(() => user.coord.noteLocalChange(kind, user[key]), 0);
+      };
+      user.coord = createCloudSyncCoordinator({
+        sbProject, canWrite, stagingAnchor: () => user.anchor,
+        mutators: { applyTasks: apply('tasks', 'task'), applyTeams: apply('teams', 'team'), applyTitle: () => {} },
+      });
+      user.edit = (next) => {
+        user.tasks = next;
+        user.coord.noteLocalChange('task', next);
+      };
+      user.scroll = (to) => {
+        user.anchor = to;
+        const next = compactTeamStaging(user.tasks, 't1', to);
+        if (next !== user.tasks) user.edit(next);
+      };
+      user.row = () => getStagingTasks(user.tasks, 't1').map(t => t.id);
+      user.dates = () => getStagingTasks(user.tasks, 't1').map(t => t.startDate);
+      user.resync = () => user.coord.resync({ fetchAll: async () => snapshot() });
+      user.coord.setProjectId('P1');
+      user.coord.noteLocalChange('task', user.tasks);
+      user.coord.noteLocalChange('team', user.teams);
+      user.scroll(anchor);
+      users.push(user);
+      return user;
+    };
+    return { rows, writes, open, order };
+  };
+
+  const three = () => [staged('a', 0), staged('b', 1), staged('c', 2)];
+  const packed = (anchor) => [anchor, anchor + 1, anchor + 2].map(week);
+
+  it('should_write_nothing_when_users_open_scroll_and_resync', async () => {
+    const db = makeDb(three());
+    const [ann, ben] = [db.open(week(10)), db.open(week(-4))];
+    await settle();
+    ann.scroll(week(20));
+    ben.scroll(week(3));
+    await settle();
+    await ann.resync();
+    ben.coord.flushNow();
+    await settle();
+
+    expect(db.writes).toEqual([]);
+    expect(ann.dates()).toEqual(packed(20));
+    expect(ben.dates()).toEqual(packed(3));
+  });
+
+  it('should_save_a_field_change_without_moving_the_task_in_the_stored_row', async () => {
+    const db = makeDb(three());
+    const [ann, ben] = [db.open(week(10)), db.open(week(-4))];
+    ann.edit(ann.tasks.map(t => (t.id === 'b' ? { ...t, title: 'mine' } : t)));
+    await settle();
+
+    expect(db.writes).toEqual([['b', week(1)]]);
+    expect(db.order()).toEqual(['a', 'b', 'c']);
+    expect(ben.row()).toEqual(['a', 'b', 'c']);
+    expect(ben.tasks.find(t => t.id === 'b').title).toBe('mine');
+    expect(ben.dates()).toEqual(packed(-4));
+  });
+
+  it.each([
+    ['reordered', (tasks) => tasks.map(t => ({ ...t, startDate: week({ a: 11, b: 10, c: 12 }[t.id]) })), ['b', 'a', 'c']],
+    ['added', (tasks) => [...tasks, staged('d', 13)], ['a', 'b', 'c', 'd']],
+    ['pulled_into_a_lane', (tasks) => tasks.map(t => (t.id === 'a' ? { ...t, laneId: 'l1' }
+      : { ...t, startDate: week({ b: 10, c: 11 }[t.id]) })), ['b', 'c']],
+    ['deleted', (tasks) => tasks.filter(t => t.id !== 'b')
+      .map(t => (t.id === 'c' ? { ...t, startDate: week(11) } : t)), ['a', 'c']],
+    ['resized', (tasks) => compactTeamStaging(tasks.map(t => (t.id === 'a' ? { ...t, duration: 3 } : t)), 't1', week(10)), ['a', 'b', 'c']],
+  ])('should_show_the_same_row_to_the_other_user_when_a_task_is_%s', async (_, change, expected) => {
+    const db = makeDb(three());
+    const [ann, ben] = [db.open(week(10)), db.open(week(-4))];
+    ann.edit(change(ann.tasks));
+    await settle();
+    const sent = db.writes.length;
+    ann.scroll(week(30));
+    ben.scroll(week(-9));
+    await settle();
+
+    expect(sent).toBeGreaterThan(0);
+    expect(db.writes.length).toBe(sent);
+    expect(db.order()).toEqual(expected);
+    expect(ann.row()).toEqual(expected);
+    expect(ben.row()).toEqual(expected);
+    expect(ben.dates()[0]).toBe(week(-9));
+    expect(new Set(ben.dates()).size).toBe(expected.length);
+  });
+
+  it('should_take_a_reorder_of_others_on_resync', async () => {
+    const db = makeDb(three());
+    const ann = db.open(week(10));
+    db.rows.set('c', staged('c', -1));
+    await ann.resync();
+    await settle();
+
+    expect(ann.row()).toEqual(['c', 'a', 'b']);
+    expect(ann.dates()).toEqual(packed(10));
+    expect(db.writes).toEqual([]);
+  });
+
+  it('should_keep_an_unsaved_reorder_across_a_resync', async () => {
+    const db = makeDb(three());
+    const [ann, ben] = [db.open(week(10)), db.open(week(-4))];
+    ann.edit(ann.tasks.map(t => ({ ...t, startDate: week({ a: 11, b: 10, c: 12 }[t.id]) })));
+    await ann.resync();
+    await settle();
+
+    expect(db.order()).toEqual(['b', 'a', 'c']);
+    expect(ben.row()).toEqual(['b', 'a', 'c']);
+  });
+
+  it('should_never_write_for_a_viewer', async () => {
+    const db = makeDb(three());
+    const ann = db.open(week(10));
+    const vera = db.open(week(40), { canWrite: () => false });
+    vera.scroll(week(50));
+    ann.edit(ann.tasks.map(t => ({ ...t, startDate: week({ a: 12, b: 11, c: 10 }[t.id]) })));
+    await settle();
+
+    expect(vera.row()).toEqual(['c', 'b', 'a']);
+    expect(vera.dates()).toEqual(packed(50));
+    expect(db.writes).toEqual([['a', week(12)], ['b', week(11)], ['c', week(10)]]);
+  });
+
+  it.each([
+    ['deletes_the_team', { eventType: 'DELETE', oldId: 't1' }],
+    ['turns_it_into_a_gantt_team', { eventType: 'UPDATE', team: { ...swimlane, viewMode: 'gantt', position: 0 } }],
+  ])('should_write_nothing_when_somebody_else_%s', async (_, event) => {
+    const db = makeDb(three());
+    const ann = db.open(week(10));
+    ann.coord.onRemoteEvent('team', event);
+    await settle();
+
+    expect(db.writes).toEqual([]);
+    expect(ann.tasks.map(t => t.startDate)).toEqual([week(0), week(1), week(2)]);
   });
 });

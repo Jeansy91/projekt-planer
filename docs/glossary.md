@@ -37,7 +37,7 @@ The top-level container. Holds Tasks, Teams, Lanes, a title, and shared/per-user
 _Avoid_: Plan, workspace.
 
 **Staging**:
-A per-Team row below the Lanes of a swimlane Team, holding the Team's Tasks that have no Lane. Staged Tasks have a start date like any other Task and are packed one after another. Distinct from Lanes.
+A per-Team row below the Lanes of a swimlane Team, holding the Team's Tasks that have no Lane. Staged Tasks have a start date like any other Task and are packed one after another from the start of the **View**. Since the View is per user, only the order of a row is shared: **Cloud sync** writes its start dates only when the order changes or a Task joins it. Distinct from Lanes.
 _Avoid_: Backlog, inbox.
 
 **Unassigned group**:
@@ -85,7 +85,7 @@ The plain-JS object that implements Cloud sync. Owns per-kind baselines, the Pen
 A full reload of Tasks/Teams/Lanes and the Project title from the DB, triggered on focus, visibility change, network online, or reconnect. It is a three-way merge per object between the old baseline, the local state and the server snapshot: unsaved local changes win and are sent afterwards, everything else comes from the server. An object deleted by others only returns if it has unsaved changes (or holds an unsaved Lane). Flushes wait while the snapshot is loading, and remote events that arrive meanwhile are applied to it. For viewers the server state simply replaces the local one.
 
 **Suspicious bulk delete**:
-A single local change that removes ≥50% of Teams or Lanes (minimum 3) with no compensating adds. Lanes removed together with their Team are not counted. Almost always indicates a partial DB read overwrote local state, not real user intent. Those removals, and the Task deletions and reassignments that hang on them, are never sent: not after later changes, not when leaving the Project. They stay refused until most of what was removed is back locally, and a Resync restores it from the server. Deletions made one after another are not added up.
+A single local change that removes ≥50% of Teams or Lanes (minimum 3) with no compensating adds. Lanes removed together with their Team are not counted. Almost always indicates a partial DB read overwrote local state, not real user intent. Those removals, and the Task deletions and reassignments that hang on them, are never sent: not after later changes, not when leaving the Project. They stay refused until most of what was removed is back locally (Lanes of a Team that is then deleted go with it), and a Resync restores it from the server. Deletions made one after another are not added up.
 
 ## Relationships
 
