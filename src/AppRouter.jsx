@@ -1,9 +1,10 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { Routes, Route, useNavigate, useLocation } from 'react-router-dom';
+import { Routes, Route, useNavigate, useLocation, useMatch } from 'react-router-dom';
 import i18next from 'i18next';
 import { useAuth } from './hooks/useAuth';
 import { useSupabaseProject } from './hooks/useSupabaseProject';
 import { useCloudAvailability } from './hooks/useCloudAvailability';
+import { useConversions } from './hooks/useConversions';
 import { useTheme } from './hooks/useTheme';
 import { loadProjectList } from './data/localStorage';
 import { saveFileHandle } from './data/historyDB';
@@ -24,6 +25,16 @@ const AppRouter = () => {
   const { user, profile, isAuthenticated, mfaRequired, isSupabaseConfigured, passwordRecovery, mfaCheckFailed, retryMfaCheck, checkEmailExists, signInWithPassword, signUp, signOut, resetPasswordForEmail, updatePassword, updateEmail, updateProfile, uploadAvatar, removeAvatar, deleteAccount, getMfaFactors, enrollMfa, verifyMfa, unenrollMfa, verifyPassword } = auth;
   const sbProject = useSupabaseProject(user);
   const [projectLoadAttempt, setProjectLoadAttempt] = useState(0);
+  const conversions = useConversions();
+
+  // Each project gets its own page: App loads its project on mount only
+  const routeProjectId = useMatch('/project/:projectId')?.params.projectId;
+  const projectPage = useRef({ id: routeProjectId, instance: 0 });
+  if (projectPage.current.id !== routeProjectId) {
+    const { id, instance } = projectPage.current;
+    const isSameProject = !!id && location.state?.convertedFrom === id;
+    projectPage.current = { id: routeProjectId, instance: isSameProject ? instance : instance + 1 };
+  }
 
   const [showAuthModal, setShowAuthModal] = useState(false);
   const [inviteEmail, setInviteEmail] = useState(null);
@@ -184,9 +195,10 @@ const AppRouter = () => {
           element={<App
             // A retry remounts the whole page: some hooks bind to DOM nodes on mount only,
             // and the load error view replaces those nodes.
-            key={projectLoadAttempt}
+            key={`${projectPage.current.instance}-${projectLoadAttempt}`}
             onRetryLoad={() => setProjectLoadAttempt(n => n + 1)}
             onConvertedAway={handleConvertedAway}
+            conversions={conversions}
             auth={auth} sbProject={sbProject} theme={theme} onThemeChange={setTheme} isCloudAvailable={isCloudAvailable} isCloudAvailabilityChecked={isCloudAvailabilityChecked} />}
         />
         {isAuthenticated && (

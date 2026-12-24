@@ -1,0 +1,135 @@
+// @vitest-environment jsdom
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { act, cleanup, render, screen } from '@testing-library/react';
+import { MemoryRouter, useLocation, useNavigate } from 'react-router-dom';
+import AppRouter from './AppRouter';
+
+const { sbProject, header, router } = vi.hoisted(() => ({ sbProject: {}, header: {}, router: {} }));
+
+vi.mock('react-i18next', () => {
+  const t = (k) => k;
+  const i18n = { language: 'en', changeLanguage: () => {} };
+  return { useTranslation: () => ({ t, i18n }), Trans: ({ i18nKey }) => i18nKey };
+});
+vi.mock('./data/supabase', () => ({ supabase: null, isSupabaseConfigured: true }));
+vi.mock('./data/historyDB', () => ({
+  loadHistory: async () => [], saveHistory: async () => {}, deleteHistory: async () => {},
+  loadFileHandle: async () => null, saveFileHandle: async () => {},
+}));
+vi.mock('./hooks/useAuth', () => {
+  const auth = { user: { id: 'u1' }, loading: false, isAuthenticated: true, isSupabaseConfigured: true };
+  return { useAuth: () => auth };
+});
+vi.mock('./hooks/useCloudAvailability', () => ({ useCloudAvailability: () => ({ isAvailable: true, isChecked: true }) }));
+vi.mock('./hooks/useSupabaseProject', () => ({ useSupabaseProject: () => sbProject }));
+vi.mock('./components/ProjectHeader', () => ({ default: (props) => { Object.assign(header, props); return null; } }));
+vi.mock('./components/CalendarHeader', () => ({ default: () => null }));
+vi.mock('./components/TaskGrid', () => ({ default: () => null }));
+vi.mock('./components/TaskDetailsPanel', () => ({ default: () => null }));
+vi.mock('./components/dialogs', () => Object.fromEntries(
+  ['DeleteConfirmDialog', 'AddTeamModal', 'TeamDetailModal', 'TaskOverviewModal', 'InfoModal',
+    'HistoryModal', 'IncludeHistoryDialog', 'AuthModal', 'ShareProjectModal', 'NewProjectDialog'].map(name => [name, () => null])));
+
+const Probe = () => {
+  Object.assign(router, { navigate: useNavigate(), path: useLocation().pathname });
+  return null;
+};
+
+const uploads = [];
+const convert = () => act(() => { header.onConvertToCloud(); });
+const open = (path) => act(async () => router.navigate(path));
+const uploaded = { project: { id: 'cloud1' }, idMap: new Map() };
+
+const renderProjects = async () => {
+  for (const id of ['a', 'b']) {
+    localStorage.setItem(`planner_project_${id}`, JSON.stringify({ id, title: `Project ${id}`, teams: [], tasks: [] }));
+  }
+  render(<MemoryRouter initialEntries={['/project/a']}><Probe /><AppRouter /></MemoryRouter>);
+  await act(async () => {});
+};
+
+describe('conversion and switching projects', () => {
+  beforeEach(() => {
+    uploads.length = 0;
+    Object.assign(sbProject, {
+      uploadProject: vi.fn(() => new Promise((resolve) => uploads.push(resolve))),
+      listProjects: vi.fn(async () => []),
+      loadHistory: vi.fn(async () => []),
+      insertHistory: vi.fn(async () => {}),
+      loadUserProjectSettings: vi.fn(async () => null),
+      saveUserProjectSettings: vi.fn(async () => {}),
+      loadUserSettings: vi.fn(async () => null),
+    });
+    vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
+    vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener: () => {}, removeEventListener: () => {} }));
+  });
+
+  afterEach(() => {
+    cleanup();
+    localStorage.clear();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it('should_show_the_other_project_unlocked_on_a_direct_switch', async () => {
+    await renderProjects();
+    convert();
+
+    await open('/project/b');
+
+    expect(header.projectTitle).toBe('Project b');
+    expect(header.canEdit).toBe(true);
+    expect(screen.queryByText('cloud.converting')).toBeNull();
+  });
+
+  it.each([['/project/b'], ['/']])('should_stay_locked_and_upload_once_after_returning_from_%s', async (path) => {
+    await renderProjects();
+    convert();
+    await open(path);
+
+    await open('/project/a');
+    expect(header.canEdit).toBe(false);
+    expect(screen.getByText('cloud.converting')).toBeTruthy();
+    convert();
+    expect(sbProject.uploadProject).toHaveBeenCalledTimes(1);
+
+    await act(async () => uploads[0](uploaded));
+    expect(header.canEdit).toBe(true);
+    expect(router.path).toBe('/project/a');
+    expect(screen.getByRole('status').textContent).toContain('cloud.convertDone');
+  });
+
+  it('should_convert_another_project_while_one_runs', async () => {
+    await renderProjects();
+    convert();
+    await open('/project/b');
+
+    convert();
+
+    expect(sbProject.uploadProject).toHaveBeenCalledTimes(2);
+    expect(header.canEdit).toBe(false);
+  });
+
+  it('should_not_show_the_failure_of_one_project_in_another', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    await renderProjects();
+    convert();
+    await act(async () => uploads[0](null));
+    expect(screen.getByRole('alert').textContent).toBe('cloud.convertFailed');
+
+    await open('/project/b');
+
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('should_keep_the_instance_when_the_converted_project_is_opened', async () => {
+    await renderProjects();
+    convert();
+
+    await act(async () => uploads[0](uploaded));
+
+    expect(router.path).toBe('/project/cloud1');
+    expect(header.projectTitle).toBe('Project a');
+    expect(header.storageType).toBe('cloud');
+  });
+});

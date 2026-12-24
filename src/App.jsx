@@ -16,6 +16,7 @@ import { useUserDensity } from './hooks/useUserDensity';
 import { useViewGestures } from './hooks/useViewGestures';
 import { useSplitDivider } from './hooks/useSplitDivider';
 import { useCloudBoot } from './hooks/useCloudBoot';
+import { useConversions } from './hooks/useConversions';
 import { usePersistence } from './persistence/usePersistence';
 import { loadHistory as loadHistoryFromDB } from './data/historyDB';
 
@@ -35,7 +36,7 @@ import { Plus, GripVertical, Loader2 } from 'lucide-react';
 // 640 + 320 panel + 8 divider + 2×12 gap + 2 grid border
 const MIN_WIDTH_FOR_SIDE_PANEL = 994;
 
-const App = ({ auth, sbProject, theme, onThemeChange, isCloudAvailable, isCloudAvailabilityChecked, onRetryLoad, onConvertedAway }) => {
+const App = ({ auth, sbProject, theme, onThemeChange, isCloudAvailable, isCloudAvailabilityChecked, onRetryLoad, onConvertedAway, conversions }) => {
   const { projectId: urlProjectId } = useParams();
   const navigate = useNavigate();
   const { t, i18n } = useTranslation();
@@ -109,7 +110,9 @@ const App = ({ auth, sbProject, theme, onThemeChange, isCloudAvailable, isCloudA
   const [cloudOwnerId, setCloudOwnerId] = useState(null);
   const [projectRole, setProjectRole] = useState(null); // 'owner' | 'admin' | 'editor' | 'viewer' | null
   const [convertFailed, setConvertFailed] = useState(false);
-  const [isConverting, setIsConverting] = useState(false);
+  const ownConversions = useConversions();
+  const { isRunning, start: startConversion, end: endConversion } = conversions ?? ownConversions;
+  const isConverting = isRunning(urlProjectId);
 
   const splitContainerRef = useRef(null);
   const splitDividerRef = useRef(null);
@@ -270,11 +273,8 @@ const App = ({ auth, sbProject, theme, onThemeChange, isCloudAvailable, isCloudA
     return () => { openRouteRef.current = null; };
   }, [urlProjectId]);
 
-  const convertingRef = useRef(false);
   const handleConvertToCloud = async () => {
-    if (!isCloudAvailable || convertingRef.current) return;
-    convertingRef.current = true;
-    setIsConverting(true);
+    if (!isCloudAvailable || !startConversion(urlProjectId)) return;
     setConvertFailed(false);
     // The entry of the last change may still be debounced
     const pending = flushPending();
@@ -288,8 +288,7 @@ const App = ({ auth, sbProject, theme, onThemeChange, isCloudAvailable, isCloudA
     } catch (err) {
       console.error('Convert to cloud failed:', err);
     }
-    convertingRef.current = false;
-    setIsConverting(false);
+    endConversion(urlProjectId);
     // Left meanwhile: stay where the user went. The upload is complete and listed
     // in the dashboard, the local project is kept as after any conversion.
     if (openRouteRef.current !== urlProjectId) {
@@ -316,7 +315,8 @@ const App = ({ auth, sbProject, theme, onThemeChange, isCloudAvailable, isCloudA
     setProjectId(project.id);
     setCloudOwnerId(user.id);
     setStorageType('cloud');
-    navigate(`/project/${project.id}`, { replace: true });
+    // AppRouter keeps this page for the new address: it already shows the project
+    navigate(`/project/${project.id}`, { replace: true, state: { convertedFrom: urlProjectId } });
   };
 
   useViewGestures({ containerRef, setWeeksShown, shiftViewRef, maxWeeks, canEdit });
