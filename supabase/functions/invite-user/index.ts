@@ -110,19 +110,13 @@ Deno.serve(async (req) => {
       (u: { email?: string }) => u.email?.toLowerCase() === email.toLowerCase()
     );
 
-    if (existingUser) {
-      // Only never-confirmed accounts (old inviteUserByEmail ghosts) are cleaned up
-      const isGhost = !existingUser.last_sign_in_at && !existingUser.email_confirmed_at;
-
-      if (isGhost) {
-        await supabaseAdmin.auth.admin.deleteUser(existingUser.id);
-        await supabaseAdmin.from('profiles').delete().eq('id', existingUser.id);
-      } else {
-        return jsonResponse({ success: true, registered: true });
-      }
+    // Only never-confirmed accounts (old inviteUserByEmail ghosts) are cleaned up
+    const isGhost = !!existingUser && !existingUser.last_sign_in_at && !existingUser.email_confirmed_at;
+    if (existingUser && !isGhost) {
+      return jsonResponse({ success: true, registered: true });
     }
 
-    // User not registered (or ghost was cleaned up) — send registration email via SMTP
+    // User not registered (or a ghost) — send registration email via SMTP
     // Configured URL wins; the Origin header is only a fallback and must be a plain http(s) origin
     let origin = Deno.env.get('PROJEKT_PLANER_URL')?.replace(/\/+$/, '');
     if (!origin) {
@@ -165,6 +159,12 @@ Deno.serve(async (req) => {
       subject: projectName ? `Einladung: ${projectName}` : 'Einladung zum Projekt-Planer',
       html: INVITE_HTML(origin, registrationUrl, projectName),
     });
+
+    // Deleted only once the mail is out, and before answering: the client's invite_member must not find the ghost
+    if (isGhost) {
+      await supabaseAdmin.auth.admin.deleteUser(existingUser.id);
+      await supabaseAdmin.from('profiles').delete().eq('id', existingUser.id);
+    }
 
     return jsonResponse({ success: true, emailSent: true });
   } catch (err) {

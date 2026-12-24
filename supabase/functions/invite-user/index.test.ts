@@ -6,7 +6,7 @@ const BASE_ENV: Record<string, string> = {
   SMTP_HOSTNAME: 'smtp', SMTP_FROM: 'noreply@x.de',
 };
 let project: any, membership: any, users: any[];
-let mails: any[], deleted: string[];
+let mails: any[], deleted: string[], steps: string[];
 
 beforeEach(() => {
   project = { title: 'Mein Projekt', owner_id: ME };
@@ -14,18 +14,19 @@ beforeEach(() => {
   users = [];
   mails = [];
   deleted = [];
-  (globalThis as any).__sendMail = async (m: any) => { mails.push(m); };
+  steps = [];
+  (globalThis as any).__sendMail = async (m: any) => { mails.push(m); steps.push('send'); };
   (globalThis as any).__createClient = () => ({
     auth: {
       getUser: async () => ({ data: { user: { id: ME } }, error: null }),
       admin: {
         listUsers: async () => ({ data: { users } }),
-        deleteUser: async (id: string) => { deleted.push(id); },
+        deleteUser: async (id: string) => { deleted.push(id); steps.push('delete user'); },
       },
     },
     from: (table: string) => {
       const q: any = {
-        select: () => q, eq: () => q, delete: () => q,
+        select: () => q, eq: () => q, delete: () => { steps.push(`delete ${table}`); return q; },
         maybeSingle: async () => ({ data: table === 'projects' ? project : table === 'project_members' ? membership : null }),
         then: (r: any) => r({ data: null }),
       };
@@ -106,6 +107,26 @@ describe('invite-user', () => {
     expect(res.status).toBe(200);
     expect(deleted).toEqual([VICTIM]);
     expect(mails).toHaveLength(1);
+  });
+
+  const ghost = { id: VICTIM, email: 'a@b.de', last_sign_in_at: null, email_confirmed_at: null };
+
+  it('should delete a ghost only after the mail is sent', async () => {
+    users = [ghost];
+    expect((await call(ok, { env: URLENV })).status).toBe(200);
+    expect(steps).toEqual(['send', 'delete user', 'delete profiles']);
+  });
+
+  it('should keep a ghost when no mail can be sent', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    users = [ghost];
+    expect((await call(ok)).status).toBe(400);
+    expect((await call(ok, { origin: 'https://x.de/path' })).status).toBe(400);
+    expect((await call(ok, { env: { ...URLENV, SMTP_HOSTNAME: '' } })).status).toBe(500);
+    expect((await call(ok, { env: { ...URLENV, SMTP_FROM: '' } })).status).toBe(500);
+    (globalThis as any).__sendMail = async () => { throw new Error('smtp down'); };
+    expect((await call(ok, { env: URLENV })).status).toBe(500);
+    expect(steps).toEqual([]);
   });
 
   it('EF-3: configured URL wins over a hostile Origin header', async () => {
