@@ -12,6 +12,7 @@ import Dashboard from './components/Dashboard';
 import App from './App';
 import SettingsPage from './components/settings';
 import MyTasksPage from './components/MyTasksPage';
+import ConvertNotice from './components/ConvertNotice';
 import { AuthModal } from './components/dialogs';
 
 const AppRouter = () => {
@@ -28,6 +29,9 @@ const AppRouter = () => {
   const [inviteEmail, setInviteEmail] = useState(null);
   const [localProjects, setLocalProjects] = useState([]);
   const [cloudProjects, setCloudProjects] = useState([]);
+  // Kept here because App may be gone when the conversion ends: null | { success }
+  const [convertNotice, setConvertNotice] = useState(null);
+  const handleConvertedAway = useCallback((success) => setConvertNotice({ success }), []);
 
   // Ref so imperative calls always use the latest sbProject instance
   const sbRef = useRef(sbProject);
@@ -53,6 +57,11 @@ const AppRouter = () => {
       setCloudProjects([]);
     }
   }, [location.pathname, isAuthenticated, refreshCloudProjects]);
+
+  // A dashboard that is already open does not list the converted project yet
+  useEffect(() => {
+    if (convertNotice?.success && location.pathname === '/') refreshCloudProjects();
+  }, [convertNotice]);
 
   // After auth callback, redirect to project if invited
   useEffect(() => {
@@ -177,6 +186,7 @@ const AppRouter = () => {
             // and the load error view replaces those nodes.
             key={projectLoadAttempt}
             onRetryLoad={() => setProjectLoadAttempt(n => n + 1)}
+            onConvertedAway={handleConvertedAway}
             auth={auth} sbProject={sbProject} theme={theme} onThemeChange={setTheme} isCloudAvailable={isCloudAvailable} isCloudAvailabilityChecked={isCloudAvailabilityChecked} />}
         />
         {isAuthenticated && (
@@ -206,6 +216,8 @@ const AppRouter = () => {
           />
         )}
       </Routes>
+
+      {convertNotice && <ConvertNotice success={convertNotice.success} onDismiss={() => setConvertNotice(null)} />}
 
       <AuthModal
         show={showAuthModal}

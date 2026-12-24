@@ -325,6 +325,7 @@
     "newCloudProjectDesc": "Saves to the cloud, shareable with others",
     "convertToCloud": "Convert to Cloud",
     "converting": "Moving the project to the cloud…",
+    "convertDone": "The project was moved to the cloud. The local version is kept.",
     "convertFailed": "The project could not be moved to the cloud. It stays on this device. Please try again."
   },
   "settings": {
