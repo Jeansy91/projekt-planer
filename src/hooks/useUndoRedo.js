@@ -1,6 +1,6 @@
 import { useRef, useCallback, useState, useEffect } from 'react';
 import { commitStartIndex, detectChanges, reconstructStateAt, stampEntries, MAX_HISTORY } from '../utils/historyCore';
-import { applyChange } from '../utils/undoMerge';
+import { applyChange, keepCollapsed } from '../utils/undoMerge';
 
 const MAX_UNDO = 50;
 const DEBOUNCE_MS = 800;
@@ -36,7 +36,7 @@ export const useUndoRedo = (tasks, teams, setTasks, setTeams, projectId, project
   useEffect(() => { onHistoryCommitRef.current = onHistoryCommit; }, [onHistoryCommit]);
   useEffect(() => { onHistoryDeleteRef.current = onHistoryDelete; }, [onHistoryDelete]);
 
-  // An own change that is no step (collapsing) belongs to
+  // An own change that is no step belongs to
   // the state the neighboring steps lead to, so Undo and Redo still take it along.
   const foldIntoSteps = useCallback((from, to) => {
     if (from.tasks === to.tasks && from.teams === to.teams && from.title === to.title) return;
@@ -305,6 +305,7 @@ export const useUndoRedo = (tasks, teams, setTasks, setTeams, projectId, project
       onHistoryDeleteRef.current?.(removedIds);
     }
 
+    targetState = { ...targetState, teams: keepCollapsed(targetState.teams, teamsRef.current) };
     historySnapshotRef.current = targetState;
     skipDetectionRef.current = true;
     setTasks(targetState.tasks);

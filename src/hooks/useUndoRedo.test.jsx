@@ -530,6 +530,38 @@ describe('useUndoRedo — reordering', () => {
     expect(result.current.undo.undoDepth).toBe(1);
   });
 
+  const collapsed = (result) => result.current.teams.filter(t => t.collapsed).map(t => t.id).sort().join('');
+
+  it.each([
+    ['team', r => r.updateTeam('y', { name: 'renamed' })],
+    ['reorder', r => r.moveTeamDown('x')],
+    ['lane', r => r.addLane('y', 'new')],
+  ])('should_leave_collapsing_alone_on_undo_and_redo_of_a_%s_step', (_, action) => {
+    const { result } = withActions();
+    run(result, action);
+    run(result, r => r.toggleCollapse('x'));
+
+    run(result, r => r.undo.undo());
+    expect(collapsed(result)).toBe('x');
+    run(result, r => r.toggleCollapse('x'));
+    run(result, r => r.undo.redo());
+    expect(collapsed(result)).toBe('');
+  });
+
+  it('should_leave_collapsing_alone_on_restoring_an_entry', () => {
+    const { result } = withActions();
+    run(result, r => r.addTeam('first'));
+    const entry = result.current.history[0];
+    vi.setSystemTime(Date.now() + 1000);
+    run(result, r => r.addTeam('second'));
+    run(result, r => r.toggleCollapse('x'));
+
+    run(result, r => r.undo.restoreToEntry(entry.id));
+
+    expect(result.current.teams).toHaveLength(4);
+    expect(collapsed(result)).toBe('x');
+  });
+
   it('should_not_make_a_step_of_collapsing_or_of_reordering_by_others', () => {
     const { result } = withActions();
     run(result, r => r.toggleCollapse('x'));
