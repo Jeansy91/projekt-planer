@@ -75,21 +75,12 @@ describe.each(Object.keys(PAGES))('language menu on %s', (page) => {
   });
 });
 
-describe.each(['header', 'settings'])('language menu dismissal on %s', (page) => {
+describe.each(Object.keys(PAGES))('language menu dismissal on %s', (page) => {
   it('should close on a click outside', async () => {
     await setup(page);
     await click(languageTrigger());
     await clickOutside();
     expect(option('Deutsch')).toBeNull();
-  });
-});
-
-describe.each(['dashboard', 'landing'])('language menu dismissal on %s', (page) => {
-  it('should stay open on a click outside', async () => {
-    await setup(page);
-    await click(languageTrigger());
-    await clickOutside();
-    expect(option('Deutsch')).not.toBeNull();
   });
 });
 

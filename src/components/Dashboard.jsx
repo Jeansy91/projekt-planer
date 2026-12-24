@@ -36,6 +36,7 @@ const Dashboard = ({
   const [pendingDeleteType, setPendingDeleteType] = useState('local');
   const [deleteFailed, setDeleteFailed] = useState(false);
   const accountRef = useRef(null);
+  const langRef = useRef(null);
   const currentLang = LANGUAGES.find(l => i18n.language.startsWith(l.code)) || LANGUAGES[0];
   const currentLocale = dateLocale(i18n.language);
 
@@ -52,6 +53,7 @@ const Dashboard = ({
   useEffect(() => {
     const handleClick = (e) => {
       if (accountRef.current && !accountRef.current.contains(e.target)) setShowAccountMenu(false);
+      if (langRef.current && !langRef.current.contains(e.target)) setShowLangMenu(false);
     };
     document.addEventListener('mousedown', handleClick);
     return () => document.removeEventListener('mousedown', handleClick);
@@ -137,7 +139,7 @@ const Dashboard = ({
                 {theme === 'light' ? <Sun size={14} className="text-amber-500" /> : theme === 'dark' ? <Moon size={14} className="text-blue-400" /> : <Monitor size={14} className="text-slate-400 dark:text-slate-500" />}
               </button>
             )}
-            <div className="relative">
+            <div className="relative" ref={langRef}>
               <button
                 onClick={() => setShowLangMenu(prev => !prev)}
                 className="h-8 flex items-center gap-1.5 px-2.5 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg hover:border-blue-300 hover:bg-blue-50 dark:hover:bg-blue-900/30 transition-all text-xs font-medium text-slate-600 dark:text-slate-300 shadow-sm"
