@@ -77,6 +77,29 @@ describe('AuthModal 2FA challenge', () => {
     expect(screen.queryByTestId('auth-modal')).toBeNull();
   });
 
+  it('should keep the typed code when the same user arrives as a new object', async () => {
+    const load = vi.fn(async () => verified);
+    const { rerender, ...props } = await setup(load);
+    fireEvent.change(codeInput(), { target: { value: '123' } });
+    await act(async () => { rerender(<AuthModal {...props} user={{ id: 'u1' }} />); });
+    expect(codeInput().value).toBe('123');
+    expect(load).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['another user', [{ id: 'u2' }]],
+    ['the same user again after signing out', [null, { id: 'u1' }]],
+  ])('should start the challenge over for %s', async (_label, users) => {
+    const load = vi.fn(async () => verified);
+    const { rerender, ...props } = await setup(load);
+    fireEvent.change(codeInput(), { target: { value: '123' } });
+    for (const user of users) {
+      await act(async () => { rerender(<AuthModal {...props} user={user} mfaRequired={!!user} />); });
+    }
+    expect(codeInput().value).toBe('');
+    expect(load).toHaveBeenCalledTimes(2);
+  });
+
   it('should allow signing out when the factors cannot be loaded', async () => {
     const props = await setup(vi.fn(async () => null));
     await click(button('auth.signOut'));

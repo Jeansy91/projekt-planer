@@ -31,6 +31,7 @@ const AuthModal = ({ show, onClose, user, profile, mfaRequired, passwordRecovery
     }
   }, [passwordRecovery]);
 
+  // Keyed on the id: auth events hand in a new user object, e.g. on return to the tab
   useEffect(() => {
     if (mfaRequired && user) {
       setMfaCode('');
@@ -51,7 +52,7 @@ const AuthModal = ({ show, onClose, user, profile, mfaRequired, passwordRecovery
       };
       onGetMfaFactors?.().then(showChallenge, () => showChallenge(null));
     }
-  }, [mfaRequired, user, mfaAttempt, !!onRetryMfaCheck]);
+  }, [mfaRequired, user?.id, mfaAttempt, !!onRetryMfaCheck]);
 
   // The challenge can also end without this dialog, by a later check or in another tab
   useEffect(() => {
