@@ -23,6 +23,7 @@ const Dashboard = ({
   theme, onThemeChange,
   localProjects: initialLocalProjects,
   cloudProjects,
+  cloudLoadFailed,
 }) => {
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
@@ -260,10 +261,16 @@ const Dashboard = ({
           <h2 className="text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-widest mb-3 flex items-center gap-1.5">
             <Cloud size={11} /> {t('cloud.cloudProjects')}
           </h2>
+          {isCloudAvailable && cloudLoadFailed && (
+            <div role="alert" className="flex flex-wrap items-center justify-between gap-2 px-4 py-2 mb-3 rounded-lg text-sm bg-red-50 dark:bg-red-900/30 text-red-700 dark:text-red-300">
+              <span>{t('dashboard.cloudLoadError')}</span>
+              <button type="button" onClick={onRefreshProjects} className="font-semibold underline">{t('projectLoad.retry')}</button>
+            </div>
+          )}
           {!isCloudAvailable ? (
             <p aria-live="polite" className="text-sm text-slate-400 dark:text-slate-500">{t('offline.cloudUnavailable')}</p>
           ) : sortedCloudProjects.length === 0 ? (
-            <p className="text-sm text-slate-400 dark:text-slate-500 italic">{t('dashboard.noCloudProjects')}</p>
+            !cloudLoadFailed && <p className="text-sm text-slate-400 dark:text-slate-500 italic">{t('dashboard.noCloudProjects')}</p>
           ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
               {sortedCloudProjects.map(p => {

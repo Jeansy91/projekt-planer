@@ -10,6 +10,7 @@
     "noProjectsHint": "Erstelle dein erstes Projekt, um loszulegen.",
     "openProject": "Projekt öffnen",
     "noCloudProjects": "Keine Cloud-Projekte vorhanden.",
+    "cloudLoadError": "Die Cloud-Projekte konnten nicht geladen werden.",
     "noLocalProjects": "Keine lokalen Projekte vorhanden."
   },
   "saveError": {

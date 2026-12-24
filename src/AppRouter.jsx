@@ -39,7 +39,10 @@ const AppRouter = () => {
   const [showAuthModal, setShowAuthModal] = useState(false);
   const [inviteEmail, setInviteEmail] = useState(null);
   const [localProjects, setLocalProjects] = useState([]);
-  const [cloudProjects, setCloudProjects] = useState([]);
+  // The list belongs to the user it was loaded for
+  const [cloudList, setCloudList] = useState({ userId: null, projects: [], failed: false });
+  const isOwnList = !!user && cloudList.userId === user.id;
+  const cloudLoadRun = useRef(0);
   // Kept here because App may be gone when the conversion ends: null | { success }
   const [convertNotice, setConvertNotice] = useState(null);
   const handleConvertedAway = useCallback((success) => setConvertNotice({ success }), []);
@@ -48,13 +51,25 @@ const AppRouter = () => {
   const sbRef = useRef(sbProject);
   sbRef.current = sbProject;
 
+  const clearCloudList = useCallback(() => {
+    cloudLoadRun.current++;
+    setCloudList({ userId: null, projects: [], failed: false });
+  }, []);
+
   const refreshCloudProjects = useCallback(() => {
     if (!isCloudAvailable) {
-      setCloudProjects([]);
+      clearCloudList();
     } else if (sbRef.current && user) {
+      const run = ++cloudLoadRun.current;
       sbRef.current.listProjects()
-        .then((projects) => setCloudProjects(projects))
-        .catch((err) => console.error('listProjects failed:', err));
+        .then((projects) => {
+          if (run === cloudLoadRun.current) setCloudList({ userId: user.id, projects, failed: false });
+        })
+        .catch((err) => {
+          console.error('listProjects failed:', err);
+          if (run !== cloudLoadRun.current) return;
+          setCloudList(prev => ({ userId: user.id, projects: prev.userId === user.id ? prev.projects : [], failed: true }));
+        });
     }
   }, [user, isCloudAvailable]);
 
@@ -65,7 +80,7 @@ const AppRouter = () => {
     if (isAuthenticated) {
       refreshCloudProjects();
     } else {
-      setCloudProjects([]);
+      clearCloudList();
     }
   }, [location.pathname, isAuthenticated, refreshCloudProjects]);
 
@@ -133,12 +148,12 @@ const AppRouter = () => {
   const handleDeleteCloud = useCallback(async (id) => {
     if (!isCloudAvailable) return;
     await sbProject.deleteProject(id);
-    setCloudProjects(prev => prev.filter(p => p.id !== id));
+    setCloudList(prev => ({ ...prev, projects: prev.projects.filter(p => p.id !== id) }));
   }, [isCloudAvailable, sbProject]);
 
   const handleSignOut = useCallback(async () => {
     await signOut();
-    setCloudProjects([]);
+    clearCloudList();
     setLocalProjects(loadProjectList());
   }, [signOut]);
 
@@ -154,7 +169,8 @@ const AppRouter = () => {
       theme={theme}
       onThemeChange={setTheme}
       localProjects={localProjects}
-      cloudProjects={cloudProjects}
+      cloudProjects={isOwnList ? cloudList.projects : []}
+      cloudLoadFailed={isOwnList && cloudList.failed}
       onRefreshProjects={refreshCloudProjects}
       onNewLocal={handleNewLocal}
       onNewCloud={handleNewCloud}
