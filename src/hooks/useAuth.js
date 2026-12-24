@@ -2,6 +2,23 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { supabase, isSupabaseConfigured } from '../data/supabase';
 import { invokeFunction } from '../data/invokeFunction';
 
+// Signs out everywhere. A failed global sign-out (offline with an expired token, server error)
+// leaves the session in storage, so this device is then signed out on its own.
+const endSession = async () => {
+  try {
+    const { error } = await supabase.auth.signOut();
+    if (!error) return;
+    console.error('Sign-out failed:', error);
+  } catch (err) {
+    console.error('Sign-out failed:', err);
+  }
+  try {
+    await supabase.auth.signOut({ scope: 'local' });
+  } catch (err) {
+    console.error('Local sign-out failed:', err);
+  }
+};
+
 export const useAuth = () => {
   const [user, setUser] = useState(null);
   const [profile, setProfile] = useState(null);
@@ -108,7 +125,7 @@ export const useAuth = () => {
             }
           } else if (aal.nextLevel === 'aal2' && aal.currentLevel === 'aal1') {
             if (session.access_token === restoredTokenRef.current) {
-              await supabase.auth.signOut();
+              await endSession();
               clearAuth();
               return;
             }
@@ -225,7 +242,7 @@ export const useAuth = () => {
 
   const signOut = useCallback(async () => {
     if (!supabase) return;
-    await supabase.auth.signOut();
+    await endSession();
     clearAuth();
   }, [clearAuth]);
 

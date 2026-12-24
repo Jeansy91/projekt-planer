@@ -299,6 +299,31 @@ describe('useAuth 2FA check', () => {
     expect(result.current.loading).toBe(false);
   });
 
+  it.each([
+    ['returns an error', () => sb.signOut.mockResolvedValueOnce({ error: new Error('offline') })],
+    ['throws', () => sb.signOut.mockRejectedValueOnce(new Error('offline'))],
+  ])('should sign out this device when the global sign-out %s', async (_label, fail) => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    fail();
+    const { result } = watch();
+    await emit('SIGNED_IN');
+    await act(async () => { await result.current.signOut(); });
+    expect(sb.signOut.mock.calls).toStrictEqual([[], [{ scope: 'local' }]]);
+    expect(result.current.user).toBeNull();
+    vi.restoreAllMocks();
+  });
+
+  it('should drop the restored session on this device when the global sign-out fails', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    sb.getAal.mockResolvedValue(level('aal1', 'aal2'));
+    sb.signOut.mockResolvedValueOnce({ error: new Error('offline') });
+    const { result } = watch();
+    await emit('INITIAL_SESSION');
+    expect(sb.signOut.mock.calls).toStrictEqual([[], [{ scope: 'local' }]]);
+    expect(result.current.user).toBeNull();
+    vi.restoreAllMocks();
+  });
+
   it.each(['SIGNED_IN', 'TOKEN_REFRESHED'])('should still sign out the restored session when %s overtakes its check', async (event) => {
     const first = deferred();
     sb.getAal.mockReturnValueOnce(first.promise).mockResolvedValue(level('aal1', 'aal2'));
