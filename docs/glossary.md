@@ -37,7 +37,7 @@ The top-level container. Holds Tasks, Teams, Lanes, a title, and shared/per-user
 _Avoid_: Plan, workspace.
 
 **Staging**:
-A per-Team row below the Lanes of a swimlane Team, holding the Team's Tasks that have no Lane. Staged Tasks have a start date like any other Task and are packed one after another. Distinct from Lanes.
+A per-Team row below the Lanes of a swimlane Team, holding the Team's Tasks that have no Lane. Staged Tasks have a start date like any other Task and are packed one after another from the start of the **View**. Since the View is per user, only the order of a row is shared: **Cloud sync** writes its start dates only when the order changes or a Task joins it. Distinct from Lanes.
 _Avoid_: Backlog, inbox.
 
 **Unassigned group**:

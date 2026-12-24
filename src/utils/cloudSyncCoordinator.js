@@ -8,6 +8,7 @@ import {
   applyLaneChange, applyToSnapshot, dropMissingReferences, isReordered, mergeRemote, mergeTasks, mergeTeams,
   placeByPosition,
 } from './cloudSyncMerge';
+import { keepStoredStagingDates, packStagingRows } from './staging';
 
 // Cloud sync coordinator — pure JS implementation of Cloud sync.
 //
@@ -17,9 +18,12 @@ import {
 // binding around it. See docs/glossary.md → "Cloud sync coordinator".
 //
 // Construction:
-//   createCloudSyncCoordinator({ sbProject, mutators, suppressDetection, onSaveResult, canWrite })
+//   createCloudSyncCoordinator({ sbProject, mutators, suppressDetection, onSaveResult, canWrite, stagingAnchor })
 //
 // `canWrite()` is false for viewers: nothing they did not change is sent again.
+//
+// `stagingAnchor()` is where the View of this user starts: Staging rows are packed
+// from there, so their start dates are compared by order only.
 //
 // `onSaveResult(allSaved)` is called after each flush; `allSaved` is false while
 // the latest flush of any kind has failed.
@@ -82,7 +86,7 @@ const withRetry = async (fn) => {
 
 // Cloud sync of one project. Once left it only sends what is still unsaved.
 const createProjectSync = ({
-  sbProject, mutators, suppressDetection, onSaveResult, canWrite, projectId, initialTitle,
+  sbProject, mutators, suppressDetection, onSaveResult, canWrite, stagingAnchor, projectId, initialTitle,
 }) => {
   const registry = createPendingFlushRegistry();
   // Per object what was last sent, taken over field by field from remote events
@@ -174,6 +178,13 @@ const createProjectSync = ({
     (held.teams.has(before.teamId) && task?.teamId !== before.teamId)
     || (held.lanes.has(before.laneId) && task?.laneId !== before.laneId));
 
+  // ─── Staging rows ───────────────────────────────────────────────────
+
+  // The local Tasks as far as they differ from the DB, and as shown in this View.
+  const asStored = (tasks, stored = baselines.task, teams = latest.team) =>
+    (stored && teams ? keepStoredStagingDates(stored, tasks, teams) : tasks);
+  const asShown = (tasks) => (latest.team ? packStagingRows(tasks, latest.team, stagingAnchor?.()) : tasks);
+
   // ─── Pending flushes ────────────────────────────────────────────────
 
   // Register a write before it is sent. The returned function settles it.
@@ -242,8 +253,8 @@ const createProjectSync = ({
   const flushTasks = async () => {
     if (resyncRun) return;
     const synced = baselines.task;
-    const current = latest.task;
-    if (!synced || !current || synced === current) return;
+    if (!synced || !latest.task || synced === latest.task) return;
+    const current = asStored(latest.task);
 
     const diff = diffTasks(synced, current);
     const held = refusedIds();
@@ -499,17 +510,18 @@ const createProjectSync = ({
 
     suppressDetection?.();
     mutators.applyTasks(once(prev => {
-      const existing = prev.find(t => t.id === id);
+      const local = asStored(prev);
+      const existing = local.find(t => t.id === id);
       const base = baselines.task?.find(t => t.id === id);
       if (eventType === 'DELETE') {
         // The own delete, but the Task has been restored since.
         if (echo.own && existing && !base) return prev;
         sentState.set(key, null);
         if (baselines.task) baselines.task = baselines.task.filter(t => t.id !== id);
-        return keepLatest('task', prev.filter(t => t.id !== id));
+        return keepLatest('task', asShown(local.filter(t => t.id !== id)));
       }
 
-      let next = prev;
+      let next = local;
       if (existing) {
         const merged = mergeRemote({
           local: existing, sent: sentState.get(key) ?? base, server: base, remote: task, normalize: normalizeTask,
@@ -517,17 +529,17 @@ const createProjectSync = ({
         sentState.set(key, merged.sent);
         const row = { ...merged.next };
         ['teamId', 'laneId'].forEach(ref => { if (gone.has(row[ref])) row[ref] = existing[ref]; });
-        next = prev.map(t => (t.id === id ? row : t));
+        next = local.map(t => (t.id === id ? row : t));
       } else if (eventType === 'INSERT' && (!base || sentState.get(key) === null)) {
         // Missing locally but known to the DB means it was deleted here.
         sentState.delete(key);
-        next = [...prev, task];
+        next = [...local, task];
       }
       if (baselines.task) {
         if (base) baselines.task = baselines.task.map(t => (t.id === id ? { ...t, ...task } : t));
         else if (eventType === 'INSERT') baselines.task = [...baselines.task, task];
       }
-      return keepLatest('task', next);
+      return keepLatest('task', next === local ? prev : asShown(next));
     }));
   };
 
@@ -540,6 +552,14 @@ const createProjectSync = ({
     const key = `team:${id}`;
 
     suppressDetection?.();
+    // A row that stops being Staging goes back to the stored dates, or the ones of
+    // this View would be saved.
+    const staging = !echo.own && (eventType === 'DELETE' || team.viewMode !== 'swimlane')
+      && latest.team?.find(t => t.id === id && t.viewMode === 'swimlane');
+    if (staging) {
+      const stored = baselines.task;
+      mutators.applyTasks(once(prev => keepLatest('task', asStored(prev, stored, [staging]))));
+    }
     mutators.applyTeams(once(prev => {
       const existing = prev.find(t => t.id === id);
       const base = baselines.team?.find(t => t.id === id);
@@ -694,6 +714,8 @@ const createProjectSync = ({
     suppressDetection?.();
     // What a refused delete took comes back from the server.
     const held = refusedIds();
+    // The Teams the local Staging rows were packed for.
+    const packedTeams = latest.team;
 
     if (serverTeams) {
       const base = merge ? baselines.team : null;
@@ -732,14 +754,15 @@ const createProjectSync = ({
           ...(base || []).filter(t => !present.has(t.id) && isHeld(held, t)),
         ];
       };
-      const mergeWith = (prev) => (base ? mergeTasks(base, revert(prev), serverTasks).map(repair) : serverTasks);
+      const unsaved = (prev) => revert(asStored(prev, base, packedTeams));
+      const mergeWith = (prev) => asShown(base ? mergeTasks(base, unsaved(prev), serverTasks).map(repair) : serverTasks);
       const local = latest.task ?? base;
-      const merged = base ? mergeTasks(base, revert(local), serverTasks) : serverTasks;
+      const merged = base ? mergeTasks(base, unsaved(local), serverTasks) : serverTasks;
       // Clearing a reference on an unchanged Task is not a change to save: the
       // DB does the same when the Team or Lane is deleted.
       const fromServer = new Set(merged);
       baselines.task = base ? serverTasks.map(t => (fromServer.has(t) ? repair(t) : t)) : serverTasks;
-      latest.task = base ? merged.map(repair) : merged;
+      latest.task = asShown(base ? merged.map(repair) : merged);
       mutators.applyTasks(prev => (latest.task = mergeWith(prev)));
     }
 

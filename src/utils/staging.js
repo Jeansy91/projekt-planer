@@ -48,3 +48,23 @@ export const compactTeamStaging = (tasks, teamId, anchorDate) => {
   if (row.length === 0) return tasks;
   return writeStartDates(tasks, compactStagingRow(row, anchorDate ?? row[0].startDate));
 };
+
+const swimlaneIds = (teams) => teams.filter(t => t.viewMode === 'swimlane').map(t => t.id);
+
+/** Compact the Staging rows of all swimlane Teams from anchorDate. */
+export const packStagingRows = (tasks, teams, anchorDate) =>
+  swimlaneIds(teams).reduce((next, teamId) => compactTeamStaging(next, teamId, anchorDate), tasks);
+
+/**
+ * Staging start dates follow the View of each user (ADR 0002), so only the order
+ * of a row counts. A row in the order of `stored`, with nothing new in it, gets
+ * the stored start dates back.
+ */
+export const keepStoredStagingDates = (stored, tasks, teams) =>
+  swimlaneIds(teams).reduce((next, teamId) => {
+    const row = getStagingTasks(next, teamId);
+    const ids = new Set(row.map(t => t.id));
+    const known = getStagingTasks(stored, teamId).filter(t => ids.has(t.id));
+    const kept = known.length === row.length && known.every((t, i) => t.id === row[i].id);
+    return kept ? writeStartDates(next, known) : next;
+  }, tasks);
