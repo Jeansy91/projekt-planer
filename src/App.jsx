@@ -132,12 +132,11 @@ const App = ({ auth, sbProject, theme, onThemeChange, isCloudAvailable, isCloudA
     return 52;
   }, [fullGridWidth]);
 
-  useEffect(() => {
-    if (weeksShown > maxWeeks) setWeeksShown(maxWeeks);
-  }, [maxWeeks]);
+  // Limited for display only: the stored View keeps its value for wider screens
+  const visibleWeeks = Math.min(weeksShown, maxWeeks);
 
   const { viewStartDate, shiftView, goToToday, monthHeaders, weekData, monthBoundarySet, currentWeekIdx } =
-    useCalendarData(viewStartDateIso, weeksShown, currentLocale, setViewStartDate);
+    useCalendarData(viewStartDateIso, visibleWeeks, currentLocale, setViewStartDate);
   shiftViewRef.current = shiftView;
 
   const {
@@ -158,7 +157,7 @@ const App = ({ auth, sbProject, theme, onThemeChange, isCloudAvailable, isCloudA
     handleTouchStart: dragHandleTouchStart,
     getEffectiveTasks,
   } = useDragDrop({
-    tasks, setTasks, weeksShown, containerRef,
+    tasks, setTasks, weeksShown: visibleWeeks, containerRef,
     ROW_HEIGHT: rowHeight, ROW_GAP: rowGap, containerWidth, teams,
     flushPending, commitDirect, getSnapshot,
     onResizeCommit: handleResizeCommit,
@@ -555,7 +554,7 @@ const App = ({ auth, sbProject, theme, onThemeChange, isCloudAvailable, isCloudA
           <CalendarHeader
             monthHeaders={monthHeaders} weekData={weekData} monthBoundarySet={monthBoundarySet}
             onPrevWeek={() => shiftView(-1)} onToday={goToToday} onNextWeek={() => shiftView(1)}
-            weeksShown={weeksShown} onWeeksChange={setWeeksShown} maxWeeks={maxWeeks}
+            weeksShown={visibleWeeks} onWeeksChange={setWeeksShown} maxWeeks={maxWeeks}
             showZoomMenu={showZoomMenu} onToggleZoomMenu={setShowZoomMenu} zoomMenuRef={zoomMenuRef}
             scrollbarWidth={scrollbarWidth} currentWeekIdx={currentWeekIdx}
             density={density} onDensityChange={setDensity} />
@@ -565,7 +564,7 @@ const App = ({ auth, sbProject, theme, onThemeChange, isCloudAvailable, isCloudA
             className="relative flex-1 min-h-0 overflow-auto scroll-smooth touch-pan-y touch-pinch-zoom">
             <div className="relative px-4 pt-2 pb-4 bg-grid dark:bg-slate-800 min-h-full">
               <div className="absolute top-0 bottom-0 left-4 right-4 flex pointer-events-none">
-                {Array.from({ length: weeksShown }).map((_, i) => (
+                {Array.from({ length: visibleWeeks }).map((_, i) => (
                   <div key={i} className={`flex-1 border-r last:border-r-0 ${monthBoundarySet.has(i) ? 'border-slate-200/60 dark:border-slate-700/60' : 'border-slate-100/50 dark:border-slate-700/30'} ${i === currentWeekIdx ? 'bg-slate-100/60 dark:bg-slate-700/40' : ''}`} />
                 ))}
               </div>
@@ -574,7 +573,7 @@ const App = ({ auth, sbProject, theme, onThemeChange, isCloudAvailable, isCloudA
                 groups={groups}
                 viewStartDate={viewStartDate} dragState={dragState} dragStartedRef={dragStartedRef}
                 dragPreview={dragPreview} hoverTarget={hoverTarget} getEffectiveTasks={getEffectiveTasks}
-                containerWidth={containerWidth} selectedTaskIds={selectedTaskIds} weeksShown={weeksShown}
+                containerWidth={containerWidth} selectedTaskIds={selectedTaskIds} weeksShown={visibleWeeks}
                 onMouseDown={handleMouseDownProxy} onTouchStart={handleTouchDownProxy}
                 onToggleCollapse={handleToggleCollapse}
                 onDeleteTeam={requestDeleteTeam}

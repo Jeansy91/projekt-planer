@@ -29,13 +29,19 @@ export const useViewGestures = ({ containerRef, setWeeksShown, shiftViewRef, max
     if (!container) return;
 
     const clampWeeks = (next) => Math.max(MIN_WEEKS, Math.min(maxWeeksRef.current, next));
+    // Steps from the shown weeks; a stored value above the limit stays until the view changes
+    const zoomBy = (step) => setWeeksShown(prev => {
+      const shown = clampWeeks(prev);
+      const next = clampWeeks(shown + step);
+      return next === shown ? prev : next;
+    });
 
     // ── Wheel ────────────────────────────────────────────────────────
     const handleWheel = (e) => {
       if (e.ctrlKey || e.metaKey) {
         e.preventDefault();
         const delta = e.deltaY > 0 ? 1 : -1;
-        setWeeksShown(prev => clampWeeks(prev + delta));
+        zoomBy(delta);
         return;
       }
 
@@ -95,7 +101,7 @@ export const useViewGestures = ({ containerRef, setWeeksShown, shiftViewRef, max
 
         if (Math.abs(delta) > PINCH_THRESHOLD) {
           const direction = delta > 0 ? -1 : 1;
-          setWeeksShown(prev => clampWeeks(prev + direction));
+          zoomBy(direction);
           touchState.current.initialDistance = distance;
         }
         return;
