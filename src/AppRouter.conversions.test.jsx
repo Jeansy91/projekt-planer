@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { act, cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter, useLocation, useNavigate } from 'react-router-dom';
 import AppRouter from './AppRouter';
+import { saveProjectToLS } from './data/localStorage';
 
 const { sbProject, header, router } = vi.hoisted(() => ({ sbProject: {}, header: {}, router: {} }));
 
@@ -12,6 +13,7 @@ vi.mock('react-i18next', () => {
   return { useTranslation: () => ({ t, i18n }), Trans: ({ i18nKey }) => i18nKey };
 });
 vi.mock('./data/supabase', () => ({ supabase: null, isSupabaseConfigured: true }));
+vi.mock('./data/myTasksCloud', () => ({ fetchCloudTasks: async () => ({ projects: [], items: [] }) }));
 vi.mock('./data/historyDB', () => ({
   loadHistory: async () => [], saveHistory: async () => {}, deleteHistory: async () => {},
   loadFileHandle: async () => null, saveFileHandle: async () => {},
@@ -131,5 +133,69 @@ describe('conversion and switching projects', () => {
     expect(router.path).toBe('/project/cloud1');
     expect(header.projectTitle).toBe('Project a');
     expect(header.storageType).toBe('cloud');
+  });
+});
+
+describe('My tasks while a project is converted', () => {
+  const task = (id) => ({ id, title: `Task ${id}`, startDate: '2026-01-05T00:00:00.000Z', duration: 1, color: 'blue', todos: [], done: false });
+  const select = (title) => fireEvent.click(screen.getByText(title));
+  const projectOptions = () => [...screen.getByTestId('quick-add-project').options].map(o => o.textContent);
+
+  beforeEach(() => {
+    uploads.length = 0;
+    Object.assign(sbProject, {
+      uploadProject: vi.fn(() => new Promise((resolve) => uploads.push(resolve))),
+      listProjects: vi.fn(async () => []),
+      loadHistory: vi.fn(async () => []),
+      insertHistory: vi.fn(async () => {}),
+      loadUserProjectSettings: vi.fn(async () => null),
+      saveUserProjectSettings: vi.fn(async () => {}),
+      loadUserSettings: vi.fn(async () => null),
+    });
+    vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
+    vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener: () => {}, removeEventListener: () => {} }));
+    for (const id of ['a', 'b']) saveProjectToLS(id, `Project ${id}`, [task(id)], []);
+  });
+
+  afterEach(() => {
+    cleanup();
+    localStorage.clear();
+    vi.unstubAllGlobals();
+  });
+
+  const renderAt = async (path) => {
+    render(<MemoryRouter initialEntries={[path]}><Probe /><AppRouter /></MemoryRouter>);
+    await act(async () => {});
+  };
+
+  it('should_keep_only_its_tasks_read_only_until_the_upload_ends', async () => {
+    await renderAt('/project/a');
+    convert();
+    await open('/tasks');
+
+    select('Task a');
+    expect(screen.getByText('myTasks.converting', { selector: 'aside p' })).toBeTruthy();
+    expect(screen.queryByText('myTasks.readOnly')).toBeNull();
+    expect(screen.getByTestId('my-task-due-input').disabled).toBe(true);
+    expect(projectOptions()).toEqual(['myTasks.personal', 'Project b']);
+    select('Task b');
+    expect(screen.getByTestId('my-task-due-input').disabled).toBe(false);
+
+    select('Task a');
+    await act(async () => uploads[0](uploaded));
+    expect(screen.queryByText('myTasks.converting')).toBeNull();
+    expect(screen.getByTestId('my-task-due-input').disabled).toBe(false);
+    expect(projectOptions()).toEqual(['myTasks.personal', 'Project a', 'Project b']);
+  });
+
+  it('should_upload_a_change_made_in_my_tasks_right_before', async () => {
+    await renderAt('/tasks');
+    select('Task a');
+    fireEvent.click(screen.getByTestId('quick-date-today'));
+
+    await open('/project/a');
+    convert();
+
+    expect(sbProject.uploadProject.mock.calls[0][2][0].dueDate).toBeTruthy();
   });
 });

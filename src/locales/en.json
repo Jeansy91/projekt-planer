@@ -568,6 +568,7 @@
     "retry": "Try again",
     "saveError": "The change could not be saved and was undone.",
     "readOnly": "You only have read access to this project.",
+    "converting": "Read only while moving to the cloud…",
     "openInSchedule": "Open in schedule",
     "toggleTodos": "Todo list of {{title}}",
     "next": "Next: {{title}}",

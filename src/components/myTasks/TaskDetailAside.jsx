@@ -38,7 +38,7 @@ const TaskDetailAside = ({ item, onUpdate, onDelete, onClose, today, locale }) =
         <div className="flex-1 min-w-0">
           <h2 ref={headingRef} tabIndex={-1} className="text-lg font-bold break-words text-slate-900 dark:text-slate-100 outline-none">{item.title}</h2>
           <p className="text-sm text-slate-600 dark:text-slate-400">{item.projectName ?? t('myTasks.personal')}</p>
-          {!item.canEdit && <p className="text-xs text-amber-700 dark:text-amber-300 mt-1">{t('myTasks.readOnly')}</p>}
+          {!item.canEdit && <p className="text-xs text-amber-700 dark:text-amber-300 mt-1">{t(item.isConverting ? 'myTasks.converting' : 'myTasks.readOnly')}</p>}
         </div>
         <button type="button" data-testid="close-my-task-btn" onClick={onClose} aria-label={t('a11y.close')} className="p-2 -m-1 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-500">
           <X size={18} aria-hidden="true" />

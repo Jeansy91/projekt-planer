@@ -205,7 +205,7 @@ const AppRouter = () => {
         <Route path="/" element={homePage} />
         <Route
           path="/tasks"
-          element={<MyTasksPage user={user} sbProject={sbProject} isSupabaseConfigured={isSupabaseConfigured} isCloudAvailable={isCloudAvailable} isReady={!auth.loading && (!user || isCloudAvailabilityChecked)} />}
+          element={<MyTasksPage user={user} sbProject={sbProject} isSupabaseConfigured={isSupabaseConfigured} isCloudAvailable={isCloudAvailable} isReady={!auth.loading && (!user || isCloudAvailabilityChecked)} isConverting={conversions.isRunning} />}
         />
         <Route
           path="/project/:projectId"

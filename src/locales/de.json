@@ -568,6 +568,7 @@
     "retry": "Erneut versuchen",
     "saveError": "Die Änderung konnte nicht gespeichert werden und wurde zurückgenommen.",
     "readOnly": "Nur Lesezugriff auf dieses Projekt.",
+    "converting": "Schreibgeschützt, wird in die Cloud übertragen…",
     "openInSchedule": "Im Zeitplan öffnen",
     "toggleTodos": "Todo-Liste von {{title}}",
     "next": "Als Nächstes: {{title}}",

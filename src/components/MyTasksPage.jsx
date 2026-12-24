@@ -16,11 +16,11 @@ import { colors } from '../utils/constants';
 const PERSONAL_COLOR = 'emerald';
 const PROJECT_COLORS = colors.filter(c => c !== PERSONAL_COLOR && c !== 'rose');
 
-const MyTasksPage = ({ user, sbProject, isSupabaseConfigured, isCloudAvailable, isReady }) => {
+const MyTasksPage = ({ user, sbProject, isSupabaseConfigured, isCloudAvailable, isReady, isConverting }) => {
   const { t, i18n } = useTranslation();
   const locale = dateLocale(i18n.language);
   const { items, projects, isLoading, loadFailed, saveFailed, dismissSaveError, reload, addItem, updateItem, deleteItem } =
-    useMyTasks({ user, sbProject, isCloudAvailable, isReady });
+    useMyTasks({ user, sbProject, isCloudAvailable, isReady, isConverting });
   const [grouping, setGrouping] = useStoredGrouping();
   const [query, setQuery] = useState('');
   const [openKeys, setOpenKeys] = useState(() => new Set());
