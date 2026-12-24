@@ -4,7 +4,7 @@ All workflows live in `.github/workflows/`.
 
 | Workflow | Trigger | Jobs |
 |---|---|---|
-| `build-image.yml` | Pull requests, pushes to `main`, manual | Unit tests and build, security checks, E2E (pull requests only), Docker image, release, Dependabot merge |
+| `build-image.yml` | Pull requests, pushes to `main`, manual | Lint, unit tests and build, security checks, E2E (pull requests only), Docker image, release, Dependabot merge |
 | `e2e.yml` | Pushes to `main`, manual, called by `build-image.yml` | `local` and `cloud` Playwright projects |
 | `security.yml` | Called by `build-image.yml`, every Monday, manual | `yarn npm audit`, gitleaks over the whole Git history |
 
@@ -12,7 +12,7 @@ All workflows live in `.github/workflows/`.
 
 `build-image.yml`:
 
-1. `check`: `yarn test` and `yarn build`.
+1. `check`: `yarn lint`, `yarn test` and `yarn build`.
 2. `security`: the security workflow.
 3. `e2e`: on pull requests, the E2E workflow. On `main` the E2E workflow runs on its own, so it does not slow down publishing.
 4. `image`: builds the image and starts it once as a smoke test. On `main` it also pushes it to `ghcr.io/jeansy91/projekt-planer`.

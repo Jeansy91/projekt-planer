@@ -1,4 +1,3 @@
-import React from 'react';
 import { X, Info, Type, Calendar, Clock, Palette, Trash2, Check, Users } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { colors, taskBarStyle } from '../utils/constants';

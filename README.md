@@ -107,6 +107,7 @@ For accounts, sharing and realtime, start a local Supabase with `yarn supabase s
 Run the tests:
 
 ```bash
+yarn lint                    # ESLint
 yarn test                    # unit tests (Vitest)
 yarn playwright install --with-deps chromium
 yarn test:e2e                # E2E tests with local projects, the dev server must be running
@@ -142,7 +143,7 @@ Never pass `SUPABASE_ACCESS_TOKEN` or `DATABASE_URL` to `yarn dev` or `yarn buil
 
 `.github/workflows/build-image.yml` runs on every pull request, on every push to `main` and on manual dispatch:
 
-1. Unit tests and a production build.
+1. ESLint, unit tests and a production build.
 2. Security checks from `.github/workflows/security.yml` (see below).
 3. On pull requests: the E2E tests from `.github/workflows/e2e.yml`, with local projects and against a local Supabase.
 4. Builds the Docker image and starts it once in a container as a smoke test.

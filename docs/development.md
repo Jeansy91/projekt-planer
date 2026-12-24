@@ -51,6 +51,7 @@ Then set `SUPABASE_PROJECT_URL` and `SUPABASE_PUBLISHABLE_KEY` in `.env` to the 
 
 | Command | What it runs |
 |---|---|
+| `yarn lint` | ESLint, warnings do not fail |
 | `yarn test` | Unit tests (Vitest), files `src/**/*.test.js(x)` |
 | `yarn test:e2e` | Playwright project `local`: local projects, no Supabase needed |
 | `yarn test:e2e:cloud` | Playwright project `cloud`: registration, login, sharing and realtime, needs a local Supabase |

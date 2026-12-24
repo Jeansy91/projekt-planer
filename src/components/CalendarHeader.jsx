@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect } from 'react';
+import { useState, useRef, useEffect } from 'react';
 import { ChevronLeft, ChevronRight, ZoomIn, Settings2, Check, Rows3 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { DENSITY_LEVELS } from '../utils/constants';

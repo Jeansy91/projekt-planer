@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { X, GanttChart, Waves, Users } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 

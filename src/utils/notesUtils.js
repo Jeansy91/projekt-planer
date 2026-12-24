@@ -3,7 +3,7 @@ export function migrateNotesToBlocks(notes) {
   try {
     const parsed = JSON.parse(notes);
     if (Array.isArray(parsed)) return parsed;
-  } catch {}
+  } catch { /* not JSON, legacy plain text */ }
   // Legacy plain text — wrap in a paragraph block
   return [{ type: 'paragraph', content: notes }];
 }

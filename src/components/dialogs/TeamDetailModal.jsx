@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import { X, Check, Users, Code, Terminal, Database, Server, Bug, GitBranch, TestTube2, Rocket, Shield, Globe, Cpu, Briefcase, Building2, Phone, CreditCard, Receipt, ShoppingCart, Package, Truck, BarChart3, Megaphone, Scale, Headphones, Network, UserCog, Factory } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { colors, taskBarStyle } from '../../utils/constants';
