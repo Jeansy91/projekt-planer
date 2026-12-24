@@ -1,10 +1,15 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { supabase, isSupabaseConfigured } from '../data/supabase';
 import { invokeFunction } from '../data/invokeFunction';
+import { isEndedSession, markSessionEnded } from '../data/endedSession';
+
+// How long the UI waits for a sign-out. Offline, auth-js retries an expired token for about 30 s.
+const SIGN_OUT_WAIT_MS = 5000;
+const SIGN_OUT_OFFLINE_WAIT_MS = 500;
 
 // Signs out everywhere. A failed global sign-out (offline with an expired token, server error)
 // leaves the session in storage, so this device is then signed out on its own.
-const endSession = async () => {
+const signOutEverywhere = async () => {
   try {
     const { error } = await supabase.auth.signOut();
     if (!error) return;
@@ -61,6 +66,8 @@ export const useAuth = () => {
   const restoredTokenRef = useRef(null);
   const recoveryHandledRef = useRef(false);
   const mfaJustVerifiedRef = useRef(false);
+  // Sign-outs run one after another, a new sign-in waits for them
+  const signOutRef = useRef(Promise.resolve());
 
   const fetchOrCreateProfile = useCallback(async (authUser) => {
     if (!supabase) return null;
@@ -94,12 +101,45 @@ export const useAuth = () => {
     setLoading(false);
   }, [forgetUser]);
 
+  const queueSignOut = useCallback((task) => {
+    signOutRef.current = signOutRef.current.then(task);
+    return signOutRef.current;
+  }, []);
+
+  // Returns after a while at the latest, the sign-out then finishes in the background
+  const endSession = useCallback(() => {
+    if (sessionRef.current) markSessionEnded(sessionRef.current);
+    const wait = navigator.onLine === false ? SIGN_OUT_OFFLINE_WAIT_MS : SIGN_OUT_WAIT_MS;
+    return Promise.race([
+      queueSignOut(signOutEverywhere),
+      new Promise((resolve) => { setTimeout(resolve, wait); }),
+    ]);
+  }, [queueSignOut]);
+
+  // For an ended session that is back, e.g. after a reload. Leaves a newer one alone.
+  const finishSignOut = useCallback(() => queueSignOut(async () => {
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      if (session && isEndedSession(session)) await signOutEverywhere();
+    } catch (err) {
+      console.error('Sign-out failed:', err);
+    }
+  }), [queueSignOut]);
+
   // Synchronous up to the first query, see onAuthStateChange below
   const handleSession = useCallback((event, session) => {
     if (event === 'INITIAL_SESSION') initialSeenRef.current = true;
     const u = session?.user;
     if (!u) {
       clearAuth();
+      return Promise.resolve();
+    }
+    // A late or restored event of a signed-out session must not sign in again
+    if (isEndedSession(session)) {
+      if (!sessionRef.current || isEndedSession(sessionRef.current)) {
+        clearAuth();
+        finishSignOut();
+      }
       return Promise.resolve();
     }
     const seq = ++eventSeqRef.current;
@@ -184,7 +224,7 @@ export const useAuth = () => {
         if (isLatest()) setLoading(false);
       }
     })();
-  }, [fetchOrCreateProfile, forgetUser, clearAuth, lockName]);
+  }, [fetchOrCreateProfile, forgetUser, clearAuth, lockName, endSession, finishSignOut]);
 
   const retryMfaCheck = useCallback(
     () => handleSession('MFA_CHECK_RETRY', sessionRef.current),
@@ -229,12 +269,15 @@ export const useAuth = () => {
 
   const signInWithPassword = useCallback(async (email, password) => {
     if (!supabase) return { error: { message: 'Supabase not configured' } };
+    // A sign-out still running would end the new session as well
+    await signOutRef.current;
     const { error } = await supabase.auth.signInWithPassword({ email, password });
     return { error };
   }, []);
 
   const signUp = useCallback(async (email, password, displayName) => {
     if (!supabase) return { error: { message: 'Supabase not configured' } };
+    await signOutRef.current;
     const { error } = await supabase.auth.signUp({
       email,
       password,
@@ -292,7 +335,7 @@ export const useAuth = () => {
     if (!supabase) return;
     await endSession();
     clearAuth();
-  }, [clearAuth]);
+  }, [endSession, clearAuth]);
 
   const updateProfile = useCallback(async (updates) => {
     if (!supabase || !user) return;
