@@ -223,7 +223,7 @@ const AuthModal = ({ show, onClose, user, profile, mfaRequired, passwordRecovery
   };
 
   return (
-    <ModalShell layer="dialog" data-testid="auth-modal">
+    <ModalShell layer="account" data-testid="auth-modal">
       <div className="bg-white dark:bg-slate-800 rounded-2xl shadow-2xl w-full max-w-sm overflow-hidden animate-in zoom-in-95 duration-200">
         <div className={`px-5 py-4 border-b border-slate-100 dark:border-slate-700 ${isResetStep ? 'bg-amber-50/60 dark:bg-amber-900/20' : 'bg-blue-50/60 dark:bg-blue-900/20'}`}>
           <div className="flex justify-between items-center">

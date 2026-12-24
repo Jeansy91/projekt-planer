@@ -28,7 +28,6 @@ const frame = 'fixed flex inset-0 items-center justify-center';
 // Stacking order and look of every full-screen dialog
 const dialogs = [
   { name: 'PasswordConfirmModal', Dialog: PasswordConfirmModal, props: { open: true }, z: 100, backdrop: 'backdrop-blur-sm bg-black/40', separateBackdrop: true },
-  { name: 'AuthModal', Dialog: AuthModal, props: { show: true }, z: 200, backdrop: slateBlur, testId: 'auth-modal' },
   { name: 'HistoryModal', Dialog: HistoryModal, props: { show: true, history: [] }, z: 200, backdrop: slateBlur, role: 'dialog', ariaModal: 'true' },
   { name: 'InfoModal', Dialog: InfoModal, props: { show: true, version: '1', packageName: 'planner' }, z: 200, backdrop: slateBlur, testId: 'info-modal' },
   { name: 'NewProjectDialog', Dialog: NewProjectDialog, props: { show: true }, z: 200, backdrop: slateBlur },
@@ -39,13 +38,30 @@ const dialogs = [
   { name: 'TaskOverviewModal', Dialog: TaskOverviewModal, props: { show: true, team, tasks: [] }, z: 400, backdrop: slateBlur },
   { name: 'TeamDetailModal', Dialog: TeamDetailModal, props: { show: true, team }, z: 400, backdrop: slateBlur },
   { name: 'DeleteConfirmDialog', Dialog: DeleteConfirmDialog, props: { show: true }, z: 500, backdrop: 'bg-black/40', testId: 'confirm-modal' },
+  { name: 'AuthModal', Dialog: AuthModal, props: { show: true }, z: 600, backdrop: slateBlur, testId: 'auth-modal' },
 ];
 
 const Z_CLASS = /^z-\[?(\d+)\]?$/;
 const classes = (element) => element.className.split(/\s+/).filter(Boolean);
 const sorted = (list) => [...list].sort().join(' ');
 
+const layerOf = async ({ Dialog, props }) => {
+  let container;
+  await act(async () => { ({ container } = render(<Dialog {...props} />)); });
+  const z = Number(classes(container.firstElementChild).find(c => Z_CLASS.test(c)).match(Z_CLASS)[1]);
+  cleanup();
+  return z;
+};
+
 describe('dialog shells', () => {
+  // AuthModal opens by itself for the 2FA challenge and a password recovery
+  it('should open AuthModal above every other dialog', async () => {
+    const account = await layerOf(dialogs.find(d => d.name === 'AuthModal'));
+    for (const dialog of dialogs.filter(d => d.name !== 'AuthModal')) {
+      expect(account, dialog.name).toBeGreaterThan(await layerOf(dialog));
+    }
+  });
+
   it.each(dialogs)('should keep layer, backdrop and attributes of $name', async ({ Dialog, props, z, backdrop, separateBackdrop, testId = null, role = null, ariaModal = null }) => {
     const onClose = vi.fn();
     let container;

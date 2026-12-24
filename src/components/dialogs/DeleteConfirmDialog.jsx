@@ -8,7 +8,7 @@ const DeleteConfirmDialog = ({ show, onClose, onConfirm, message }) => {
   if (!show) return null;
 
   return (
-    <ModalShell layer="topmost" backdrop="blackSharp" data-testid="confirm-modal">
+    <ModalShell layer="confirm" backdrop="blackSharp" data-testid="confirm-modal">
       <div className="bg-white dark:bg-slate-800 rounded-2xl shadow-2xl w-full max-w-sm overflow-hidden">
         <div className="px-5 py-4 border-b border-slate-100 dark:border-slate-700/50 bg-red-50/60 dark:bg-red-900/20">
           <div className="flex justify-between items-center">
