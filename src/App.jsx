@@ -1,7 +1,6 @@
 import { useState, useRef, useEffect, useCallback, useMemo } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { version, name as packageName } from '../package.json';
 
 import { useProjectStore } from './hooks/useProjectStore';
 import { useDragDrop } from './hooks/useDragDrop';
@@ -16,7 +15,7 @@ import { useUserDensity } from './hooks/useUserDensity';
 import { useViewGestures } from './hooks/useViewGestures';
 import { useSplitDivider } from './hooks/useSplitDivider';
 import { useCloudBoot } from './hooks/useCloudBoot';
-import { useConversions } from './hooks/useConversions';
+import { useCloudConversion } from './hooks/useCloudConversion';
 import { usePersistence } from './persistence/usePersistence';
 import { loadHistory as loadHistoryFromDB } from './data/historyDB';
 
@@ -29,7 +28,8 @@ import SaveErrorBanner from './components/SaveErrorBanner';
 import CalendarHeader from './components/CalendarHeader';
 import TaskGrid from './components/TaskGrid';
 import TaskDetailsPanel from './components/TaskDetailsPanel';
-import { DeleteConfirmDialog, AddTeamModal, TeamDetailModal, TaskOverviewModal, InfoModal, HistoryModal, IncludeHistoryDialog, AuthModal, ShareProjectModal } from './components/dialogs';
+import ProjectDialogs from './components/ProjectDialogs';
+import { DeleteConfirmDialog, AddTeamModal, TeamDetailModal, TaskOverviewModal } from './components/dialogs';
 import { Plus, GripVertical, Loader2 } from 'lucide-react';
 
 // The details panel opens beside the grid only if that leaves the grid 640px:
@@ -42,7 +42,7 @@ const App = ({ auth, sbProject, theme, onThemeChange, isCloudAvailable, isCloudA
   const { t, i18n } = useTranslation();
   const currentLocale = i18n.language === 'en' ? 'en-US' : 'de-DE';
 
-  const { user, profile, loading: authLoading, isAuthenticated, mfaRequired, isSupabaseConfigured, passwordRecovery, mfaCheckFailed, retryMfaCheck, checkEmailExists, signInWithPassword, signUp, signOut, resetPasswordForEmail, updatePassword, updateProfile, getMfaFactors, verifyMfa } = auth;
+  const { user, profile, loading: authLoading, isAuthenticated, isSupabaseConfigured, signOut } = auth;
 
   const [storageType, setStorageType] = useState(null); // null | 'local' | 'file' | 'cloud'
 
@@ -87,7 +87,7 @@ const App = ({ auth, sbProject, theme, onThemeChange, isCloudAvailable, isCloudA
     addTeam, updateTeam, deleteTeam, toggleCollapse,
     moveTeamUp, moveTeamDown, addLane, deleteLane, renameLane, moveLane,
     newProject, openProject, importFromJson, exportProject,
-    undo, redo, canUndo, canRedo, undoDepth, suppressDetection, flushPending, commitDirect, getSnapshot, restoreToEntry, canRestoreEntry,
+    undo, redo, canUndo, canRedo, undoDepth, suppressDetection, flushPending, commitDirect, getSnapshot,
   } = store;
 
   // ── User-level density (per user, not per project; different DB table) ─
@@ -109,10 +109,6 @@ const App = ({ auth, sbProject, theme, onThemeChange, isCloudAvailable, isCloudA
   const [openedFile, setOpenedFile] = useState(null); // { handle, content } of a file opened from disk
   const [cloudOwnerId, setCloudOwnerId] = useState(null);
   const [projectRole, setProjectRole] = useState(null); // 'owner' | 'admin' | 'editor' | 'viewer' | null
-  const [convertFailed, setConvertFailed] = useState(false);
-  const ownConversions = useConversions();
-  const { isRunning, start: startConversion, end: endConversion } = conversions ?? ownConversions;
-  const isConverting = isRunning(urlProjectId);
 
   const splitContainerRef = useRef(null);
   const splitDividerRef = useRef(null);
@@ -262,6 +258,11 @@ const App = ({ auth, sbProject, theme, onThemeChange, isCloudAvailable, isCloudA
     seedTitleBaseline,
   });
 
+  const { isConverting, convertFailed, convertToCloud } = useCloudConversion({
+    urlProjectId, user, sbProject, isCloudAvailable, conversions, onConvertedAway,
+    store, view, setCloudOwnerId, setStorageType, navigate,
+  });
+
   // Nothing is editable until the project is fully loaded (title, teams and tasks are applied together),
   // nor while it is uploaded: the upload would miss the change
   const canEdit = !isConverting && !isProjectLoading && !loadFailed && !lostFile && (storageType !== 'cloud' || (projectRole !== 'viewer' && isCloudAvailable));
@@ -270,59 +271,6 @@ const App = ({ auth, sbProject, theme, onThemeChange, isCloudAvailable, isCloudA
     tasks, selectedTaskIds, setSelectedTaskIds, showDeleteConfirm,
     onRequestDelete: requestDeleteTasks, onDuplicate: handleDuplicate, canEdit, undo, redo,
   });
-
-  // The project route that is shown; null once the page is left
-  const openRouteRef = useRef(null);
-  useEffect(() => {
-    openRouteRef.current = urlProjectId;
-    return () => { openRouteRef.current = null; };
-  }, [urlProjectId]);
-
-  const handleConvertToCloud = async () => {
-    if (!isCloudAvailable || !startConversion(urlProjectId)) return;
-    setConvertFailed(false);
-    // The entry of the last change may still be debounced
-    const pending = flushPending();
-    let result = null;
-    try {
-      result = await sbProject.uploadProject(
-        projectTitle, teams, tasks,
-        { viewStartDate: viewStartDateIso, weeksShown, density, unassignedGroupCollapsed },
-        pending ? [...pending, ...history] : history
-      );
-    } catch (err) {
-      console.error('Convert to cloud failed:', err);
-    }
-    endConversion(urlProjectId);
-    // Left meanwhile: stay where the user went. The upload is complete and listed
-    // in the dashboard, the local project is kept as after any conversion.
-    if (openRouteRef.current !== urlProjectId) {
-      onConvertedAway?.(!!result, projectTitle);
-      return;
-    }
-    if (!result) { setConvertFailed(true); return; }
-    const { project, idMap } = result;
-
-    // Remap local state to new UUIDs (suppress undo detection for ID remapping)
-    suppressDetection();
-    setTeams(prev => prev.map(t => ({
-      ...t,
-      id: idMap.get(t.id) || t.id,
-      lanes: (t.lanes || []).map(l => ({ ...l, id: idMap.get(l.id) || l.id })),
-    })));
-    setTasks(prev => prev.map(t => ({
-      ...t,
-      id: idMap.get(t.id) || t.id,
-      teamId: idMap.get(t.teamId) || t.teamId,
-      laneId: idMap.get(t.laneId) || t.laneId,
-    })));
-
-    setProjectId(project.id);
-    setCloudOwnerId(user.id);
-    setStorageType('cloud');
-    // AppRouter keeps this page for the new address: it already shows the project
-    navigate(`/project/${project.id}`, { replace: true, state: { convertedFrom: urlProjectId } });
-  };
 
   useViewGestures({ containerRef, setWeeksShown, shiftViewRef, maxWeeks, canEdit });
 
@@ -455,6 +403,8 @@ const App = ({ auth, sbProject, theme, onThemeChange, isCloudAvailable, isCloudA
     }
   };
 
+  const handleSignOut = async () => { await signOut(); if (storageType === 'cloud') navigate('/', { replace: true }); };
+
   const selectedTask = tasks.find(t => t.id === editingTaskId);
   const groups = [...teams, { id: null, name: t('teams.unassigned'), collapsed: unassignedGroupCollapsed, viewMode: 'gantt' }];
 
@@ -537,10 +487,10 @@ const App = ({ auth, sbProject, theme, onThemeChange, isCloudAvailable, isCloudA
         isCloudAvailable={isCloudAvailable}
         onAuth={() => setShowAuthModal(true)}
         onShare={() => setShowShareModal(true)}
-        onConvertToCloud={handleConvertToCloud}
+        onConvertToCloud={convertToCloud}
         isAuthenticated={isAuthenticated}
         onSettings={() => navigate('/settings')}
-        onSignOut={async () => { await signOut(); if (storageType === 'cloud') navigate('/', { replace: true }); }}
+        onSignOut={handleSignOut}
         activeUsers={activeUsers}
         canEdit={canEdit}
         isLoading={isProjectLoading}
@@ -662,27 +612,13 @@ const App = ({ auth, sbProject, theme, onThemeChange, isCloudAvailable, isCloudA
         )}
       </div>
 
-      <InfoModal show={showInfoModal} onClose={() => setShowInfoModal(false)} version={version} packageName={packageName} />
-      <HistoryModal show={showHistoryModal} onClose={() => setShowHistoryModal(false)} history={history} storageType={storageType} onRestoreTo={restoreToEntry} canRestoreTo={isConverting ? () => false : canRestoreEntry} />
-      <IncludeHistoryDialog show={!!pendingHistoryAction} onClose={() => setPendingHistoryAction(null)} onConfirm={handleHistoryDialogConfirm} />
-
-      <AuthModal show={showAuthModal} onClose={() => setShowAuthModal(false)}
-        user={user} profile={profile} mfaRequired={mfaRequired} passwordRecovery={passwordRecovery}
-        onCheckEmail={checkEmailExists} onSignIn={signInWithPassword} onSignUp={signUp}
-        onSignOut={async () => { await signOut(); if (storageType === 'cloud') navigate('/', { replace: true }); }}
-        onResetPassword={resetPasswordForEmail} onUpdatePassword={updatePassword}
-        onUpdateProfile={updateProfile}
-        onGetMfaFactors={getMfaFactors} onVerifyMfa={verifyMfa}
-        onRetryMfaCheck={mfaCheckFailed ? retryMfaCheck : undefined}
-      />
-
-      <ShareProjectModal show={showShareModal} onClose={() => setShowShareModal(false)}
-        projectId={projectId} ownerId={cloudOwnerId} currentUserId={user?.id}
-        onGetOwnerProfile={sbProject.getProfileById}
-        onGetMembers={sbProject.getMembers} onInvite={sbProject.inviteMember} onRemoveMember={sbProject.removeMember}
-        onUpdateMemberRole={sbProject.updateMemberRole} onTransferOwnership={sbProject.transferOwnership}
-        onGetPendingInvites={sbProject.getPendingInvites} onRemovePendingInvite={sbProject.removePendingInvite}
-        onUpdatePendingInviteRole={sbProject.updatePendingInviteRole} onResendInvite={sbProject.resendInvite} />
+      <ProjectDialogs auth={auth} sbProject={sbProject} store={store} storageType={storageType}
+        cloudOwnerId={cloudOwnerId} isConverting={isConverting} onSignOut={handleSignOut}
+        info={{ show: showInfoModal, onClose: () => setShowInfoModal(false) }}
+        historyLog={{ show: showHistoryModal, onClose: () => setShowHistoryModal(false) }}
+        includeHistory={{ show: !!pendingHistoryAction, onClose: () => setPendingHistoryAction(null), onConfirm: handleHistoryDialogConfirm }}
+        account={{ show: showAuthModal, onClose: () => setShowAuthModal(false) }}
+        share={{ show: showShareModal, onClose: () => setShowShareModal(false) }} />
     </div>
   );
 };
