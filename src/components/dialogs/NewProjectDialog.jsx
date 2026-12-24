@@ -1,12 +1,13 @@
 import { X, Database, HardDrive, Cloud, Plus } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import ModalShell from './ModalShell';
 
 const NewProjectDialog = ({ show, onClose, onNewLS, onNewFile, onNewCloud, isFileSystemApiSupported, isAuthenticated, isCloudAvailable = true }) => {
   const { t } = useTranslation();
   if (!show) return null;
 
   return (
-    <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm z-[200] flex items-center justify-center p-4">
+    <ModalShell layer="dialog">
       <div className="bg-white dark:bg-slate-800 rounded-2xl shadow-2xl w-full max-w-md overflow-hidden animate-in zoom-in-95 duration-200">
         <div className="px-5 py-4 border-b border-slate-100 dark:border-slate-700/50 bg-blue-50/60 dark:bg-blue-900/30">
           <div className="flex justify-between items-center">
@@ -62,7 +63,7 @@ const NewProjectDialog = ({ show, onClose, onNewLS, onNewFile, onNewCloud, isFil
           )}
         </div>
       </div>
-    </div>
+    </ModalShell>
   );
 };
 

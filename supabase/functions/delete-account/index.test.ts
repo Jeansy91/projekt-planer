@@ -1,17 +1,20 @@
-import { describe, it, expect, beforeEach } from 'vitest';
-import { loadHandler, jwt, json, ME } from '../_test/harness.ts';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { loadHandler, jwt, json, seen, reply, ME } from '../_test/harness.ts';
 
 const ENV = { SUPABASE_URL: 'http://k', SUPABASE_SERVICE_ROLE_KEY: 'svc', SUPABASE_ANON_KEY: 'anon' };
 let deleted: string[];
 let removed: string[][];
 let signIns: { email: string; password: string }[];
 let validPassword: string;
+let deleteResult: () => { error: null | { message: string } };
 
 beforeEach(() => {
   deleted = [];
   removed = [];
   signIns = [];
   validPassword = 'secret';
+  deleteResult = () => ({ error: null });
+  vi.spyOn(console, 'error').mockImplementation(() => {});
   (globalThis as any).__createClient = () => ({
     auth: {
       getUser: async () => ({ data: { user: { id: ME, email: 'me@x.de' } }, error: null }),
@@ -19,7 +22,7 @@ beforeEach(() => {
         signIns.push(creds);
         return { error: creds.password === validPassword ? null : { message: 'bad' } };
       },
-      admin: { deleteUser: async (id: string) => { deleted.push(id); return { error: null }; } },
+      admin: { deleteUser: async (id: string) => { deleted.push(id); return deleteResult(); } },
     },
     storage: {
       from: () => ({
@@ -73,5 +76,23 @@ describe('delete-account', () => {
     expect(signIns).toEqual([{ email: 'me@x.de', password: 'secret' }]);
     expect(deleted).toEqual([ME]);
     expect(removed).toEqual([[`${ME}/a.png`]]);
+  });
+
+  it('should answer with exactly these responses', async () => {
+    expect(await seen(await call('{nope', true))).toEqual(reply(400, { error: 'Invalid JSON' }));
+    expect(await seen(await call(null))).toEqual(reply(400, { error: 'password required' }));
+    expect(await seen(await call({ password: 'secret' }))).toEqual(reply(200, { success: true }));
+  });
+
+  it('should report a failed deletion', async () => {
+    deleteResult = () => ({ error: { message: 'db down' } });
+    expect(await seen(await call({ password: 'secret' }))).toEqual(reply(500, { error: 'db down' }));
+    expect(console.error).not.toHaveBeenCalled();
+  });
+
+  it('should log and report an exception', async () => {
+    deleteResult = () => { throw new Error('boom'); };
+    expect(await seen(await call({ password: 'secret' }))).toEqual(reply(500, { error: 'boom' }));
+    expect(console.error).toHaveBeenCalledWith('delete-account error:', 'boom');
   });
 });

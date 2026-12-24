@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { loadHandler, jwt, ME, VICTIM, PROJECT } from '../_test/harness.ts';
+import { loadHandler, jwt, seen, reply, preflight, parseError, ME, VICTIM, PROJECT } from '../_test/harness.ts';
 
 const BASE_ENV: Record<string, string> = {
   SUPABASE_URL: 'http://k', SUPABASE_SERVICE_ROLE_KEY: 'svc', SUPABASE_ANON_KEY: 'anon',
@@ -131,5 +131,64 @@ describe('invite-user', () => {
     await call(ok, { env: { PROJEKT_PLANER_URL: `https://a.de/"'<b>` } });
     expect(mails[0].html).not.toContain(`"'<b>`);
     expect(mails[0].html).toContain('&quot;&#39;&lt;b&gt;');
+  });
+
+  const answer = async (...args: Parameters<typeof call>) => seen(await call(...args));
+  const nothingWritten = () => {
+    expect(deleted).toEqual([]);
+    expect(mails).toEqual([]);
+  };
+  const raw = async (body?: string, { method = 'POST', auth = true } = {}) => {
+    const h = await loadHandler('../invite-user/index.ts', { ...BASE_ENV, ...URLENV });
+    const headers: Record<string, string> = auth ? { Authorization: `Bearer ${jwt('aal1')}` } : {};
+    return seen(await h(new Request('http://f', { method, headers, body })));
+  };
+
+  it('should answer the preflight', async () => {
+    expect(await raw(undefined, { method: 'OPTIONS', auth: false })).toEqual(preflight);
+  });
+
+  it('should reject a missing header and a bad token', async () => {
+    expect(await raw(JSON.stringify(ok), { auth: false })).toEqual(reply(401, { error: 'Missing authorization' }));
+    for (const result of [{ data: { user: null }, error: null }, { data: { user: { id: ME } }, error: { message: 'x' } }]) {
+      (globalThis as any).__createClient = () => ({ auth: { getUser: async () => result } });
+      // the token is checked before the body is read
+      expect(await raw('{nope')).toEqual(reply(401, { error: 'Unauthorized' }));
+    }
+    nothingWritten();
+  });
+
+  it('should answer every rejected request with exactly these responses', async () => {
+    users = [{ id: VICTIM, email: 'a@b.de' }];
+    expect(await answer({ projectId: PROJECT })).toEqual(reply(400, { error: 'Email required' }));
+    expect(await answer({ email: 'nope', projectId: PROJECT })).toEqual(reply(400, { error: 'Invalid email' }));
+    expect(await answer({ email: 'a@b.de' })).toEqual(reply(400, { error: 'Valid projectId required' }));
+    project = { title: 'Fremd', owner_id: VICTIM };
+    expect(await answer(ok)).toEqual(reply(403, { error: 'Forbidden' }));
+    nothingWritten();
+  });
+
+  it('should answer every accepted request with exactly these responses', async () => {
+    expect(await answer(ok, { env: URLENV })).toEqual(reply(200, { success: true, emailSent: true }));
+    users = [{ id: VICTIM, email: 'a@b.de', last_sign_in_at: '2026-01-01' }];
+    expect(await answer(ok, { env: URLENV })).toEqual(reply(200, { success: true, registered: true }));
+  });
+
+  it('should refuse to send without a usable app URL or SMTP', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    expect(await answer(ok, { origin: 'https://x.de/path' })).toEqual(reply(400, { error: 'Invalid origin' }));
+    expect(await answer(ok)).toEqual(reply(400, { success: false, error: 'Unknown app URL' }));
+    expect(await answer(ok, { env: { ...URLENV, SMTP_FROM: '' } }))
+      .toEqual(reply(500, { success: false, error: 'Email service not configured' }));
+    expect(console.error).toHaveBeenCalledWith('SMTP not configured');
+    expect(mails).toEqual([]);
+  });
+
+  it('should log and report exceptions', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    expect(await raw('{nope')).toEqual(reply(500, { error: await parseError('{nope') }));
+    (globalThis as any).__sendMail = async () => { throw new Error('smtp down'); };
+    expect(await answer(ok, { env: URLENV })).toEqual(reply(500, { error: 'smtp down' }));
+    expect(console.error).toHaveBeenCalledWith('invite-user error:', 'smtp down');
   });
 });

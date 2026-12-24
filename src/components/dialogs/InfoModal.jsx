@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { IS_MAC, IS_TOUCH } from '../../utils/constants';
 import { KeyCombo } from './KeyboardKey';
 import LicenseNotice from '../LicenseNotice';
+import ModalShell from './ModalShell';
 
 const capitalize = (s) => s.split('-').map(w => w.charAt(0).toUpperCase() + w.slice(1)).join('-');
 
@@ -41,7 +42,7 @@ const InfoModal = ({ show, onClose, version, packageName }) => {
   ];
 
   return (
-    <div data-testid="info-modal" className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm z-200 flex items-center justify-center p-4">
+    <ModalShell layer="dialog" data-testid="info-modal">
       <div className="bg-white dark:bg-slate-800 rounded-2xl shadow-2xl w-full max-w-md overflow-hidden animate-in zoom-in-95 duration-200">
         <div className="px-5 py-4 border-b border-slate-100 dark:border-slate-700/50 bg-blue-50/60 dark:bg-blue-900/30">
           <div className="flex justify-between items-center">
@@ -88,7 +89,7 @@ const InfoModal = ({ show, onClose, version, packageName }) => {
           <LicenseNotice className="text-xs text-slate-500 dark:text-slate-400 text-center pt-4 border-t border-slate-100 dark:border-slate-700/50" />
         </div>
       </div>
-    </div>
+    </ModalShell>
   );
 };
 

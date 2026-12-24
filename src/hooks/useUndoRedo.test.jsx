@@ -25,10 +25,10 @@ const setup = ({
     const { tasks, setTasks, teams, setTeams, projectTitle, setProjectTitle, live } =
       useLiveProject({ tasks: initialTasks, teams: initialTeams, title: initialTitle });
     const [history, setHistory] = useState([]);
-    const undo = useUndoRedo(
+    const undo = useUndoRedo({
       tasks, teams, setTasks, setTeams, projectId, projectTitle, setProjectTitle,
-      setHistory, user, undefined, undefined, { current: history }, live
-    );
+      setHistory, user, historyRef: { current: history }, live,
+    });
     return { tasks, setTasks, teams, setTeams, projectTitle, setProjectTitle, history, undo };
   });
 };
@@ -176,10 +176,10 @@ describe('useUndoRedo — project switch', () => {
       const { tasks, setTasks, teams, setTeams, projectTitle: title, setProjectTitle: setTitle, live } =
         useLiveProject({ tasks: [task('a')], teams: [], title: 'p' });
       const [history, setHistory] = useState([]);
-      const undo = useUndoRedo(
-        tasks, teams, setTasks, setTeams, pid, title, setTitle,
-        setHistory, { id: 'u1' }, undefined, undefined, { current: history }, live
-      );
+      const undo = useUndoRedo({
+        tasks, teams, setTasks, setTeams, projectId: pid, projectTitle: title, setProjectTitle: setTitle,
+        setHistory, user: { id: 'u1' }, historyRef: { current: history }, live,
+      });
       return { tasks, setTasks, undo, history };
     }, { initialProps: { pid: 'p1' } });
 
@@ -230,9 +230,10 @@ describe('useUndoRedo — restoring a stored action with several entries', () =>
     const { tasks, setTasks, teams, setTeams, live } =
       useLiveProject({ tasks: [task('a'), task('b'), task('c')], teams: [], title: 'p' });
     const [entries, setHistory] = useState(history);
-    const undo = useUndoRedo(
-      tasks, teams, setTasks, setTeams, 'p1', 'p', () => {}, setHistory, { id: 'u1' }, undefined, undefined, { current: entries }, live
-    );
+    const undo = useUndoRedo({
+      tasks, teams, setTasks, setTeams, projectId: 'p1', projectTitle: 'p', setProjectTitle: () => {},
+      setHistory, user: { id: 'u1' }, historyRef: { current: entries }, live,
+    });
     return { tasks, history: entries, undo };
   });
 
@@ -383,7 +384,10 @@ describe('useUndoRedo — own change rendered together with an automatic one', (
       const { tasks, setTasks, teams, setTeams, projectTitle: title, setProjectTitle: setTitle, live } =
         useLiveProject({ tasks: [task('a', { title: 'A' }), task('b', { title: 'B' })], teams: [], title: 'P' });
       const [history, setHistory] = useState([]);
-      const undo = useUndoRedo(tasks, teams, setTasks, setTeams, 'p1', title, setTitle, setHistory, null, undefined, undefined, undefined, live);
+      const undo = useUndoRedo({
+        tasks, teams, setTasks, setTeams, projectId: 'p1', projectTitle: title, setProjectTitle: setTitle,
+        setHistory, user: null, live,
+      });
       return { tasks, setTasks, title, setTitle, history, undo };
     }, { wrapper: StrictMode });
 
@@ -451,8 +455,10 @@ describe('useUndoRedo — reordering', () => {
       const [history, setHistory] = useState([]);
       const historyRef = useRef(history);
       historyRef.current = history;
-      const undo = useUndoRedo(tasks, teams, setTasks, setTeams, 'p1', title, setTitle,
-        setHistory, null, onCommit, onDelete, historyRef, live);
+      const undo = useUndoRedo({
+        tasks, teams, setTasks, setTeams, projectId: 'p1', projectTitle: title, setProjectTitle: setTitle,
+        setHistory, user: null, onHistoryCommit: onCommit, onHistoryDelete: onDelete, historyRef, live,
+      });
       const args = [setTeams, setTasks, undo.flushPending, undo.commitTeamsDirect, undo.commitDirect, undo.getSnapshot];
       return { tasks, setTasks, teams, setTeams, history, undo, ...useTeamActions(...args), ...useLaneActions(...args) };
     });

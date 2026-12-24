@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { X, Check, Users, Code, Terminal, Database, Server, Bug, GitBranch, TestTube2, Rocket, Shield, Globe, Cpu, Briefcase, Building2, Phone, CreditCard, Receipt, ShoppingCart, Package, Truck, BarChart3, Megaphone, Scale, Headphones, Network, UserCog, Factory } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { colors, taskBarStyle } from '../../utils/constants';
+import ModalShell from './ModalShell';
 
 const TEAM_ICONS = [
   { key: 'users', Icon: Users },
@@ -61,7 +62,7 @@ const TeamDetailModal = ({ show, team, onClose, onUpdate }) => {
   };
 
   return (
-    <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm z-[400] flex items-center justify-center p-4">
+    <ModalShell layer="teamDialog">
       <div className="bg-white dark:bg-slate-800 rounded-2xl shadow-2xl w-full max-w-md overflow-hidden animate-in zoom-in-95 duration-200">
         <div className={`px-5 py-4 border-b border-slate-100 dark:border-slate-700/50 bg-${color}-50/60 dark:bg-${color}-900/30`}>
           <div className="flex justify-between items-center">
@@ -136,7 +137,7 @@ const TeamDetailModal = ({ show, team, onClose, onUpdate }) => {
           </div>
         </div>
       </div>
-    </div>
+    </ModalShell>
   );
 };
 

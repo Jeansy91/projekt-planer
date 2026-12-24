@@ -172,7 +172,9 @@ const App = ({ auth, sbProject, theme, onThemeChange, isCloudAvailable, isCloudA
     showDeleteConfirm, deleteTargetId, deleteTargetType,
     requestDeleteTask, requestDeleteTeam, requestDeleteTasks,
     cancelDelete, deleteTaskWithCompact
-  } = useDeleteWorkflow(tasks, teams, setTasks, editingTaskId, setEditingTaskId, deleteTask, viewStartDateIso);
+  } = useDeleteWorkflow({
+    tasks, teams, setTasks, editingTaskId, setEditingTaskId, deleteTask, viewStartDateIso,
+  });
 
   const handleDuplicate = (taskIds) => {
     const newIds = duplicateTasks(taskIds);
@@ -264,7 +266,10 @@ const App = ({ auth, sbProject, theme, onThemeChange, isCloudAvailable, isCloudA
   // nor while it is uploaded: the upload would miss the change
   const canEdit = !isConverting && !isProjectLoading && !loadFailed && !lostFile && (storageType !== 'cloud' || (projectRole !== 'viewer' && isCloudAvailable));
 
-  useKeyboardShortcuts(tasks, selectedTaskIds, setSelectedTaskIds, showDeleteConfirm, requestDeleteTasks, handleDuplicate, canEdit, undo, redo);
+  useKeyboardShortcuts({
+    tasks, selectedTaskIds, setSelectedTaskIds, showDeleteConfirm,
+    onRequestDelete: requestDeleteTasks, onDuplicate: handleDuplicate, canEdit, undo, redo,
+  });
 
   // The project route that is shown; null once the page is left
   const openRouteRef = useRef(null);
