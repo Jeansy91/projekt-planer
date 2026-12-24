@@ -8,7 +8,7 @@ import { taskHistoryEntries, appendLocalHistory } from '../utils/taskHistory';
 import { useTaskSaveQueue } from './useTaskSaveQueue';
 
 // All tasks of the overview: local projects, cloud projects and personal tasks.
-export const useMyTasks = ({ user, sbProject, isCloudAvailable, isReady }) => {
+export const useMyTasks = ({ user, sbProject, isCloudAvailable, isReady, isConverting }) => {
   const [items, setItems] = useState([]);
   const [projects, setProjects] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -113,8 +113,13 @@ export const useMyTasks = ({ user, sbProject, isCloudAvailable, isReady }) => {
     }
   }, [flushAll]);
 
+  // A local project that is being uploaded is read-only: the upload would miss the change
+  const isLocked = (source, projectId) => source === 'local' && Boolean(isConverting?.(projectId));
+
   return {
-    items, projects, isLoading, loadFailed, saveFailed,
+    items: items.map(i => (isLocked(i.source, i.projectId) ? { ...i, canEdit: false, isConverting: true } : i)),
+    projects: projects.map(p => (isLocked(p.source, p.id) ? { ...p, canEdit: false } : p)),
+    isLoading, loadFailed, saveFailed,
     dismissSaveError: () => setSaveFailed(false),
     reload, addItem, deleteItem, updateItem: queueChange,
   };

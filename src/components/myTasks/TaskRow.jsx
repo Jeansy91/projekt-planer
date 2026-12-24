@@ -34,6 +34,7 @@ const TaskRow = ({ item, color, isOpen, isSelected, onToggle, onSelect, onUpdate
               {item.projectName ?? t('myTasks.personal')}
             </span>
             {next && <span>{t('myTasks.next', { title: next.title })}</span>}
+            {item.isConverting && <span className="text-amber-700 dark:text-amber-300">{t('myTasks.converting')}</span>}
           </span>
         </button>
         <div className="w-14 sm:w-24 shrink-0 text-xs text-slate-600 dark:text-slate-400 space-y-1">

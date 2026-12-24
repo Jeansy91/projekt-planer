@@ -11,6 +11,7 @@
     "openProject": "Projekt öffnen",
     "noCloudProjects": "Keine Cloud-Projekte vorhanden.",
     "cloudLoadError": "Die Cloud-Projekte konnten nicht geladen werden.",
+    "cloudDeleteError": "Das Cloud-Projekt konnte nicht gelöscht werden.",
     "noLocalProjects": "Keine lokalen Projekte vorhanden."
   },
   "saveError": {
@@ -567,6 +568,7 @@
     "retry": "Erneut versuchen",
     "saveError": "Die Änderung konnte nicht gespeichert werden und wurde zurückgenommen.",
     "readOnly": "Nur Lesezugriff auf dieses Projekt.",
+    "converting": "Schreibgeschützt, wird in die Cloud übertragen…",
     "openInSchedule": "Im Zeitplan öffnen",
     "toggleTodos": "Todo-Liste von {{title}}",
     "next": "Als Nächstes: {{title}}",

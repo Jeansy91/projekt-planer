@@ -4,7 +4,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter, useNavigate } from 'react-router-dom';
 import AppRouter from './AppRouter';
 
-const { sbProject, auth, router } = vi.hoisted(() => ({ sbProject: { listProjects: vi.fn() }, auth: {}, router: {} }));
+const { sbProject, auth, router } = vi.hoisted(() => ({ sbProject: { listProjects: vi.fn(), deleteProject: vi.fn() }, auth: {}, router: {} }));
 
 vi.mock('react-i18next', () => {
   const t = (k) => k;
@@ -95,5 +95,48 @@ describe('cloud project list that cannot be loaded', () => {
     await act(async () => outdated.forEach(resolve => resolve([listed('p1', 'Old project')])));
 
     expect(screen.getByText('New project')).toBeTruthy();
+  });
+});
+
+describe('deleting a cloud project', () => {
+  beforeEach(() => {
+    Object.assign(auth, { loading: false, isSupabaseConfigured: true });
+    signIn('u1');
+    vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener: () => {}, removeEventListener: () => {} }));
+    sbProject.listProjects.mockReset().mockResolvedValue([listed('p1', 'Old project')]);
+    sbProject.deleteProject.mockReset();
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+  });
+
+  const deleteListed = async () => {
+    fireEvent.click(screen.getByRole('button', { name: 'a11y.deleteProject: Old project' }));
+    await act(async () => fireEvent.click(screen.getByText('dialogs.delete.confirm')));
+  };
+
+  it('should_keep_the_project_and_report_a_failed_delete', async () => {
+    sbProject.deleteProject.mockResolvedValue(false);
+    await renderDashboard();
+
+    await deleteListed();
+
+    expect(screen.getByText('Old project')).toBeTruthy();
+    expect(screen.getByRole('alert').textContent).toContain('dashboard.cloudDeleteError');
+    fireEvent.click(screen.getByRole('button', { name: 'a11y.close' }));
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('should_remove_the_deleted_project_and_the_earlier_error', async () => {
+    sbProject.deleteProject.mockResolvedValueOnce(false).mockResolvedValue(true);
+    await renderDashboard();
+    await deleteListed();
+
+    await deleteListed();
+
+    expect(screen.queryByText('Old project')).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 });

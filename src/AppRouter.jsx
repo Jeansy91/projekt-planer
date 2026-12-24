@@ -43,9 +43,13 @@ const AppRouter = () => {
   const [cloudList, setCloudList] = useState({ userId: null, projects: [], failed: false });
   const isOwnList = !!user && cloudList.userId === user.id;
   const cloudLoadRun = useRef(0);
-  // Kept here because App may be gone when the conversion ends: null | { success }
-  const [convertNotice, setConvertNotice] = useState(null);
-  const handleConvertedAway = useCallback((success) => setConvertNotice({ success }), []);
+  // Kept here because App may be gone when the conversion ends: [{ id, success, title }]
+  const [convertNotices, setConvertNotices] = useState([]);
+  const [convertedCount, setConvertedCount] = useState(0);
+  const handleConvertedAway = useCallback((success, title) => {
+    setConvertNotices(prev => [...prev, { id: crypto.randomUUID(), success, title }]);
+    if (success) setConvertedCount(n => n + 1);
+  }, []);
 
   // Ref so imperative calls always use the latest sbProject instance
   const sbRef = useRef(sbProject);
@@ -86,8 +90,8 @@ const AppRouter = () => {
 
   // A dashboard that is already open does not list the converted project yet
   useEffect(() => {
-    if (convertNotice?.success && location.pathname === '/') refreshCloudProjects();
-  }, [convertNotice]);
+    if (convertedCount && location.pathname === '/') refreshCloudProjects();
+  }, [convertedCount]);
 
   // After auth callback, redirect to project if invited
   useEffect(() => {
@@ -146,10 +150,15 @@ const AppRouter = () => {
   }, [navigate]);
 
   const handleDeleteCloud = useCallback(async (id) => {
-    if (!isCloudAvailable) return;
-    await sbProject.deleteProject(id);
+    if (!isCloudAvailable) return false;
+    if (!(await sbProject.deleteProject(id))) {
+      // It may be gone already, deleted elsewhere
+      refreshCloudProjects();
+      return false;
+    }
     setCloudList(prev => ({ ...prev, projects: prev.projects.filter(p => p.id !== id) }));
-  }, [isCloudAvailable, sbProject]);
+    return true;
+  }, [isCloudAvailable, sbProject, refreshCloudProjects]);
 
   const handleSignOut = useCallback(async () => {
     await signOut();
@@ -204,7 +213,7 @@ const AppRouter = () => {
         <Route path="/" element={homePage} />
         <Route
           path="/tasks"
-          element={<MyTasksPage user={user} sbProject={sbProject} isSupabaseConfigured={isSupabaseConfigured} isCloudAvailable={isCloudAvailable} isReady={!auth.loading && (!user || isCloudAvailabilityChecked)} />}
+          element={<MyTasksPage user={user} sbProject={sbProject} isSupabaseConfigured={isSupabaseConfigured} isCloudAvailable={isCloudAvailable} isReady={!auth.loading && (!user || isCloudAvailabilityChecked)} isConverting={conversions.isRunning} />}
         />
         <Route
           path="/project/:projectId"
@@ -245,7 +254,13 @@ const AppRouter = () => {
         )}
       </Routes>
 
-      {convertNotice && <ConvertNotice success={convertNotice.success} onDismiss={() => setConvertNotice(null)} />}
+      {convertNotices.length > 0 && (
+        <div className="fixed bottom-4 left-4 right-4 sm:left-auto sm:max-w-md z-[100] flex flex-col gap-2">
+          {convertNotices.map(({ id, success, title }) => (
+            <ConvertNotice key={id} success={success} title={title} onDismiss={() => setConvertNotices(prev => prev.filter(n => n.id !== id))} />
+          ))}
+        </div>
+      )}
 
       <AuthModal
         show={showAuthModal}

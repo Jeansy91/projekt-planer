@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter, useLocation, useNavigate } from 'react-router-dom';
 import AppRouter from './AppRouter';
 
@@ -61,6 +61,19 @@ describe('conversion that ends after the project was left', () => {
     await act(async () => finish([listed('p1', 'Old project'), listed('p2', 'Converted project')]));
     expect(screen.getByText('Converted project')).toBeTruthy();
     expect(router.path).toBe('/');
+  });
+
+  it('should_keep_every_notice_with_its_project_until_dismissed', async () => {
+    const report = await leaveProjectFor('/project/other');
+
+    act(() => report(false, 'First plan'));
+    act(() => report(true, 'Second plan'));
+    expect(screen.getByRole('alert').textContent).toContain('First plan');
+    expect(screen.getByRole('status').textContent).toContain('Second plan');
+
+    fireEvent.click(within(screen.getByRole('status')).getByRole('button', { name: 'a11y.close' }));
+    expect(screen.queryByRole('status')).toBeNull();
+    expect(screen.getByRole('alert').textContent).toContain('First plan');
   });
 
   it('should_report_the_failure_in_another_project_until_dismissed', async () => {
