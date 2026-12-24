@@ -23,6 +23,7 @@ For accounts, sharing and realtime you need a local Supabase (Docker required). 
 Run the tests before you open a pull request:
 
 ```bash
+yarn lint             # ESLint, warnings do not fail
 yarn test             # unit tests (Vitest)
 yarn test:e2e         # E2E tests with local projects, the dev server must be running
 yarn test:e2e:cloud   # E2E tests against a local Supabase
@@ -74,7 +75,7 @@ Projekt-Planer uses [Conventional Commits](https://www.conventionalcommits.org/)
 1. Fork the repository and create a branch from `main`.
 2. Make your change, run the tests and update the documentation if needed.
 3. Open a pull request and fill in the template.
-4. CI must pass (unit tests, production build, E2E tests, `yarn npm audit`, `gitleaks` and the Docker build).
+4. CI must pass (ESLint, unit tests, production build, E2E tests, `yarn npm audit`, `gitleaks` and the Docker build).
 
 Pull requests are merged with a squash merge, so the pull request title should follow the commit message format above.
 

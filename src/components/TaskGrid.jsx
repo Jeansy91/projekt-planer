@@ -1,4 +1,4 @@
-import React, { useState, useCallback, useEffect, useRef } from 'react';
+import { useState, useCallback, useEffect, useRef } from 'react';
 import { ChevronRight, ChevronUp, ChevronDown, Trash2, GripVertical, Plus, GanttChart, Waves, Pencil } from 'lucide-react';
 import SwimlaneView from './SwimlaneView';
 import TaskBarContent from './TaskBarContent';

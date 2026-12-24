@@ -1,5 +1,4 @@
 import { describe, it, expect } from 'vitest';
-import { MS_PER_WEEK } from './dateUtils';
 import { gridInnerWidth, taskBoxPx, isTaskBoxOffScreen } from './taskRowGeometry';
 
 describe('gridInnerWidth', () => {

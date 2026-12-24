@@ -1,4 +1,3 @@
-import React from 'react';
 import { X, Info } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { IS_MAC, IS_TOUCH } from '../../utils/constants';

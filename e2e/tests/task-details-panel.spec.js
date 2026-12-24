@@ -99,7 +99,6 @@ test('should_resize_details_panel_when_divider_dragged', async ({ page }) => {
   await setupProject(page);
   await createAndSelectTask(page, 'Resize Task');
 
-  const panelBefore = await page.locator('[data-testid="details-panel"]').boundingBox();
   const divider = page.locator('[data-testid="split-divider"]');
   const dividerBox = await divider.boundingBox();
 

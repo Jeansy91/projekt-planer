@@ -87,7 +87,7 @@ export const detectHoverTarget = (containerEl, clientX, clientY, draggingIds) =>
         }
       }
     }
-  } catch (err) { /* ignore DOM errors */ }
+  } catch { /* ignore DOM errors */ }
 
   return { teamId, insertIndex, laneId, stagingInsertIndex };
 };

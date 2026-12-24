@@ -1,4 +1,3 @@
-import React from 'react';
 import { X, Trash2, Calendar, Clock, ListChecks } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { extractPlainText } from '../../utils/notesUtils';

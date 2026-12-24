@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { GripVertical, Plus, Trash2, Pencil } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { TASK_INSET, taskBarStyle, taskBarTextClass } from '../utils/constants';

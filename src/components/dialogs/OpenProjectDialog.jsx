@@ -1,4 +1,3 @@
-import React from 'react';
 import { X, FolderOpen, Upload, Trash2, Cloud, Database, Share2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { dateLocale } from '../../utils/dateUtils';

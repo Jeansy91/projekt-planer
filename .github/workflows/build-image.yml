@@ -29,6 +29,9 @@ jobs:
 
       - run: yarn install --immutable
 
+      - name: Lint
+        run: yarn lint
+
       - name: Unit tests
         run: yarn test
 

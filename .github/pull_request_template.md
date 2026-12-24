@@ -9,7 +9,7 @@
 ## Checklist
 
 - [ ] The PR title follows [Conventional Commits](https://www.conventionalcommits.org/) (`feat:`, `fix:`, `docs:` …)
-- [ ] `yarn test` passes
+- [ ] `yarn lint` and `yarn test` pass
 - [ ] `yarn test:e2e` passes for UI changes
 - [ ] New user-facing text exists in German and English (`src/locales/de.json`, `src/locales/en.json`)
 - [ ] New Supabase changes come as a migration in `supabase/migrations/`

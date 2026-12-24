@@ -1,4 +1,3 @@
-import React from 'react';
 import { X, Database, HardDrive, Cloud, Plus } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import ModalShell from './ModalShell';
