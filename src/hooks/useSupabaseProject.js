@@ -98,8 +98,10 @@ export const useSupabaseProject = (user) => {
 
   const deleteProject = useCallback(async (projectId) => {
     if (!supabase || !user) return false;
-    const { error } = await supabase.from('projects').delete().eq('id', projectId);
-    return !error;
+    // A delete blocked by RLS is not an error, it just matches no row
+    const { data, error } = await supabase.from('projects').delete().eq('id', projectId).select('id');
+    if (error || !data.length) console.error('Delete project failed:', error?.message ?? 'no row was deleted');
+    return !error && data.length > 0;
   }, [user]);
 
   const createProject = useCallback(async (title) => {

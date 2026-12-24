@@ -34,6 +34,7 @@ const Dashboard = ({
   const [localProjects, setLocalProjects] = useState(initialLocalProjects);
   const [pendingDeleteId, setPendingDeleteId] = useState(null);
   const [pendingDeleteType, setPendingDeleteType] = useState('local');
+  const [deleteFailed, setDeleteFailed] = useState(false);
   const accountRef = useRef(null);
   const currentLang = LANGUAGES.find(l => i18n.language.startsWith(l.code)) || LANGUAGES[0];
   const currentLocale = dateLocale(i18n.language);
@@ -87,7 +88,8 @@ const Dashboard = ({
 
   const handleDeleteConfirm = async () => {
     if (pendingDeleteType === 'cloud') {
-      await onDeleteCloud(pendingDeleteId);
+      setDeleteFailed(false);
+      setDeleteFailed(!(await onDeleteCloud(pendingDeleteId)));
     } else {
       deleteProjectFromLS(pendingDeleteId);
     }
@@ -265,6 +267,12 @@ const Dashboard = ({
             <div role="alert" className="flex flex-wrap items-center justify-between gap-2 px-4 py-2 mb-3 rounded-lg text-sm bg-red-50 dark:bg-red-900/30 text-red-700 dark:text-red-300">
               <span>{t('dashboard.cloudLoadError')}</span>
               <button type="button" onClick={onRefreshProjects} className="font-semibold underline">{t('projectLoad.retry')}</button>
+            </div>
+          )}
+          {isCloudAvailable && deleteFailed && (
+            <div role="alert" className="flex flex-wrap items-center justify-between gap-2 px-4 py-2 mb-3 rounded-lg text-sm bg-red-50 dark:bg-red-900/30 text-red-700 dark:text-red-300">
+              <span>{t('dashboard.cloudDeleteError')}</span>
+              <button type="button" onClick={() => setDeleteFailed(false)} className="font-semibold underline">{t('a11y.close')}</button>
             </div>
           )}
           {!isCloudAvailable ? (

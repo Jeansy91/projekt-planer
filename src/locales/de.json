@@ -11,6 +11,7 @@
     "openProject": "Projekt öffnen",
     "noCloudProjects": "Keine Cloud-Projekte vorhanden.",
     "cloudLoadError": "Die Cloud-Projekte konnten nicht geladen werden.",
+    "cloudDeleteError": "Das Cloud-Projekt konnte nicht gelöscht werden.",
     "noLocalProjects": "Keine lokalen Projekte vorhanden."
   },
   "saveError": {

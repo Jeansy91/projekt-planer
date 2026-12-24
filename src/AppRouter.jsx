@@ -146,9 +146,10 @@ const AppRouter = () => {
   }, [navigate]);
 
   const handleDeleteCloud = useCallback(async (id) => {
-    if (!isCloudAvailable) return;
-    await sbProject.deleteProject(id);
+    if (!isCloudAvailable) return false;
+    if (!(await sbProject.deleteProject(id))) return false;
     setCloudList(prev => ({ ...prev, projects: prev.projects.filter(p => p.id !== id) }));
+    return true;
   }, [isCloudAvailable, sbProject]);
 
   const handleSignOut = useCallback(async () => {

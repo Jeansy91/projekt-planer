@@ -20,10 +20,12 @@ vi.mock('../data/supabase', () => ({
         return { error: null };
       },
       delete: () => ({
-        eq: async (column, value) => {
-          calls.push(['delete', table, column, value]);
-          return { error: results.deleteError ?? null };
-        },
+        eq: (column, value) => ({
+          select: async () => {
+            calls.push(['delete', table, column, value]);
+            return { data: results.deletedRows ?? [{ id: value }], error: results.deleteError ?? null };
+          },
+        }),
       }),
       insert: (payload) => {
         calls.push(['insert', table, payload]);
@@ -287,6 +289,29 @@ describe('useSupabaseProject upload cleanup', () => {
     await upload();
 
     expect(deletions()).toEqual([]);
+  });
+});
+
+describe('useSupabaseProject deleteProject', () => {
+  afterEach(() => {
+    delete results.deletedRows;
+    delete results.deleteError;
+  });
+
+  it('should_report_a_deleted_project', async () => {
+    expect(await render().deleteProject('p1')).toBe(true);
+  });
+
+  it('should_report_a_failed_delete', async () => {
+    results.deleteError = { message: 'offline' };
+
+    expect(await render().deleteProject('p1')).toBe(false);
+  });
+
+  it('should_report_a_delete_that_matches_no_row_as_failed', async () => {
+    results.deletedRows = [];
+
+    expect(await render().deleteProject('p1')).toBe(false);
   });
 });
 

@@ -11,6 +11,7 @@
     "openProject": "Open Project",
     "noCloudProjects": "No cloud projects yet.",
     "cloudLoadError": "The cloud projects could not be loaded.",
+    "cloudDeleteError": "The cloud project could not be deleted.",
     "noLocalProjects": "No local projects yet."
   },
   "saveError": {
