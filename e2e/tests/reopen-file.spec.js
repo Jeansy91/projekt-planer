@@ -32,6 +32,10 @@ const readFile = (page) => page.evaluate(async () => {
   return (await (await root.getFileHandle('plan.json')).getFile()).text();
 });
 
+// The app may be replacing the file while it is read, which makes the read throw.
+// expect.poll gives up on that, toPass tries again.
+const expectFile = (check) => expect(check).toPass({ timeout: 5000 });
+
 const taskBar = (page, title) => page.locator('[data-task-id]').filter({ hasText: title });
 
 const storedKeys = (page) => page.evaluate(() => Object.keys(localStorage).filter(k => k.startsWith('planner_project_')));
@@ -48,8 +52,12 @@ test('should_read_the_file_again_after_reload', async ({ page }) => {
   await page.click('[data-testid="add-task-null"]');
   await page.fill('[data-testid="task-name-input"]', 'Saved To File');
   await page.keyboard.press('Enter');
-  await expect.poll(() => readFile(page)).toContain('Saved To File');
-  expect(await readFile(page)).toContain('Changed On Disk');
+  let saved;
+  await expectFile(async () => {
+    saved = await readFile(page);
+    expect(saved).toContain('Saved To File');
+  });
+  expect(saved).toContain('Changed On Disk');
   expect(await storedKeys(page)).toEqual([]);
 });
 
@@ -123,7 +131,10 @@ test('should_keep_history_and_view_of_the_file_when_saving_a_change', async ({ p
   await page.fill('[data-testid="task-name-input"]', 'Saved To File');
   await page.keyboard.press('Enter');
 
-  await expect.poll(async () => JSON.parse(await readFile(page)).history.map(e => e.entityName))
-    .toEqual(['Saved To File', 'With History']);
-  expect(JSON.parse(await readFile(page))).toMatchObject({ viewStartDate: '2020-01-06T00:00:00.000Z', weeksShown: 8 });
+  let saved;
+  await expectFile(async () => {
+    saved = JSON.parse(await readFile(page));
+    expect(saved.history.map(e => e.entityName)).toEqual(['Saved To File', 'With History']);
+  });
+  expect(saved).toMatchObject({ viewStartDate: '2020-01-06T00:00:00.000Z', weeksShown: 8 });
 });
