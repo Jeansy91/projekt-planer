@@ -4,7 +4,8 @@ const LAYERS = {
   dialog: 'z-[200]',      // opened from a page or the project header
   aboveDialog: 'z-[300]', // follow-up question of a dialog
   teamDialog: 'z-[400]',  // team dialogs of the project view
-  topmost: 'z-[500]',     // delete confirmation, can be asked from any other dialog
+  confirm: 'z-[500]',     // delete confirmation, can be asked from any other dialog
+  account: 'z-[600]',     // login, opens by itself for 2FA or password recovery
 };
 
 const BACKDROPS = {
