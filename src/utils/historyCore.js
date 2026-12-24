@@ -1,5 +1,6 @@
 import { extractPlainText } from './notesUtils.js';
 import { fingerprint } from './cloudSyncCore.js';
+import { toLocalMonday } from './dateUtils.js';
 
 // History entry schema — the single source of truth for what a history entry is.
 //
@@ -182,6 +183,20 @@ export const stampEntries = (rawEntries, { userId, now } = {}) => {
     ...e,
   }));
 };
+
+const normalizeChangeDates = (changes) => {
+  if (!changes) return changes;
+  const { startDate, _snapshot: snapshot } = changes;
+  return {
+    ...changes,
+    ...(startDate && { startDate: { from: toLocalMonday(startDate.from), to: toLocalMonday(startDate.to) } }),
+    ...(snapshot?.startDate && { _snapshot: { ...snapshot, startDate: toLocalMonday(snapshot.startDate) } }),
+  };
+};
+
+/** Start dates of stored entries, read in the local time zone like those of Tasks (ADR-0005). */
+export const normalizeHistoryDates = (entries) =>
+  entries.map(entry => (entry.changes ? { ...entry, changes: normalizeChangeDates(entry.changes) } : entry));
 
 // Rewrites every id an entry refers to, for a Project copied under new ids.
 export const remapHistoryIds = (entries, mapId, projectId) => {

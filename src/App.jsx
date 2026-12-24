@@ -21,6 +21,7 @@ import { loadHistory as loadHistoryFromDB } from './data/historyDB';
 
 import { DENSITY_LEVELS } from './utils/constants';
 import { compactTeamStaging } from './utils/staging';
+import { normalizeHistoryDates } from './utils/historyCore';
 
 import ProjectHeader from './components/ProjectHeader';
 import SaveErrorBanner from './components/SaveErrorBanner';
@@ -230,7 +231,7 @@ const App = ({ auth, sbProject, theme, onThemeChange, isCloudAvailable, isCloudA
 
     if (storageType === 'local') {
       // Nothing stored keeps an imported history. The new array triggers the save that stores it.
-      loadHistoryFromDB(projectId).then(h => setHistory(prev => (h.length ? h : [...prev]))).catch(() => {});
+      loadHistoryFromDB(projectId).then(h => setHistory(prev => (h.length ? normalizeHistoryDates(h) : [...prev]))).catch(() => {});
     } else if (storageType === 'cloud' && sbProject) {
       sbProject.loadHistory(projectId).then(h => setHistory(h || [])).catch(() => {});
     }

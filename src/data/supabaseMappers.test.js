@@ -19,7 +19,7 @@ describe('task mapping', () => {
 
 describe('row mapping', () => {
   const task = {
-    id: 'task', title: 'T', startDate: '2026-01-05T00:00:00.000Z', duration: 3, color: 'red',
+    id: 'task', title: 'T', startDate: new Date(2026, 0, 5).toISOString(), duration: 3, color: 'red',
     teamId: 'team', laneId: 'lane', notes: 'N', position: 4, todos: [{ id: 'todo' }],
     dueDate: '2026-02-01', done: true,
   };

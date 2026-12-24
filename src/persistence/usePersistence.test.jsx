@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { validateProject } from '../utils/validateProject';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { useEffect, useRef, useState } from 'react';
 import { act, cleanup, render, renderHook } from '@testing-library/react';
@@ -226,6 +227,32 @@ describe('usePersistence — opened file', () => {
     unmount();
     await vi.advanceTimersByTimeAsync(5000);
     expect(writes).toEqual([]);
+  });
+
+  it('should_not_write_back_start_dates_read_in_another_time_zone', async () => {
+    const timeZone = process.env.TZ;
+    process.env.TZ = 'America/New_York';
+    try {
+      // Written in Berlin, loaded like an opened file
+      const file = { tasks: [{ id: 'a', teamId: null, duration: 1, startDate: '2026-12-27T23:00:00.000Z' }], teams: [] };
+      const loaded = { ...state, ...validateProject(file), viewStartDate: state.viewStartDate };
+      const fileHandle = fakeFileHandle();
+      const props = {
+        state: loaded, storageType: 'file', fileHandle, openedFile: { handle: fileHandle, content: file },
+        setSaveStatus: vi.fn(), initialLoadDone: { current: true },
+      };
+      const { rerender } = renderPersistence(props);
+      rerender({ ...props, state: { ...loaded, tasks: [...loaded.tasks] } });
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(fileHandle.writes).toEqual([]);
+
+      rerender({ ...props, state: { ...loaded, projectTitle: 'Renamed' } });
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(fileHandle.writes.at(-1).tasks[0].startDate).toBe('2026-12-28T05:00:00.000Z');
+    } finally {
+      if (timeZone === undefined) delete process.env.TZ;
+      else process.env.TZ = timeZone;
+    }
   });
 
   it('should_keep_the_view_values_of_the_file_until_the_view_changes', async () => {

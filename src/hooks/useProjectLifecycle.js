@@ -2,7 +2,7 @@ import { useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import { loadProjectFromLS } from '../data/localStorage';
 import { validateProject } from '../utils/validateProject';
-import { getCurrentWeekMonday } from '../utils/dateUtils';
+import { getCurrentWeekMonday, toLocalMonday } from '../utils/dateUtils';
 
 // Project lifecycle — newProject / openProject / importFromJson /
 // exportProject. Bulk loads go through the `replaceProject` seam (ADR-0002
@@ -18,7 +18,7 @@ export const useProjectLifecycle = (deps) => {
   } = deps;
 
   const applyOwnViewSettings = useCallback((data) => {
-    setViewStartDate(data.viewStartDate || getCurrentWeekMonday());
+    setViewStartDate(toLocalMonday(data.viewStartDate) || getCurrentWeekMonday());
     setWeeksShown(data.weeksShown || 12);
     setUnassignedCollapsed(data.unassignedGroupCollapsed || false);
   }, [setViewStartDate, setWeeksShown, setUnassignedCollapsed]);

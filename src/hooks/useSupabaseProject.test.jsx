@@ -12,7 +12,7 @@ vi.mock('../data/supabase', () => ({
       // Every filter chain resolves to the result configured for its table
       select: () => {
         const query = Promise.resolve(results[table]);
-        for (const filter of ['eq', 'in', 'match', 'order', 'single', 'maybeSingle']) query[filter] = () => query;
+        for (const filter of ['eq', 'in', 'match', 'order', 'limit', 'single', 'maybeSingle']) query[filter] = () => query;
         return query;
       },
       upsert: async (payload) => {
@@ -308,5 +308,33 @@ describe('useSupabaseProject listed roles', () => {
     const listed = await render().listProjects();
 
     expect(listed.map(p => p.role)).toEqual(['owner', 'editor', 'viewer', 'viewer']);
+  });
+});
+
+describe('useSupabaseProject start dates of another time zone', () => {
+  const timeZone = process.env.TZ;
+  beforeEach(() => { process.env.TZ = 'America/New_York'; });
+  afterEach(() => {
+    if (timeZone === undefined) delete process.env.TZ;
+    else process.env.TZ = timeZone;
+  });
+
+  // Monday, 28 December, as written in Berlin
+  const stored = '2026-12-27T23:00:00+00:00';
+  const local = '2026-12-28T05:00:00.000Z';
+
+  it('should_load_view_settings_and_history_as_local_monday', async () => {
+    Object.assign(results, {
+      projects: { data: { id: 'project', owner_id: 'user', view_start_date: stored } },
+      teams: { data: [] },
+      tasks: { data: [] },
+      user_project_settings: { data: { view_start_date: stored } },
+      project_history: { data: [{ id: 'h', changes: { startDate: { from: stored, to: stored } } }] },
+    });
+    const sb = render();
+
+    expect((await sb.loadProject('project')).viewStartDate).toBe(local);
+    expect((await sb.loadUserProjectSettings('project')).viewStartDate).toBe(local);
+    expect((await sb.loadHistory('project'))[0].changes.startDate).toEqual({ from: local, to: local });
   });
 });

@@ -34,4 +34,22 @@ export const getCurrentWeekMonday = () => mondayOf(new Date()).toISOString();
 
 export const MS_PER_WEEK = 7 * 24 * 60 * 60 * 1000;
 
+const FIRST_MONDAY = Date.UTC(1970, 0, 5);
+// Real time zones lie between UTC-12 and UTC+14
+const MAX_ZONE_OFFSET = 14 * 60 * 60 * 1000;
+
+/**
+ * A stored start date is Monday 00:00 in the time zone of whoever wrote it
+ * (ADR-0005). Returns that Monday at local midnight, so that everyone sees the
+ * same week. Any other value is returned as it is.
+ */
+export const toLocalMonday = (iso) => {
+  const time = typeof iso === 'string' ? Date.parse(iso) : NaN;
+  const monday = Math.round((time - FIRST_MONDAY) / MS_PER_WEEK) * MS_PER_WEEK + FIRST_MONDAY;
+  // Also true for NaN
+  if (!(Math.abs(time - monday) <= MAX_ZONE_OFFSET)) return iso;
+  const day = new Date(monday);
+  return new Date(day.getUTCFullYear(), day.getUTCMonth(), day.getUTCDate()).toISOString();
+};
+
 export const dateLocale = (language) => (language === 'en' ? 'en-GB' : 'de-DE');
