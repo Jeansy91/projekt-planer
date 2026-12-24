@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect, useCallback } from 'react';
+import { useState, useRef, useEffect, useCallback, useMemo } from 'react';
 import { projectDrag, reindexGanttPositions } from '../utils/dragProjection';
 import { getTeamTasks } from '../utils/taskFilters';
 import { detectHoverTarget } from '../utils/hoverDetection';
@@ -42,6 +42,28 @@ const computeSourceContainer = (task, teams) => {
   return { kind: 'staging', teamId: task.teamId };
 };
 
+// Fits the operation of the last mouse move to the current state, which changes
+// of others may have altered since. Null: there is nothing left to drop.
+const resolveDrop = (op, tasks, teams) => {
+  const initialStates = op.initialStates.filter(s => tasks.some(t => t.id === s.id));
+  if (initialStates.length === 0) return null;
+  const taskIds = op.taskIds.filter(id => initialStates.some(s => s.id === id));
+
+  let { sourceContainer, targetContainer } = op;
+  if (op.type === 'move') {
+    const targetExists = targetContainer.kind === 'lane'
+      ? teams.some(t => (t.lanes || []).some(l => l.id === targetContainer.laneId))
+      : targetContainer.teamId === null || teams.some(t => t.id === targetContainer.teamId);
+    if (!targetExists) return null;
+  } else {
+    // A resize collides where the task is now
+    const clicked = tasks.find(t => t.id === op.clickedTaskId);
+    if (clicked) sourceContainer = targetContainer = computeSourceContainer(clicked, teams);
+  }
+
+  return { ...op, taskIds, initialStates, sourceContainer, targetContainer, teams };
+};
+
 export const useDragDrop = ({
   tasks,
   setTasks,
@@ -57,11 +79,24 @@ export const useDragDrop = ({
   onResizeCommit,
 }) => {
   const [dragState, setDragState] = useState(null);
-  const [dragPreview, setDragPreview] = useState(null);
+  // The drag operation of the last mouse move
+  const [dragOp, setDragOp] = useState(null);
   const [hoverTarget, setHoverTarget] = useState(null);
 
   const suppressClearRef = useRef(false);
   const dragStartedRef = useRef(false);
+
+  // Derived from the current tasks, so the preview follows changes of others
+  const dragPreview = useMemo(() => {
+    if (!dragOp) return null;
+    const drop = resolveDrop(dragOp, tasks, teams);
+    return {
+      previewTasks: drop ? projectDrag(tasks, drop) : tasks,
+      draggedTaskIds: dragOp.taskIds,
+      sourceContainer: dragOp.sourceContainer,
+      targetContainer: dragOp.targetContainer,
+    };
+  }, [dragOp, tasks, teams]);
 
   const handleMouseDown = (e, task, type, selectedTaskIds) => {
     if (type !== 'move') {
@@ -95,6 +130,7 @@ export const useDragDrop = ({
 
     setDragState({
       taskIds: activeTaskIds,
+      clickedTaskId: task.id,
       type,
       initialStates: tasks.filter(t => activeTaskIds.includes(t.id)).map(t => ({
         id: t.id, startDate: new Date(t.startDate), duration: t.duration
@@ -137,31 +173,22 @@ export const useDragDrop = ({
 
       if (dragState.type === 'move' && !targetContainer) return;
 
-      const op = {
+      setDragOp({
         type: dragState.type,
         taskIds: dragState.taskIds,
+        clickedTaskId: dragState.clickedTaskId,
         initialStates: dragState.initialStates,
         deltaWeeks,
         sourceContainer,
         targetContainer,
         insertIndex,
         stagingInsertIndex,
-        teams,
-      };
-
-      const previewTasks = projectDrag(tasks, op);
-
-      setDragPreview({
-        previewTasks,
-        draggedTaskIds: dragState.taskIds,
-        sourceContainer,
-        targetContainer,
       });
     };
 
     const endDrag = () => {
       setHoverTarget(null);
-      setDragPreview(null);
+      setDragOp(null);
       setDragState(null);
       dragStartedRef.current = false;
       setTimeout(() => { suppressClearRef.current = false; }, 50);
@@ -172,24 +199,27 @@ export const useDragDrop = ({
       const resizeTaskId = wasResize ? dragState.taskIds[0] : null;
 
       try {
-        if (dragStartedRef.current && dragPreview && dragPreview.previewTasks) {
-          const { teams: currentTeams } = getSnapshot();
-          const targetContainer = dragPreview.targetContainer;
+        if (dragStartedRef.current && dragOp) {
+          // The own movement applied to the current state, not the one of the last mouse move
+          const { tasks: currentTasks, teams: currentTeams } = getSnapshot();
+          const drop = resolveDrop(dragOp, currentTasks, currentTeams);
 
-          // The preview IS the next state (Drag projection produces full state).
-          // Commit-only normalization: re-index Gantt positions when moving into a
-          // Gantt container. Positions only matter on save, not preview.
-          let newTasks = dragPreview.previewTasks;
-          if (dragState.type === 'move' && targetContainer.kind === 'gantt') {
-            newTasks = reindexGanttPositions(newTasks, targetContainer.teamId);
+          if (drop) {
+            // Drag projection produces the full next state, as in the preview.
+            // Commit-only normalization: re-index Gantt positions when moving into a
+            // Gantt container. Positions only matter on save, not preview.
+            let newTasks = projectDrag(currentTasks, drop);
+            if (drop.type === 'move' && drop.targetContainer.kind === 'gantt') {
+              newTasks = reindexGanttPositions(newTasks, drop.targetContainer.teamId);
+            }
+
+            setTasks(newTasks);
+            commitDirect?.(newTasks, currentTeams);
           }
-
-          setTasks(newTasks);
-          commitDirect?.(newTasks, currentTeams);
         }
       } catch (err) { console.error('Drop error:', err); }
 
-      if (wasResize && resizeTaskId != null) {
+      if (wasResize && tasks.some(t => t.id === resizeTaskId)) {
         onResizeCommit?.({ taskId: resizeTaskId });
       }
 
@@ -226,7 +256,7 @@ export const useDragDrop = ({
       touchSource.removeEventListener('touchend', handleTouchEnd);
       touchSource.removeEventListener('touchcancel', endDrag);
     };
-  }, [dragState, weeksShown, setTasks, tasks, teams, containerWidth, dragPreview, hoverTarget]);
+  }, [dragState, weeksShown, setTasks, tasks, teams, containerWidth, dragOp, hoverTarget]);
 
   const handleTouchStart = (e, task, type, selectedTaskIds) => {
     if (e.touches.length !== 1) return;

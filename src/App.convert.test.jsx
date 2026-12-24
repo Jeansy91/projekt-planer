@@ -36,13 +36,13 @@ const Probe = () => {
   Object.assign(router, { navigate: useNavigate(), path: useLocation().pathname });
   return null;
 };
-const renderAt = (uploadProject) => {
+const renderAt = (uploadProject, onConvertedAway) => {
   Object.assign(store, {
     projectId: 'local1', tasks: [], teams: [], history: [], setTasks: vi.fn(), setTeams: vi.fn(), setProjectId: vi.fn(),
     setSaveStatus: vi.fn(), suppressDetection: vi.fn(), flushPending: vi.fn(), openProject: vi.fn(() => true),
   });
   vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
-  const app = <App auth={{ user: { id: 'u' } }} sbProject={{ uploadProject, loadUserSettings: async () => null }} isCloudAvailable />;
+  const app = <App auth={{ user: { id: 'u' } }} sbProject={{ uploadProject, loadUserSettings: async () => null }} isCloudAvailable onConvertedAway={onConvertedAway} />;
   render(
     <MemoryRouter initialEntries={['/project/local1']}>
       <Probe />
@@ -116,8 +116,8 @@ describe('App convert to cloud', () => {
 
   const uploaded = { project: { id: 'cloud1' }, idMap: new Map() };
   const startConverting = () => {
-    const upload = {};
-    renderAt(() => new Promise((resolve, reject) => Object.assign(upload, { resolve, reject })));
+    const upload = { onConvertedAway: vi.fn() };
+    renderAt(() => new Promise((resolve, reject) => Object.assign(upload, { resolve, reject })), upload.onConvertedAway);
     act(() => { header.onConvertToCloud(); });
     return upload;
   };
@@ -129,6 +129,7 @@ describe('App convert to cloud', () => {
 
     expect(store.setProjectId).toHaveBeenCalledWith('cloud1');
     expect(router.path).toBe('/project/cloud1');
+    expect(upload.onConvertedAway).not.toHaveBeenCalled();
   });
 
   it.each(['/', '/project/other'])('should_stay_on_%s_when_it_was_opened_during_the_upload', async (path) => {
@@ -140,9 +141,10 @@ describe('App convert to cloud', () => {
     expect(router.path).toBe(path);
     expect(store.setProjectId).not.toHaveBeenCalled();
     expect(store.setTasks).not.toHaveBeenCalled();
+    expect(upload.onConvertedAway).toHaveBeenCalledWith(true);
   });
 
-  it('should_stay_quiet_when_the_upload_fails_after_leaving', async () => {
+  it('should_only_report_when_the_upload_fails_after_leaving', async () => {
     const upload = startConverting();
     act(() => router.navigate('/'));
 
@@ -150,5 +152,6 @@ describe('App convert to cloud', () => {
 
     expect(router.path).toBe('/');
     expect(store.setProjectId).not.toHaveBeenCalled();
+    expect(upload.onConvertedAway).toHaveBeenCalledWith(false);
   });
 });

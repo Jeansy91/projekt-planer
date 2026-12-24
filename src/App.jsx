@@ -35,7 +35,7 @@ import { Plus, GripVertical, Loader2 } from 'lucide-react';
 // 640 + 320 panel + 8 divider + 2×12 gap + 2 grid border
 const MIN_WIDTH_FOR_SIDE_PANEL = 994;
 
-const App = ({ auth, sbProject, theme, onThemeChange, isCloudAvailable, isCloudAvailabilityChecked, onRetryLoad }) => {
+const App = ({ auth, sbProject, theme, onThemeChange, isCloudAvailable, isCloudAvailabilityChecked, onRetryLoad, onConvertedAway }) => {
   const { projectId: urlProjectId } = useParams();
   const navigate = useNavigate();
   const { t, i18n } = useTranslation();
@@ -292,7 +292,10 @@ const App = ({ auth, sbProject, theme, onThemeChange, isCloudAvailable, isCloudA
     setIsConverting(false);
     // Left meanwhile: stay where the user went. The upload is complete and listed
     // in the dashboard, the local project is kept as after any conversion.
-    if (openRouteRef.current !== urlProjectId) return;
+    if (openRouteRef.current !== urlProjectId) {
+      onConvertedAway?.(!!result);
+      return;
+    }
     if (!result) { setConvertFailed(true); return; }
     const { project, idMap } = result;
 
