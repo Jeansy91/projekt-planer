@@ -153,7 +153,8 @@ const createProjectSync = ({
     } else if (isSuspiciousBulkDelete(diff, prev)) {
       // Not the Teams, so the Lanes. Those of removed Teams go with their Team.
       const { removed, total } = laneRemovals(diff, prev);
-      refused.push({ kind: 'lanes', total, teams: [], lanes: ids(removed) });
+      const owners = new Map(removed.map(l => [l.id, l.teamId]));
+      refused.push({ kind: 'lanes', total, teams: [], lanes: ids(removed), owners });
     }
     if (isSuspiciousBulkDelete(diff, prev)) {
       console.warn('[CloudSync] Refusing suspicious bulk delete:',
@@ -167,10 +168,17 @@ const createProjectSync = ({
       .filter(r => r[r.kind].length >= BULK_DELETE_MIN && r[r.kind].length / r.total >= BULK_DELETE_RATIO);
   };
 
-  const refusedIds = () => ({
-    teams: new Set(refused.flatMap(r => r.teams)),
-    lanes: new Set(refused.flatMap(r => r.lanes)),
-  });
+  const refusedIds = () => {
+    const teams = new Set(refused.flatMap(r => r.teams));
+    const local = new Set(latest.team?.map(t => t.id));
+    // As in laneRemovals: Lanes go with a Team that is deleted, unless that
+    // delete is refused itself. The other Lanes of the entry stay refused.
+    const goesWithTeam = (owner) => owner !== undefined && !local.has(owner) && !teams.has(owner);
+    return {
+      teams,
+      lanes: new Set(refused.flatMap(r => r.lanes.filter(id => !goesWithTeam(r.owners?.get(id))))),
+    };
+  };
 
   // A Task change that belongs to a refused delete: the Task is gone or moved
   // away from a Team or Lane whose removal is not sent.

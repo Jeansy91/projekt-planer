@@ -882,6 +882,76 @@ describe('cloudSyncCoordinator — refused bulk delete', () => {
   });
 });
 
+describe('cloudSyncCoordinator — deleting a team after a refused lane delete', () => {
+  useQuietFakeTimers();
+
+  const lanes = ['a', 'b', 'c', 'd'].map(id => mkLane(id));
+  const t1 = mkTeam('t1', { lanes });
+  const t2 = mkTeam('t2');
+  const inLane = mkTask('x', { teamId: 't1', laneId: 'a' });
+
+  const refusedLaneDelete = async () => {
+    const app = makeApp({ tasks: [inLane], teams: [t1, t2] });
+    app.edit('team', [{ ...t1, lanes: [lanes[3]] }, t2]);
+    app.edit('task', [{ ...inLane, laneId: null }]);
+    await settle();
+    expect(app.onSaveResult).toHaveBeenLastCalledWith(false);
+    expect(app.sbProject.upsertTask).not.toHaveBeenCalled();
+    return app;
+  };
+
+  it('should_send_the_team_delete_with_its_lanes_and_clear_the_error', async () => {
+    const { sbProject, onSaveResult, edit } = await refusedLaneDelete();
+
+    edit('task', []);
+    edit('team', [t2]);
+    await settle();
+
+    expect(written(sbProject.removeTeam)).toEqual(['t1']);
+    expect(written(sbProject.removeTask)).toEqual(['x']);
+    expect(onSaveResult).toHaveBeenLastCalledWith(true);
+  });
+
+  it('should_send_the_held_task_change_when_the_task_outlives_the_team', async () => {
+    const { sbProject, onSaveResult, edit } = await refusedLaneDelete();
+
+    edit('task', [{ ...inLane, title: 'mine', teamId: null, laneId: null }]);
+    edit('team', [t2]);
+    await settle();
+
+    expect(sbProject.upsertTask.mock.calls.map(c => [c[0].title, c[0].teamId, c[0].laneId])).toEqual([['mine', null, null]]);
+    expect(onSaveResult).toHaveBeenLastCalledWith(true);
+  });
+
+  it('should_keep_the_lanes_of_other_teams_refused', async () => {
+    const other = mkTeam('t3', { lanes: [mkLane('e'), mkLane('f')] });
+    const first = mkTeam('t1', { lanes: [mkLane('a'), mkLane('b')] });
+    const { sbProject, onSaveResult, edit } = makeApp({ teams: [first, other] });
+    edit('team', [{ ...first, lanes: [] }, { ...other, lanes: [] }]);
+    await settle();
+
+    edit('team', [{ ...other, lanes: [] }]);
+    await settle();
+
+    expect(written(sbProject.removeTeam)).toEqual(['t1']);
+    expect(written(sbProject.removeLane)).not.toContain('e');
+    expect(written(sbProject.removeLane)).not.toContain('f');
+    expect(onSaveResult).toHaveBeenLastCalledWith(false);
+  });
+
+  it('should_keep_the_lanes_refused_when_their_team_goes_in_a_refused_delete', async () => {
+    const teams = [t1, t2, mkTeam('t3'), mkTeam('t4')];
+    const { sbProject, onSaveResult, edit } = makeApp({ teams });
+    edit('team', [{ ...t1, lanes: [lanes[3]] }, ...teams.slice(1)]);
+    edit('team', [teams[3]]);
+    await settle();
+
+    expect(sbProject.removeTeam).not.toHaveBeenCalled();
+    expect(sbProject.removeLane).not.toHaveBeenCalled();
+    expect(onSaveResult).toHaveBeenLastCalledWith(false);
+  });
+});
+
 describe('cloudSyncCoordinator — lane order on remote events', () => {
   useQuietFakeTimers();
 
