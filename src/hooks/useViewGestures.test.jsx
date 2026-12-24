@@ -68,3 +68,29 @@ describe('useViewGestures — touch swipe', () => {
     expect(shiftView).not.toHaveBeenCalled();
   });
 });
+
+describe('useViewGestures — zoom with a stored value above the limit', () => {
+  afterEach(() => {
+    cleanup();
+    document.body.innerHTML = '';
+  });
+
+  const zoom = (deltaY) => {
+    const container = document.body.appendChild(document.createElement('div'));
+    let weeks = 52;
+    renderHook(() => useViewGestures({
+      containerRef: { current: container }, setWeeksShown: (update) => { weeks = update(weeks); },
+      shiftViewRef: { current: vi.fn() }, maxWeeks: 12, canEdit: true,
+    }));
+    container.dispatchEvent(new WheelEvent('wheel', { deltaY, ctrlKey: true, cancelable: true }));
+    return weeks;
+  };
+
+  it('should_zoom_in_from_the_shown_weeks', () => {
+    expect(zoom(-100)).toBe(11);
+  });
+
+  it('should_keep_the_stored_weeks_when_zooming_out_at_the_limit', () => {
+    expect(zoom(100)).toBe(52);
+  });
+});

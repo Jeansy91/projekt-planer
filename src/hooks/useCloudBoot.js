@@ -1,8 +1,8 @@
 import { useRef, useEffect, useState } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { loadFileHandle } from '../data/historyDB';
-import { dropNavigationSeed } from '../utils/navigationSeed';
+import { loadFileHandle, saveFileHandle } from '../data/historyDB';
+import { dropNavigationSeed, seedFileReopen } from '../utils/navigationSeed';
 
 export const useCloudBoot = ({
   urlProjectId, user, sbProject, authLoading, isSupabaseConfigured, isCloudAvailable, isCloudAvailabilityChecked,
@@ -49,6 +49,19 @@ export const useCloudBoot = ({
     setIsProjectLoading(false);
   };
 
+  // Written and kept at once, so a reload right after creating finds a readable file
+  const keepNewFile = async (handle) => {
+    try {
+      const writable = await handle.createWritable();
+      await writable.write(JSON.stringify({ projectTitle: t('project.newTitle'), tasks: [], teams: [] }, null, 2));
+      await writable.close();
+      await saveFileHandle(urlProjectId, handle);
+    } catch (error) {
+      console.warn('Keeping the new file failed:', error);
+    }
+    seedFileReopen(urlProjectId);
+  };
+
   useEffect(() => {
     if (urlBootDone.current || !urlProjectId) return;
 
@@ -85,10 +98,11 @@ export const useCloudBoot = ({
     // Handle new file system project from landing/dashboard
     if (location.state?.newFile) {
       urlBootDone.current = true;
-      newProject('fileSystem').then(ok => {
-        if (ok) {
+      newProject('fileSystem', urlProjectId).then(handle => {
+        if (handle) {
           setStorageType('file');
           if (onAskIncludeHistory) onAskIncludeHistory();
+          keepNewFile(handle);
         }
         else { navigate('/', { replace: true }); }
       });

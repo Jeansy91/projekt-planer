@@ -200,3 +200,25 @@ test('should_keep_density_when_another_project_is_opened', async ({ page }) => {
   expect((await page.locator('[data-task-id]').boundingBox()).height).toBe(22);
   expect(await page.evaluate(() => localStorage.getItem('user_density'))).toBe('2');
 });
+
+// -- Narrow screens -----------------------------------------------------------
+
+test('should_limit_the_weeks_on_a_narrow_screen_and_keep_the_stored_value', async ({ page }) => {
+  await page.setViewportSize({ width: 400, height: 800 });
+  await page.goto('/');
+  await page.evaluate(() => localStorage.setItem('planner_project_wide', JSON.stringify(
+    { id: 'wide', title: 'Wide', teams: [], tasks: [], viewStartDate: new Date().toISOString(), weeksShown: 52 })));
+  await page.goto('/project/wide');
+
+  const weekColumns = page.locator('[data-testid="calendar-header"] .flex-1');
+  await expect(weekColumns).toHaveCount(12);
+  await page.click('[data-testid="add-task-null"]');
+  await page.fill('[data-testid="task-name-input"]', 'Saved While Narrow');
+  await page.keyboard.press('Enter');
+  const stored = () => page.evaluate(() => JSON.parse(localStorage.getItem('planner_project_wide')));
+  await expect.poll(async () => (await stored()).tasks.length).toBe(1);
+  expect((await stored()).weeksShown).toBe(52);
+
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await expect(weekColumns).toHaveCount(52);
+});
