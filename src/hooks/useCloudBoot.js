@@ -98,11 +98,12 @@ export const useCloudBoot = ({
     // Handle new file system project from landing/dashboard
     if (location.state?.newFile) {
       urlBootDone.current = true;
-      newProject('fileSystem', urlProjectId).then(handle => {
+      newProject('fileSystem', urlProjectId).then(async handle => {
         if (handle) {
           setStorageType('file');
-          if (onAskIncludeHistory) onAskIncludeHistory();
-          keepNewFile(handle);
+          // Asked once the file is kept: a reload from then on finds it again
+          await keepNewFile(handle);
+          onAskIncludeHistory?.();
         }
         else { navigate('/', { replace: true }); }
       });
