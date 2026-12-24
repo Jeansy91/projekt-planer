@@ -14,12 +14,10 @@ const toWeekIndex = (task) => {
   return { start, end: start + task.duration - 1 };
 };
 
-// Local Monday like the other start dates, but never before the UTC Monday:
-// that is still Sunday west of UTC
+// Local Monday like the other start dates (ADR-0005)
 const weekIndexToDate = (weekIdx) => {
   const utc = new Date(EPOCH + weekIdx * MS_PER_WEEK);
-  const local = new Date(utc.getUTCFullYear(), utc.getUTCMonth(), utc.getUTCDate());
-  return new Date(Math.max(utc, local)).toISOString();
+  return new Date(utc.getUTCFullYear(), utc.getUTCMonth(), utc.getUTCDate()).toISOString();
 };
 
 // Move collision: overlapping tasks are always pushed RIGHT.

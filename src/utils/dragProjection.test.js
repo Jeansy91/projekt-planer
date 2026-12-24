@@ -1,3 +1,4 @@
+import { toLocalMonday } from './dateUtils';
 import { describe, it, expect, afterEach } from 'vitest';
 import { projectDrag, reindexGanttPositions } from './dragProjection';
 
@@ -124,7 +125,7 @@ describe('projectDrag — resize', () => {
     const next = projectDrag(tasks, op);
     const right = next.find(t => t.id === 'right');
     // Should not start before 'left' ends (01-12 = week after 01-05).
-    expect(new Date(right.startDate).getTime()).toBeGreaterThanOrEqual(new Date(iso('2026-01-12')).getTime());
+    expect(new Date(right.startDate).getTime()).toBeGreaterThanOrEqual(new Date(2026, 0, 12).getTime());
   });
 });
 
@@ -176,12 +177,12 @@ describe('projectDrag — start date of a pushed task across time zones', () => 
       targetContainer: { kind: 'lane', laneId: 'L1' },
       teams: [{ id: 'T1', viewMode: 'swimlane', lanes: [{ id: 'L1' }] }],
     });
-    return new Date(next.find(t => t.id === 'blocker').startDate);
+    return next.find(t => t.id === 'blocker').startDate;
   };
 
-  const dayIn = (zone, date) => {
+  const dayIn = (zone, iso) => {
     process.env.TZ = zone;
-    return date.toDateString();
+    return new Date(toLocalMonday(iso)).toDateString();
   };
 
   it.each([

@@ -2,7 +2,8 @@ import { useCallback } from 'react';
 import { supabase } from '../data/supabase';
 import { fromDbTeams, fromDbTasks, toDbTask, toDbTeam, toDbLane } from '../data/supabaseMappers';
 import * as members from '../data/supabaseMembers';
-import { MAX_HISTORY, remapHistoryIds } from '../utils/historyCore';
+import { MAX_HISTORY, normalizeHistoryDates, remapHistoryIds } from '../utils/historyCore';
+import { toLocalMonday } from '../utils/dateUtils';
 
 // Throw on Supabase errors so callers (withRetry) can catch and retry
 const throwOnError = ({ data, error }, operation) => {
@@ -65,7 +66,7 @@ export const useSupabaseProject = (user) => {
       teams: fromDbTeams(dbTeams || [], dbLanes),
       tasks: fromDbTasks(dbTasks || []),
       unassignedGroupCollapsed: project.unassigned_group_collapsed,
-      viewStartDate: project.view_start_date,
+      viewStartDate: toLocalMonday(project.view_start_date),
       weeksShown: project.weeks_shown,
       density: project.density,
     };
@@ -168,7 +169,7 @@ export const useSupabaseProject = (user) => {
       .maybeSingle();
     if (!data) return null;
     return {
-      viewStartDate: data.view_start_date,
+      viewStartDate: toLocalMonday(data.view_start_date),
       weeksShown: data.weeks_shown,
       collapsedTeamIds: data.collapsed_team_ids || [],
       unassignedCollapsed: data.unassigned_collapsed,
@@ -325,7 +326,7 @@ export const useSupabaseProject = (user) => {
         .order('created_at', { ascending: false })
         .limit(MAX_HISTORY);
       if (error) console.warn('[SupabaseProject] loadHistory failed:', error.message);
-      return (data || []).map(row => ({
+      return normalizeHistoryDates((data || []).map(row => ({
         id: row.id,
         timestamp: row.created_at,
         action: row.action,
@@ -335,7 +336,7 @@ export const useSupabaseProject = (user) => {
         changes: row.changes,
         userId: row.user_id,
         userName: row.user_name,
-      }));
+      })));
     },
     insertHistory: async (projectId, entries) => {
       if (!supabase || !entries.length) return;

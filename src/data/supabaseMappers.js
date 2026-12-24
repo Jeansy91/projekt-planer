@@ -1,8 +1,10 @@
+import { toLocalMonday } from '../utils/dateUtils';
+
 /** Map a single Supabase task row to local state shape. */
 export const fromDbTask = (row) => ({
   id: row.id,
   title: row.title,
-  startDate: row.start_date,
+  startDate: toLocalMonday(row.start_date),
   duration: row.duration,
   color: row.color,
   teamId: row.team_id,

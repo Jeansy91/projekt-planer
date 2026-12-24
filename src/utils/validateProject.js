@@ -1,5 +1,6 @@
 import { LEGACY_COLOR_MAP } from './constants';
-import { isDateKey } from './dateUtils';
+import { isDateKey, toLocalMonday } from './dateUtils';
+import { normalizeHistoryDates } from './historyCore';
 import { TODO_STATUSES } from './todoUtils';
 
 // Project intake validator — the single seam through which local-origin project
@@ -39,6 +40,7 @@ const validateTasks = (rawTasks, teams) => {
   const laneIds = new Set(teams.flatMap(t => (t.lanes || []).map(l => l.id)));
   return (rawTasks || []).map(t => {
     let updated = { ...t, todos: validateTodos(t.todos), dueDate: validDate(t.dueDate), done: t.done === true };
+    if (t.startDate) updated.startDate = toLocalMonday(t.startDate);
     const newColor = migrateColor(t.color);
     if (newColor !== t.color) {
       updated = { ...updated, color: newColor };
@@ -62,6 +64,6 @@ export const validateProject = (raw, { fallbackTitle = '' } = {}) => {
     teams,
     tasks,
     unassignedGroupCollapsed: raw.unassignedGroupCollapsed || false,
-    history: raw.history || [],
+    history: normalizeHistoryDates(raw.history || []),
   };
 };
