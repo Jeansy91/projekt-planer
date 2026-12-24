@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, renderHook } from '@testing-library/react';
-import { useRef, useState } from 'react';
+import { StrictMode, useRef, useState } from 'react';
 import { useUndoRedo } from './useUndoRedo';
 import { useTeamActions } from './useTeamActions';
 import { useLaneActions } from './useLaneActions';
@@ -341,6 +341,92 @@ describe('useUndoRedo — changes of others', () => {
 
     expect(result.current.teams.map(t => t.id)).toEqual(['x', 'y']);
     expect(fields(result)).toEqual(['a:A:red']);
+  });
+});
+
+describe('useUndoRedo — own change rendered together with an automatic one', () => {
+  beforeEach(() => { vi.useFakeTimers(); });
+  afterEach(() => { vi.useRealTimers(); });
+
+  const change = (id, updates) => prev => prev.map(t => (t.id === id ? { ...t, ...updates } : t));
+  const titles = (result) => result.current.tasks.map(t => `${t.id}:${t.title}:${t.color}`);
+  const two = () => setup({ initialTasks: [task('a', { title: 'A' }), task('b', { title: 'B' })] });
+
+  const both = (result, own, ...others) => {
+    act(() => {
+      own(result.current);
+      others.forEach(update => {
+        result.current.undo.suppressDetection();
+        result.current.setTasks(update);
+      });
+    });
+    act(() => { vi.advanceTimersByTime(900); });
+  };
+
+  it('should_record_the_own_change_but_not_the_one_of_others', () => {
+    const { result } = two();
+
+    both(result, r => r.setTasks(change('a', { title: 'mine' })),
+      change('b', { title: 'theirs' }), change('b', { color: 'red' }));
+
+    expect(result.current.history.map(e => e.entityId)).toEqual(['a']);
+    act(() => { result.current.undo.undo(); });
+    expect(titles(result)).toEqual(['a:A:blue', 'b:theirs:red']);
+  });
+
+  it('should_record_it_once_in_strict_mode', () => {
+    const { result } = renderHook(() => {
+      const [tasks, setTasks] = useState(() => [task('a', { title: 'A' }), task('b', { title: 'B' })]);
+      const [teams, setTeams] = useState(() => []);
+      const [title, setTitle] = useState('P');
+      const [history, setHistory] = useState([]);
+      const undo = useUndoRedo(tasks, teams, setTasks, setTeams, 'p1', title, setTitle, setHistory, null);
+      return { tasks, setTasks, title, setTitle, history, undo };
+    }, { wrapper: StrictMode });
+
+    both(result, r => { r.setTasks(change('a', { title: 'mine' })); r.setTitle('Q'); },
+      change('b', { title: 'theirs' }));
+
+    expect(result.current.history.map(e => e.entityType)).toEqual(['task', 'project']);
+    act(() => { result.current.undo.undo(); });
+    expect(titles(result)).toEqual(['a:A:blue', 'b:theirs:blue']);
+    expect(result.current.title).toBe('P');
+  });
+
+  it('should_join_it_with_the_pending_change', () => {
+    const { result } = two();
+    act(() => { result.current.setTasks(change('a', { title: 'mine' })); });
+
+    both(result, r => r.setTasks(change('a', { color: 'red' })), change('b', { title: 'theirs' }));
+
+    expect(result.current.undo.undoDepth).toBe(1);
+    act(() => { result.current.undo.undo(); });
+    expect(titles(result)).toEqual(['a:A:blue', 'b:theirs:blue']);
+  });
+
+  it('should_record_it_even_if_others_put_the_old_value_back', () => {
+    const { result } = two();
+
+    both(result, r => r.setTasks(change('a', { title: 'mine' })), change('a', { title: 'A' }));
+
+    expect(result.current.history).toHaveLength(1);
+  });
+
+  it('should_not_record_the_undo_when_an_automatic_change_comes_before_it', () => {
+    const { result } = two();
+    act(() => { result.current.setTasks(change('a', { title: 'mine' })); });
+    act(() => { vi.advanceTimersByTime(900); });
+
+    act(() => {
+      result.current.undo.suppressDetection();
+      result.current.setTasks(change('b', { title: 'theirs' }));
+      result.current.undo.undo();
+    });
+    act(() => { vi.advanceTimersByTime(900); });
+
+    expect(result.current.history).toHaveLength(0);
+    expect(result.current.undo.canUndo).toBe(false);
+    expect(titles(result)[0]).toBe('a:A:blue');
   });
 });
 

@@ -13,6 +13,8 @@ export const useUndoRedo = (tasks, teams, setTasks, setTeams, projectId, project
   const redoStackRef = useRef([]);
 
   const skipDetectionRef = useRef(false);
+  // The state right before an automatic update, see suppressDetection
+  const beforeAutomaticRef = useRef(null);
   const [suppressions, setSuppressions] = useState(0);
   const seenStateRef = useRef({ tasks: null, teams: null, title: null });
   const historySnapshotRef = useRef({ tasks: null, teams: null, title: null });
@@ -123,10 +125,23 @@ export const useUndoRedo = (tasks, teams, setTasks, setTeams, projectId, project
 
     if (skipDetectionRef.current) {
       skipDetectionRef.current = false;
+      const before = beforeAutomaticRef.current;
+      beforeAutomaticRef.current = null;
+      // An own change rendered together with the automatic one. Not after a
+      // direct commit, undo or project switch since: the state would be stale.
+      const hasUnseenChange = !!before?.state.tasks && before.snapshot === historySnapshotRef.current
+        && !!before.snapshot.tasks
+        && ['tasks', 'teams', 'title'].some(key => before.state[key] !== seen[key]);
       // The suppressed update changed nothing: a pending change stays pending
-      if (seen.tasks === tasks && seen.teams === teams && seen.title === projectTitle) return;
+      if (!hasUnseenChange && seen.tasks === tasks && seen.teams === teams && seen.title === projectTitle) return;
       // A pending change is from before the automatic one: record it on its own
-      flushPending();
+      if (hasUnseenChange) {
+        clearTimeout(debounceRef.current);
+        debounceRef.current = null;
+        commitChanges(before.snapshot, before.state.tasks, before.state.teams, before.state.title);
+      } else {
+        flushPending();
+      }
       historySnapshotRef.current = { tasks, teams, title: projectTitle };
       return;
     }
@@ -174,12 +189,29 @@ export const useUndoRedo = (tasks, teams, setTasks, setTeams, projectId, project
   useEffect(() => { flushOnLeaveRef.current = flushOnLeave; }, [flushOnLeave]);
   useEffect(() => () => flushOnLeaveRef.current(), []);
 
-  // Call together with the automatic update. The counter runs the detection even
-  // if that update changes nothing, so the flag never swallows a later change.
-  const suppressDetection = useCallback(() => {
+  // The counter runs the detection even if the update changes nothing, so the
+  // flag never swallows a later change.
+  const skipNextDetection = useCallback(() => {
     skipDetectionRef.current = true;
     setSuppressions(n => n + 1);
   }, []);
+
+  // Call right before the automatic update: the updaters queued here then see
+  // the own changes not rendered yet, but not the automatic one.
+  const suppressDetection = useCallback(() => {
+    if (!skipDetectionRef.current) {
+      const before = { snapshot: historySnapshotRef.current, state: {} };
+      beforeAutomaticRef.current = before;
+      const keep = (key) => (prev) => {
+        before.state[key] = prev;
+        return prev;
+      };
+      setTasks(keep('tasks'));
+      setTeams(keep('teams'));
+      setProjectTitle(keep('title'));
+    }
+    skipNextDetection();
+  }, [setTasks, setTeams, setProjectTitle, skipNextDetection]);
 
   // Take the change `from` → `to` over into the current state.
   const applyStep = useCallback((from, to) => {
@@ -190,12 +222,12 @@ export const useUndoRedo = (tasks, teams, setTasks, setTeams, projectId, project
     projectTitleRef.current = next.title;
     historySnapshotRef.current = next;
     // Nothing may be left to change, hence the counter.
-    suppressDetection();
+    skipNextDetection();
     setTasks(next.tasks);
     setTeams(next.teams);
     if (next.title != null) setProjectTitle(next.title);
     setVersion(v => v + 1);
-  }, [setTasks, setTeams, setProjectTitle, suppressDetection]);
+  }, [setTasks, setTeams, setProjectTitle, skipNextDetection]);
 
   const undo = useCallback(() => {
     flushPending();
