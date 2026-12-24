@@ -21,6 +21,17 @@ Checks whether the user satisfies AAL2 (MFA level 2) if they have verified TOTP 
 - Returns `{ ok: false, response: Response(403) }` if MFA enrolled but only AAL1
 - Returns `{ ok: false, response: Response(401) }` if JWT is invalid
 
+### response.ts — `jsonResponse(body, status = 200)`
+
+Builds every JSON response: serialised body, `corsHeaders` and `Content-Type: application/json`.
+
+### reauth.ts — `reauthenticate(authHeader, password)`
+
+The checks of `change-email`, `change-password` and `delete-account` before anything is written, in this order: session (`getUser`), AAL2 (`checkAal`), password (`signInWithPassword`).
+
+- Returns `{ ok: true, user: { id, email } }` if all three pass
+- Returns `{ ok: false, response }` otherwise: 401 `Unauthorized`, the response of `checkAal`, or 403 `invalid_password`
+
 ## change-email
 
 | Property      | Value                                        |
