@@ -1,13 +1,12 @@
-import { useState, useRef, useEffect } from 'react';
-import { Edit2, FileCheck, Database, RefreshCw, Download, Globe, ChevronDown, Check, HelpCircle, Cloud, CloudUpload, User, Share2, Menu, Home, Settings, LogOut, Sun, Moon, Monitor, History, ListTodo, Undo2, Redo2, Loader2 } from 'lucide-react';
+import { useState, useRef, useEffect, useCallback } from 'react';
+import { Edit2, FileCheck, Database, RefreshCw, Download, ChevronDown, HelpCircle, Cloud, CloudUpload, User, Share2, Menu, Home, History, ListTodo, Undo2, Redo2, Loader2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { getInitials, safeAvatarUrl } from '../utils/avatarUtils';
 import SaveErrorBanner from './SaveErrorBanner';
-
-const LANGUAGES = [
-  { code: 'de', label: 'Deutsch' },
-  { code: 'en', label: 'English' },
-];
+import ThemeToggle from './ThemeToggle';
+import LanguageMenu from './LanguageMenu';
+import AccountMenu from './AccountMenu';
+import { useOutsideClick } from '../hooks/useOutsideClick';
 
 const AVATAR_COLORS = [
   'bg-blue-500', 'bg-emerald-500', 'bg-purple-500', 'bg-orange-500',
@@ -55,30 +54,17 @@ const ProjectHeader = ({
   undoDepth = 0,
   isLoading = false,
 }) => {
-  const { t, i18n } = useTranslation();
-  const [showLangMenu, setShowLangMenu] = useState(false);
+  const { t } = useTranslation();
   const [showOverflowMenu, setShowOverflowMenu] = useState(false);
-  const [showAccountMenu, setShowAccountMenu] = useState(false);
   const [editingTitleValue, setEditingTitleValue] = useState('');
-  const langRef = useRef(null);
   const overflowRef = useRef(null);
-  const accountRef = useRef(null);
 
   useEffect(() => {
     if (isEditingTitle) setEditingTitleValue(projectTitle);
   }, [isEditingTitle]);
 
-  useEffect(() => {
-    const handleClick = (e) => {
-      if (langRef.current && !langRef.current.contains(e.target)) setShowLangMenu(false);
-      if (overflowRef.current && !overflowRef.current.contains(e.target)) setShowOverflowMenu(false);
-      if (accountRef.current && !accountRef.current.contains(e.target)) setShowAccountMenu(false);
-    };
-    document.addEventListener('mousedown', handleClick);
-    return () => document.removeEventListener('mousedown', handleClick);
-  }, []);
-
-  const currentLang = LANGUAGES.find(l => i18n.language.startsWith(l.code)) || LANGUAGES[0];
+  const closeOverflowMenu = useCallback(() => setShowOverflowMenu(false), []);
+  useOutsideClick(overflowRef, closeOverflowMenu);
 
   // Export and history would read the not yet loaded (empty) project
   const lockedWhileLoading = (key) => isLoading && (key === 'export' || key === 'history');
@@ -229,106 +215,21 @@ const ProjectHeader = ({
           )}
           </div>
 
-          {/* Theme toggle */}
-          {onThemeChange && (
-            <button
-              onClick={() => onThemeChange(theme === 'light' ? 'dark' : theme === 'dark' ? 'system' : 'light')}
-              className="h-8 flex items-center gap-1.5 px-2.5 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg hover:border-blue-300 hover:bg-blue-50 dark:hover:bg-blue-900/30 transition-all text-xs font-medium text-slate-600 dark:text-slate-300 shadow-sm shrink-0"
-              aria-label={t('settings.display.theme')}
-              title={t('settings.display.theme')}
-            >
-              {theme === 'light' ? <Sun size={14} className="text-amber-500" /> : theme === 'dark' ? <Moon size={14} className="text-blue-400" /> : <Monitor size={14} className="text-slate-400 dark:text-slate-500" />}
-            </button>
-          )}
+          {onThemeChange && <ThemeToggle theme={theme} onThemeChange={onThemeChange} inHeader />}
 
-          {/* Language switcher */}
-          <div className="relative" ref={langRef}>
-          <button
-            data-testid="language-toggle"
-            onClick={() => setShowLangMenu(prev => !prev)}
-            className="h-8 flex items-center gap-1.5 px-2.5 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg hover:border-blue-300 hover:bg-blue-50 dark:hover:bg-blue-900/30 transition-all text-xs font-medium text-slate-600 dark:text-slate-300 shadow-sm"
-            aria-label={t('a11y.languageMenu')}
-            aria-expanded={showLangMenu}
-            aria-haspopup="true"
-          >
-            <Globe size={14} className="text-slate-400 dark:text-slate-500" aria-hidden="true" />
-            <span>{currentLang.code.toUpperCase()}</span>
-            <ChevronDown size={12} className={`opacity-50 transition-transform ${showLangMenu ? 'rotate-180' : ''}`} aria-hidden="true" />
-          </button>
-          {showLangMenu && (
-            <div data-testid="language-menu" role="listbox" aria-label={t('a11y.languageMenu')} className="absolute right-0 top-full mt-2 bg-white dark:bg-slate-800 border dark:border-slate-700 rounded-xl shadow-xl p-3 z-[100] min-w-[180px] animate-in fade-in zoom-in-95 duration-150 origin-top-right">
-              <div className="text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-widest mb-3 px-1">{t('language.title')}</div>
-              <div className="space-y-1">
-                {LANGUAGES.map(lang => (
-                  <button
-                    key={lang.code}
-                    role="option"
-                    aria-selected={i18n.language.startsWith(lang.code)}
-                    data-testid={`lang-option-${lang.code}`}
-                    onClick={() => { i18n.changeLanguage(lang.code); setShowLangMenu(false); }}
-                    className={`w-full text-left px-3 py-2 rounded-lg text-xs font-semibold flex justify-between items-center transition-colors ${
-                      i18n.language.startsWith(lang.code)
-                        ? 'bg-blue-100 dark:bg-blue-800/30 text-blue-700 dark:text-blue-300'
-                        : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700'
-                    }`}
-                  >
-                    <span className="flex items-center gap-2">
-                      <span className={`w-6 h-4 flex items-center justify-center rounded text-[10px] font-bold ${i18n.language.startsWith(lang.code) ? 'bg-blue-200 dark:bg-blue-700/40 text-blue-700 dark:text-blue-300' : 'bg-slate-100 dark:bg-slate-700 text-slate-500 dark:text-slate-400'}`}>{lang.code.toUpperCase()}</span>
-                      {lang.label}
-                    </span>
-                    {i18n.language.startsWith(lang.code) && <Check size={14} />}
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
-          </div>
+          <LanguageMenu inHeader />
 
           {/* Auth button / Account dropdown */}
           {isSupabaseConfigured && (
             user ? (
-              <div className="relative" ref={accountRef}>
-                <button
-                  data-testid="auth-btn"
-                  onClick={() => setShowAccountMenu(prev => !prev)}
-                  className="h-8 flex items-center gap-1.5 pl-1.5 pr-2.5 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg hover:border-blue-300 hover:bg-blue-50 dark:hover:bg-blue-900/30 transition-all shadow-sm"
-                  aria-label={t('a11y.accountMenu')}
-                  aria-expanded={showAccountMenu}
-                  aria-haspopup="true"
-                >
-                  {safeAvatarUrl(profile?.avatar_url) ? (
-                    <img src={safeAvatarUrl(profile.avatar_url)} alt={profile?.display_name || user.email} className="w-6 h-6 rounded-full object-cover" />
-                  ) : (
-                    <span className="w-6 h-6 rounded-full bg-blue-100 dark:bg-blue-800/30 flex items-center justify-center text-xs font-bold text-blue-700 dark:text-blue-300" aria-hidden="true">
-                      {getInitials(profile?.display_name || user.email)}
-                    </span>
-                  )}
-                  <span className="text-xs font-medium text-slate-600 dark:text-slate-300 hidden sm:inline max-w-[80px] truncate">
-                    {profile?.display_name || user.email?.split('@')[0] || '?'}
-                  </span>
-                  <ChevronDown size={11} className={`text-slate-400 dark:text-slate-500 transition-transform ${showAccountMenu ? 'rotate-180' : ''}`} aria-hidden="true" />
-                </button>
-                {showAccountMenu && (
-                  <div role="menu" className="absolute right-0 top-full mt-2 bg-white dark:bg-slate-800 border dark:border-slate-700 rounded-xl shadow-xl py-2 z-[100] min-w-[180px] animate-in fade-in zoom-in-95 duration-150 origin-top-right">
-                    <button
-                      role="menuitem"
-                      onClick={() => { setShowAccountMenu(false); onSettings?.(); }}
-                      className="w-full text-left px-4 py-2 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-blue-50 dark:hover:bg-blue-900/30 hover:text-blue-700 dark:hover:text-blue-300 flex items-center gap-3 transition-colors"
-                    >
-                      <Settings size={14} className="text-slate-400 dark:text-slate-500" aria-hidden="true" />
-                      {t('settings.title')}
-                    </button>
-                    <button
-                      role="menuitem"
-                      onClick={() => { setShowAccountMenu(false); onSignOut?.(); }}
-                      className="w-full text-left px-4 py-2 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-red-50 dark:hover:bg-red-900/30 hover:text-red-600 dark:hover:text-red-400 flex items-center gap-3 transition-colors"
-                    >
-                      <LogOut size={14} className="text-slate-400 dark:text-slate-500" aria-hidden="true" />
-                      {t('auth.signOut')}
-                    </button>
-                  </div>
-                )}
-              </div>
+              <AccountMenu
+                name={profile?.display_name || user.email?.split('@')[0] || '?'}
+                avatarName={profile?.display_name || user.email}
+                avatarUrl={profile?.avatar_url}
+                onSettings={() => onSettings?.()}
+                onSignOut={() => onSignOut?.()}
+                inHeader
+              />
             ) : (
               <button
                 data-testid="auth-btn"
