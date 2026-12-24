@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, cleanup, render, screen } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import App from './App';
 
 const store = vi.hoisted(() => ({}));
@@ -26,6 +26,30 @@ const renderApp = (uploadProject) => {
   render(
     <MemoryRouter>
       <App auth={{ user: { id: 'u' } }} sbProject={{ uploadProject, loadUserSettings: async () => null }} isCloudAvailable />
+    </MemoryRouter>,
+  );
+};
+
+// The app under its route, so that leaving unmounts it as in AppRouter.
+const router = {};
+const Probe = () => {
+  Object.assign(router, { navigate: useNavigate(), path: useLocation().pathname });
+  return null;
+};
+const renderAt = (uploadProject) => {
+  Object.assign(store, {
+    projectId: 'local1', tasks: [], teams: [], history: [], setTasks: vi.fn(), setTeams: vi.fn(), setProjectId: vi.fn(),
+    setSaveStatus: vi.fn(), suppressDetection: vi.fn(), flushPending: vi.fn(), openProject: vi.fn(() => true),
+  });
+  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
+  const app = <App auth={{ user: { id: 'u' } }} sbProject={{ uploadProject, loadUserSettings: async () => null }} isCloudAvailable />;
+  render(
+    <MemoryRouter initialEntries={['/project/local1']}>
+      <Probe />
+      <Routes>
+        <Route path="/" element={null} />
+        <Route path="/project/:projectId" element={app} />
+      </Routes>
     </MemoryRouter>,
   );
 };
@@ -88,5 +112,43 @@ describe('App convert to cloud', () => {
     await act(async () => finish(null));
 
     expect(uploadProject).toHaveBeenCalledTimes(1);
+  });
+
+  const uploaded = { project: { id: 'cloud1' }, idMap: new Map() };
+  const startConverting = () => {
+    const upload = {};
+    renderAt(() => new Promise((resolve, reject) => Object.assign(upload, { resolve, reject })));
+    act(() => { header.onConvertToCloud(); });
+    return upload;
+  };
+
+  it('should_open_the_cloud_project_after_the_upload', async () => {
+    const upload = startConverting();
+
+    await act(async () => upload.resolve(uploaded));
+
+    expect(store.setProjectId).toHaveBeenCalledWith('cloud1');
+    expect(router.path).toBe('/project/cloud1');
+  });
+
+  it.each(['/', '/project/other'])('should_stay_on_%s_when_it_was_opened_during_the_upload', async (path) => {
+    const upload = startConverting();
+    act(() => router.navigate(path));
+
+    await act(async () => upload.resolve(uploaded));
+
+    expect(router.path).toBe(path);
+    expect(store.setProjectId).not.toHaveBeenCalled();
+    expect(store.setTasks).not.toHaveBeenCalled();
+  });
+
+  it('should_stay_quiet_when_the_upload_fails_after_leaving', async () => {
+    const upload = startConverting();
+    act(() => router.navigate('/'));
+
+    await act(async () => upload.reject(new Error('boom')));
+
+    expect(router.path).toBe('/');
+    expect(store.setProjectId).not.toHaveBeenCalled();
   });
 });
