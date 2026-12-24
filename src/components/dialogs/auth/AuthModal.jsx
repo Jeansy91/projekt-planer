@@ -8,6 +8,7 @@ import ResetPasswordStep from './ResetPasswordStep';
 import NewPasswordStep from './NewPasswordStep';
 import MfaStep from './MfaStep';
 import ProfileView from './ProfileView';
+import ModalShell from '../ModalShell';
 
 const AuthModal = ({ show, onClose, user, profile, mfaRequired, passwordRecovery, initialEmail, onCheckEmail, onSignIn, onSignUp, onSignOut, onResetPassword, onUpdatePassword, onUpdateProfile, onGetMfaFactors, onVerifyMfa, onRetryMfaCheck }) => {
   const { t } = useTranslation();
@@ -222,7 +223,7 @@ const AuthModal = ({ show, onClose, user, profile, mfaRequired, passwordRecovery
   };
 
   return (
-    <div data-testid="auth-modal" className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm z-[200] flex items-center justify-center p-4">
+    <ModalShell layer="dialog" data-testid="auth-modal">
       <div className="bg-white dark:bg-slate-800 rounded-2xl shadow-2xl w-full max-w-sm overflow-hidden animate-in zoom-in-95 duration-200">
         <div className={`px-5 py-4 border-b border-slate-100 dark:border-slate-700 ${isResetStep ? 'bg-amber-50/60 dark:bg-amber-900/20' : 'bg-blue-50/60 dark:bg-blue-900/20'}`}>
           <div className="flex justify-between items-center">
@@ -242,7 +243,7 @@ const AuthModal = ({ show, onClose, user, profile, mfaRequired, passwordRecovery
           {renderStep()}
         </div>
       </div>
-    </div>
+    </ModalShell>
   );
 };
 

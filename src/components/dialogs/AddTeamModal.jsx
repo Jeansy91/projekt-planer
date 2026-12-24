@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { X, GanttChart, Waves, Users } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import ModalShell from './ModalShell';
 
 const AddTeamModal = ({ show, onClose, onSubmit }) => {
   const { t } = useTranslation();
@@ -23,7 +24,7 @@ const AddTeamModal = ({ show, onClose, onSubmit }) => {
   };
 
   return (
-    <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm z-[400] flex items-center justify-center p-4">
+    <ModalShell layer="teamDialog">
       <div className="bg-white dark:bg-slate-800 rounded-2xl shadow-2xl w-full max-w-md overflow-hidden animate-in zoom-in-95 duration-200">
         <div className="px-5 py-4 border-b border-slate-100 dark:border-slate-700/50 bg-blue-50/60 dark:bg-blue-900/30">
           <div className="flex justify-between items-center">
@@ -91,7 +92,7 @@ const AddTeamModal = ({ show, onClose, onSubmit }) => {
           </div>
         </div>
       </div>
-    </div>
+    </ModalShell>
   );
 };
 
