@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect, useCallback, useMemo } from 'react';
-import { projectDrag, reindexGanttPositions } from '../utils/dragProjection';
+import { projectDrag, reindexGanttPositions, dropOrder } from '../utils/dragProjection';
 import { getTeamTasks } from '../utils/taskFilters';
 import { detectHoverTarget } from '../utils/hoverDetection';
 
@@ -42,6 +42,17 @@ const computeSourceContainer = (task, teams) => {
   return { kind: 'staging', teamId: task.teamId };
 };
 
+// The index among `now` that keeps the neighbors the index had among `seen`
+const indexBesideNeighbors = (seen, index, now) => {
+  for (const id of seen.slice(index)) {
+    if (now.includes(id)) return now.indexOf(id);
+  }
+  for (const id of seen.slice(0, index).reverse()) {
+    if (now.includes(id)) return now.indexOf(id) + 1;
+  }
+  return index;
+};
+
 // Fits the operation of the last mouse move to the current state, which changes
 // of others may have altered since. Null: there is nothing left to drop.
 const resolveDrop = (op, tasks, teams) => {
@@ -61,7 +72,13 @@ const resolveDrop = (op, tasks, teams) => {
     if (clicked) sourceContainer = targetContainer = computeSourceContainer(clicked, teams);
   }
 
-  return { ...op, taskIds, initialStates, sourceContainer, targetContainer, teams };
+  const drop = { ...op, taskIds, initialStates, sourceContainer, targetContainer, teams };
+  const indexKey = targetContainer.kind === 'staging' ? 'stagingInsertIndex' : 'insertIndex';
+  if (op.neighbors && op[indexKey] != null) {
+    const now = dropOrder(tasks, targetContainer, taskIds).map(t => t.id);
+    drop[indexKey] = indexBesideNeighbors(op.neighbors, op[indexKey], now);
+  }
+  return drop;
 };
 
 export const useDragDrop = ({
@@ -95,8 +112,18 @@ export const useDragDrop = ({
       draggedTaskIds: dragOp.taskIds,
       sourceContainer: dragOp.sourceContainer,
       targetContainer: dragOp.targetContainer,
+      insertIndex: drop?.neighbors && drop.targetContainer.kind === 'gantt' ? drop.insertIndex : null,
     };
   }, [dragOp, tasks, teams]);
+
+  // The grid orders the dragged rows by this index, so it follows the drop
+  const insertIndex = dragPreview?.insertIndex;
+  const shownHoverTarget = useMemo(
+    () => (hoverTarget && insertIndex != null && insertIndex !== hoverTarget.insertIndex
+      ? { ...hoverTarget, insertIndex }
+      : hoverTarget),
+    [hoverTarget, insertIndex],
+  );
 
   const handleMouseDown = (e, task, type, selectedTaskIds) => {
     if (type !== 'move') {
@@ -183,6 +210,10 @@ export const useDragDrop = ({
         targetContainer,
         insertIndex,
         stagingInsertIndex,
+        // Lanes place by date, so only Gantt teams and Staging rows have neighbors
+        neighbors: dragState.type === 'move' && targetContainer.kind !== 'lane'
+          ? dropOrder(tasks, targetContainer, dragState.taskIds).map(t => t.id)
+          : null,
       });
     };
 
@@ -289,7 +320,7 @@ export const useDragDrop = ({
   return {
     dragState,
     dragPreview,
-    hoverTarget,
+    hoverTarget: shownHoverTarget,
     suppressClearRef,
     dragStartedRef,
     handleMouseDown,
