@@ -124,6 +124,25 @@ describe('conversion and switching projects', () => {
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
+  const leavingIsWarned = () => !window.dispatchEvent(new Event('beforeunload', { cancelable: true }));
+
+  it('should_warn_before_leaving_the_page_until_every_upload_has_ended', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    await renderProjects();
+    expect(leavingIsWarned()).toBe(false);
+
+    convert();
+    await open('/project/b');
+    convert();
+    await open('/');
+    expect(leavingIsWarned()).toBe(true);
+
+    await act(async () => uploads[0](null));
+    expect(leavingIsWarned()).toBe(true);
+    await act(async () => uploads[1](uploaded));
+    expect(leavingIsWarned()).toBe(false);
+  });
+
   it('should_keep_the_instance_when_the_converted_project_is_opened', async () => {
     await renderProjects();
     convert();
