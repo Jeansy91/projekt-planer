@@ -139,4 +139,16 @@ describe('deleting a cloud project', () => {
     expect(screen.queryByText('Old project')).toBeNull();
     expect(screen.queryByRole('alert')).toBeNull();
   });
+
+  it('should_offer_deleting_to_the_owner_only', async () => {
+    sbProject.listProjects.mockResolvedValue([
+      listed('p1', 'Own project'),
+      { ...listed('p2', 'Shared project'), role: 'admin' },
+    ]);
+    await renderDashboard();
+
+    expect(screen.getByText('Shared project')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'a11y.deleteProject: Own project' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'a11y.deleteProject: Shared project' })).toBeNull();
+  });
 });

@@ -112,7 +112,6 @@ const Dashboard = ({
     e.target.value = '';
   };
 
-  const canDeleteCloud = (p) => p.role === 'owner' || p.role === 'admin';
 
   const sortedCloudProjects = [...cloudProjects].sort((a, b) => new Date(b.updated_at) - new Date(a.updated_at));
   const sortedLocalProjects = [...localProjects].sort((a, b) => new Date(b.lastModified) - new Date(a.lastModified));
@@ -283,7 +282,8 @@ const Dashboard = ({
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
               {sortedCloudProjects.map(p => {
                 const isShared = p.shared;
-                const canDelete = canDeleteCloud(p);
+                // The database lets nobody else delete a project
+                const canDelete = p.role === 'owner';
                 return (
                   <div
                     key={p.id}
