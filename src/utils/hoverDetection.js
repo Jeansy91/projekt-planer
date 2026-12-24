@@ -42,10 +42,11 @@ export const detectHoverTarget = (containerEl, clientX, clientY, draggingIds) =>
       : null;
 
     if (targetTeamEl) {
-      // Vertical insert position among non-dragged tasks
+      // Vertical insert position among non-dragged tasks. Gantt rows, not bars:
+      // a Task outside the visible weeks has a row but no bar.
       const teamRect = targetTeamEl.getBoundingClientRect();
-      const nodes = Array.from(targetTeamEl.querySelectorAll('[data-task-id]')).filter(el => {
-        const nodeId = el.getAttribute('data-task-id');
+      const nodes = Array.from(targetTeamEl.querySelectorAll('[data-task-row]')).filter(el => {
+        const nodeId = el.getAttribute('data-task-row');
         return !draggingIds.includes(Number(nodeId)) && !draggingIds.includes(nodeId);
       });
       if (nodes.length === 0) {

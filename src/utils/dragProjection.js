@@ -1,5 +1,6 @@
 import { MS_PER_WEEK } from './dateUtils';
 import { compactStagingRow, compactTeamStaging, writeStartDates } from './staging';
+import { sortByPosition } from './taskFilters';
 
 // Week-index math + lane collision/clamp helpers are projection internals — kept
 // private here so the only public surface is `projectDrag` (and the commit-only
@@ -269,7 +270,7 @@ const applyResizeCollisions = (tasks, op) => {
 export const dropOrder = (tasks, target, draggedIds) => {
   const dragged = new Set(draggedIds);
   if (target.kind === 'gantt') {
-    return tasks.filter(t => !dragged.has(t.id) && (target.teamId === null ? !t.teamId : t.teamId === target.teamId));
+    return sortByPosition(tasks.filter(t => !dragged.has(t.id) && (target.teamId === null ? !t.teamId : t.teamId === target.teamId)));
   }
   return tasks
     .filter(t => t.teamId === target.teamId && !t.laneId && !dragged.has(t.id))
@@ -283,9 +284,15 @@ const applyMoveTargetResolution = (tasks, op) => {
 
   if (target.kind === 'gantt') {
     // Reorder within the target Gantt team based on insertIndex.
-    const dragging = tasks.filter(t => draggedSet.has(t.id));
-    const nonDragging = tasks.filter(t => !draggedSet.has(t.id));
+    const dragging = sortByPosition(tasks.filter(t => draggedSet.has(t.id)));
     const groupNonDragging = dropOrder(tasks, target, op.taskIds);
+    // The team's Tasks fill their places in the list in the shown order, which
+    // reindexGanttPositions then stores.
+    const inGroup = new Set(groupNonDragging);
+    let filled = 0;
+    const nonDragging = tasks
+      .filter(t => !draggedSet.has(t.id))
+      .map(t => (inGroup.has(t) ? groupNonDragging[filled++] : t));
     const hIdx = op.insertIndex ?? groupNonDragging.length;
     if (groupNonDragging.length === 0) return [...dragging, ...nonDragging];
     if (hIdx >= groupNonDragging.length) return [...nonDragging, ...dragging];

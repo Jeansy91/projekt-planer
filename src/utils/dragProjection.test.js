@@ -153,6 +153,46 @@ describe('reindexGanttPositions', () => {
   });
 });
 
+describe('projectDrag — gantt order when the list differs from the positions', () => {
+  // As after a reorder by someone else: only `position` has changed
+  const tasks = [
+    mkTask('c', { position: 2 }),
+    mkTask('a', { position: 0 }),
+    mkTask('d', { position: 3 }),
+    mkTask('b', { position: 1 }),
+  ];
+  // The order of the grid
+  const shown = (list) => [...list].sort((x, y) => (x.position ?? 0) - (y.position ?? 0)).map(t => t.id);
+  const drop = (list, taskIds, insertIndex) => reindexGanttPositions(projectDrag(list, {
+    type: 'move',
+    taskIds,
+    initialStates: taskIds.map(id => ({ id, startDate: new Date('2026-01-05'), duration: 1 })),
+    deltaWeeks: 0,
+    sourceContainer: { kind: 'gantt', teamId: null },
+    targetContainer: { kind: 'gantt', teamId: null },
+    insertIndex,
+    teams: [],
+  }), null);
+
+  it.each([
+    [0, ['d', 'a', 'b', 'c']],
+    [1, ['a', 'd', 'b', 'c']],
+    [3, ['a', 'b', 'c', 'd']],
+  ])('should_insert_at_index_%i_of_the_shown_order', (index, expected) => {
+    expect(shown(drop(tasks, ['d'], index))).toEqual(expected);
+  });
+
+  it('should_keep_the_shown_order_of_several_dragged_tasks', () => {
+    expect(shown(drop(tasks, ['c', 'a'], 1))).toEqual(['b', 'a', 'c', 'd']);
+  });
+
+  it('should_count_a_task_without_position_as_the_grid_does', () => {
+    const list = [mkTask('b', { position: 1 }), mkTask('a', { position: undefined }), mkTask('c', { position: 2 })];
+
+    expect(shown(drop(list, ['c'], 1))).toEqual(['a', 'c', 'b']);
+  });
+});
+
 describe('projectDrag — start date of a pushed task across time zones', () => {
   const timeZone = process.env.TZ;
   afterEach(() => {

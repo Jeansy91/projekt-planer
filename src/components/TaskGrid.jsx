@@ -4,6 +4,7 @@ import SwimlaneView from './SwimlaneView';
 import TaskBarContent from './TaskBarContent';
 import { useTranslation } from 'react-i18next';
 import { TASK_INSET, taskBarStyle, taskBarTextClass } from '../utils/constants';
+import { sortByPosition } from '../utils/taskFilters';
 import { gridInnerWidth, taskBoxPx, isTaskBoxOffScreen } from '../utils/taskRowGeometry';
 import { getTeamIcon } from './dialogs/TeamDetailModal';
 
@@ -150,8 +151,7 @@ const TaskGrid = ({
     <div className="relative pt-2 select-none">
       {groups.map((group, gIdx) => {
         const draggingIds = dragState?.taskIds || [];
-        let groupTasks = getEffectiveTasks({ kind: 'gantt', teamId: group.id ?? null })
-          .slice().sort((a, b) => (a.position ?? 0) - (b.position ?? 0));
+        let groupTasks = sortByPosition(getEffectiveTasks({ kind: 'gantt', teamId: group.id ?? null }));
         const collapsed = group.id === null ? Boolean(group.collapsed) : Boolean(groups.find(g => g.id === group.id)?.collapsed);
 
         if (dragState && dragStartedRef.current && (group.viewMode || 'gantt') === 'gantt') {
@@ -292,13 +292,15 @@ const TaskGrid = ({
                 {groupTasks.map((task, idx) => {
                   const { leftPx, widthPx } = taskBoxPx({ task, viewStartDate, weeksShown, innerWidth: totalContainerWidth });
                   const topPx = idx * (rowHeight + rowGap) + 4;
-                  if (isTaskBoxOffScreen({ leftPx, widthPx }, totalContainerWidth)) return null;
+                  const rowStyle = { position: 'absolute', left: 0, right: 0, top: topPx, height: rowHeight };
+                  // The row stays in the DOM, so that a drop counts it
+                  if (isTaskBoxOffScreen({ leftPx, widthPx }, totalContainerWidth)) return <div key={task.id} data-task-row={task.id} style={rowStyle} />;
                   const isDragging = Boolean(dragState?.taskIds && dragState.taskIds.includes(task.id));
                   const previewBoxWidth = leftPx < 0 ? Math.max(0, widthPx + leftPx - 4) : 0;
                   const isSelected = selectedTaskIds.includes(task.id) || isDragging;
 
                   return (
-                    <div key={task.id} style={{ position: 'absolute', left: 0, right: 0, top: topPx, height: rowHeight }}>
+                    <div key={task.id} data-task-row={task.id} style={rowStyle}>
                       {leftPx < 0 && (
                         <div className="absolute left-0 top-0 h-full flex items-center overflow-hidden pointer-events-none" style={{ zIndex: 5, width: `${previewBoxWidth}px`, minWidth: 0 }}>
                           <span
