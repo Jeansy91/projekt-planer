@@ -84,6 +84,14 @@ jobs:
       - name: Install Playwright browsers
         run: yarn playwright install --with-deps chromium
 
+      # The Supabase ports lie in the range the kernel uses for outgoing
+      # connections, so one of them could already be taken by chance.
+      - name: Reserve the Supabase ports
+        run: |
+          key=net.ipv4.ip_local_reserved_ports
+          current=$(sysctl -n "$key")
+          sudo sysctl -w "$key=${current:+$current,}54320-54329"
+
       # The CLI version comes from yarn.lock, the same one the Docker image uses.
       # Studio and imgproxy are not needed for the tests.
       - name: Start Supabase

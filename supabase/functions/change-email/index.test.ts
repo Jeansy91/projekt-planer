@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { loadHandler, jwt, json, ME } from '../_test/harness.ts';
+import { loadHandler, jwt, json, seen, reply, parseError, ME } from '../_test/harness.ts';
 
 const ENV = { SUPABASE_URL: 'http://k', SUPABASE_SERVICE_ROLE_KEY: 'svc', SUPABASE_ANON_KEY: 'anon' };
 const OLD = 'old@b.c';
@@ -88,5 +88,38 @@ describe('change-email', () => {
     const res = await call();
     expect(res.status).toBe(500);
     expect(profileUpdates).toEqual([]);
+  });
+
+  const raw = async (body: string) => {
+    const h = await loadHandler('../change-email/index.ts', ENV);
+    return seen(await h(new Request('http://f', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${jwt('aal1')}` },
+      body,
+    })));
+  };
+
+  it.each([
+    [{}],
+    [{ newEmail: NEW }],
+    [{ password: 'pw' }],
+    [{ newEmail: '', password: 'pw' }],
+  ])('should answer 400 for %o and change nothing', async (body) => {
+    expect(await raw(JSON.stringify(body))).toEqual(reply(400, { error: 'newEmail and password required' }));
+    expect(authUpdates).toEqual([]);
+    expect(profileUpdates).toEqual([]);
+  });
+
+  it('should answer 500 for a body that is no JSON', async () => {
+    expect(await raw('{nope')).toEqual(reply(500, { error: await parseError('{nope') }));
+    expect(authUpdates).toEqual([]);
+  });
+
+  it('should answer with the same headers on success and on failed writes', async () => {
+    expect(await seen(await call())).toEqual(reply(200, { success: true }));
+    authResults = [{ message: 'taken' }];
+    expect(await seen(await call())).toEqual(reply(500, { error: 'taken' }));
+    profileResults = [broken, broken];
+    expect(await seen(await call())).toEqual(reply(500, { error: 'db down' }));
   });
 });

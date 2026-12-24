@@ -5,6 +5,7 @@ import RoleDropdown, { ROLE_ICONS } from './RoleDropdown';
 import MemberRow from './MemberRow';
 import ConfirmOverlay from './ConfirmOverlay';
 import { getInitials } from '../../../utils/avatarUtils';
+import ModalShell from '../ModalShell';
 
 const ROLES = ['editor', 'viewer', 'admin'];
 
@@ -164,7 +165,7 @@ const ShareProjectModal = ({ show, onClose, projectId, ownerId, currentUserId, o
   };
 
   return (
-    <div data-testid="share-modal" className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm z-[200] flex items-center justify-center p-4">
+    <ModalShell layer="dialog" data-testid="share-modal">
       <div className="bg-white dark:bg-slate-800 rounded-2xl shadow-2xl w-full max-w-lg overflow-hidden animate-in zoom-in-95 duration-200 relative">
         <div className="px-5 py-4 border-b border-slate-100 dark:border-slate-700 bg-blue-50/60 dark:bg-blue-900/20">
           <div className="flex justify-between items-center">
@@ -370,7 +371,7 @@ const ShareProjectModal = ({ show, onClose, projectId, ownerId, currentUserId, o
 
         <ConfirmOverlay content={getConfirmContent()} onCancel={() => setConfirmAction(null)} />
       </div>
-    </div>
+    </ModalShell>
   );
 };
 

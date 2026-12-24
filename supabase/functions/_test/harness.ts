@@ -22,3 +22,25 @@ export async function loadHandler(path: string, env: Record<string, string>) {
   await import(/* @vite-ignore */ path);
   return (req: Request) => handler(req);
 }
+
+const CORS = {
+  'access-control-allow-headers': 'authorization, x-client-info, apikey, content-type',
+  'access-control-allow-origin': '*',
+};
+
+// Everything a caller can see of a response, with the body as raw text
+export const seen = async (res: Response) => ({
+  status: res.status,
+  headers: Object.fromEntries(res.headers),
+  body: await res.text(),
+});
+export const reply = (status: number, body: unknown) => ({
+  status,
+  headers: { ...CORS, 'content-type': 'application/json' },
+  body: JSON.stringify(body),
+});
+export const preflight = { status: 200, headers: { ...CORS, 'content-type': 'text/plain;charset=UTF-8' }, body: 'ok' };
+
+// The message the runtime's own JSON parser gives for this body
+export const parseError = (body: string): Promise<string> =>
+  new Response(body).json().then(() => '', (err) => err.message);

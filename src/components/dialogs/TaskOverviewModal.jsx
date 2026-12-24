@@ -3,6 +3,7 @@ import { X, Trash2, Calendar, Clock, ListChecks } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { extractPlainText } from '../../utils/notesUtils';
 import { dateLocale } from '../../utils/dateUtils';
+import ModalShell from './ModalShell';
 
 const TaskOverviewModal = ({ show, team, tasks, onClose, onDeleteTask }) => {
   const { t, i18n } = useTranslation();
@@ -26,7 +27,7 @@ const TaskOverviewModal = ({ show, team, tasks, onClose, onDeleteTask }) => {
   };
 
   return (
-    <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm z-[400] flex items-center justify-center p-4">
+    <ModalShell layer="teamDialog">
       <div className="bg-white dark:bg-slate-800 rounded-2xl shadow-2xl w-full max-w-lg overflow-hidden">
         {/* Header */}
         <div className={`px-5 py-4 border-b border-slate-100 dark:border-slate-700/50 bg-${teamColor}-50/60`}>
@@ -105,7 +106,7 @@ const TaskOverviewModal = ({ show, team, tasks, onClose, onDeleteTask }) => {
           )}
         </div>
       </div>
-    </div>
+    </ModalShell>
   );
 };
 

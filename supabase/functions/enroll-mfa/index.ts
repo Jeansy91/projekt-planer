@@ -1,13 +1,10 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import { corsHeaders } from '../_shared/cors.ts';
+import { jsonResponse } from '../_shared/response.ts';
 import { checkAal } from '../_shared/aal.ts';
 import { isUuid } from '../_shared/validate.ts';
 
-const jsonError = (error: string, status: number) =>
-  new Response(JSON.stringify({ error }), {
-    status,
-    headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-  });
+const jsonError = (error: string, status: number) => jsonResponse({ error }, status);
 
 const supabaseUrl = Deno.env.get('SUPABASE_URL')!;
 const serviceRoleKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
@@ -44,10 +41,7 @@ Deno.serve(async (req) => {
   try {
     const authHeader = req.headers.get('Authorization');
     if (!authHeader) {
-      return new Response(JSON.stringify({ error: 'Missing authorization' }), {
-        status: 401,
-        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-      });
+      return jsonResponse({ error: 'Missing authorization' }, 401);
     }
 
     const userJwt = authHeader.replace('Bearer ', '');
@@ -57,10 +51,7 @@ Deno.serve(async (req) => {
     const supabaseAdmin = createClient(supabaseUrl, serviceRoleKey);
     const { data: { user }, error: authError } = await supabaseAdmin.auth.getUser(userJwt);
     if (authError || !user) {
-      return new Response(JSON.stringify({ error: 'Unauthorized' }), {
-        status: 401,
-        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-      });
+      return jsonResponse({ error: 'Unauthorized' }, 401);
     }
 
     if (factorId !== undefined && factorId !== null && !isUuid(factorId)) {
@@ -91,12 +82,9 @@ Deno.serve(async (req) => {
       const enrollData = await enrollRes.json();
 
       if (!enrollRes.ok) {
-        return new Response(JSON.stringify({ error: enrollData.error_description || enrollData.msg || 'Enrollment failed' }), {
-          status: enrollRes.status,
-          headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-        });
+        return jsonResponse({ error: enrollData.error_description || enrollData.msg || 'Enrollment failed' }, enrollRes.status);
       }
-      return new Response(JSON.stringify({
+      return jsonResponse({
         factorId: enrollData.id,
         qr: (() => {
           const raw = enrollData.totp?.qr_code || enrollData.totp?.uri || '';
@@ -105,26 +93,18 @@ Deno.serve(async (req) => {
           return `data:image/svg+xml;base64,${btoa(raw)}`;
         })(),
         secret: enrollData.totp?.secret,
-      }), {
-        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
       });
     }
 
     if (action === 'verify') {
       if (!factorId || !code) {
-        return new Response(JSON.stringify({ error: 'factorId and code required' }), {
-          status: 400,
-          headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-        });
+        return jsonResponse({ error: 'factorId and code required' }, 400);
       }
       // Challenge
       const challengeRes = await gotrueRequest(`/factors/${factorId}/challenge`, 'POST', userJwt);
       const challengeData = await challengeRes.json();
       if (!challengeRes.ok) {
-        return new Response(JSON.stringify({ error: challengeData.error_description || challengeData.msg || 'Challenge failed' }), {
-          status: challengeRes.status,
-          headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-        });
+        return jsonResponse({ error: challengeData.error_description || challengeData.msg || 'Challenge failed' }, challengeRes.status);
       }
       // Verify
       const verifyRes = await gotrueRequest(`/factors/${factorId}/verify`, 'POST', userJwt, {
@@ -133,22 +113,14 @@ Deno.serve(async (req) => {
       });
       if (!verifyRes.ok) {
         const verifyData = await verifyRes.json();
-        return new Response(JSON.stringify({ error: verifyData.error_description || verifyData.msg || 'Verification failed' }), {
-          status: verifyRes.status,
-          headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-        });
+        return jsonResponse({ error: verifyData.error_description || verifyData.msg || 'Verification failed' }, verifyRes.status);
       }
-      return new Response(JSON.stringify({ success: true }), {
-        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-      });
+      return jsonResponse({ success: true });
     }
 
     if (action === 'unenroll') {
       if (!factorId) {
-        return new Response(JSON.stringify({ error: 'factorId required' }), {
-          status: 400,
-          headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-        });
+        return jsonResponse({ error: 'factorId required' }, 400);
       }
       const aal = await checkAal(userJwt, user.id, corsHeaders);
       if (!aal.ok) return aal.response!;
@@ -162,14 +134,9 @@ Deno.serve(async (req) => {
       const deleteRes = await gotrueAdminRequest(`/admin/users/${user.id}/factors/${factorId}`, 'DELETE');
       if (!deleteRes.ok) {
         const deleteData = await deleteRes.json();
-        return new Response(JSON.stringify({ error: deleteData.error_description || deleteData.msg || 'Unenroll failed' }), {
-          status: deleteRes.status,
-          headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-        });
+        return jsonResponse({ error: deleteData.error_description || deleteData.msg || 'Unenroll failed' }, deleteRes.status);
       }
-      return new Response(JSON.stringify({ success: true }), {
-        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-      });
+      return jsonResponse({ success: true });
     }
 
     if (action === 'list') {
@@ -179,19 +146,11 @@ Deno.serve(async (req) => {
         .catch(() => null);
       if (!Array.isArray(factors)) return jsonError('MFA check failed', 503);
       const totp = factors.filter((f: any) => f.factor_type === 'totp');
-      return new Response(JSON.stringify({ factors: totp }), {
-        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-      });
+      return jsonResponse({ factors: totp });
     }
 
-    return new Response(JSON.stringify({ error: 'Unknown action' }), {
-      status: 400,
-      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-    });
+    return jsonResponse({ error: 'Unknown action' }, 400);
   } catch (err) {
-    return new Response(JSON.stringify({ error: err.message }), {
-      status: 500,
-      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-    });
+    return jsonResponse({ error: err.message }, 500);
   }
 });

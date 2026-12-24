@@ -3,6 +3,7 @@ import { X, History, Plus, Pencil, Trash2, Copy, Move, ArrowLeftRight, RotateCcw
 import { useTranslation } from 'react-i18next';
 import { parseDateKey, dateLocale } from '../../utils/dateUtils';
 import { getProfilesByIds } from '../../data/supabaseMembers';
+import ModalShell from './ModalShell';
 
 const ACTION_CONFIG = {
   created:    { icon: Plus,           color: 'text-emerald-500 dark:text-emerald-400', bg: 'bg-emerald-50 dark:bg-emerald-900/30' },
@@ -214,7 +215,7 @@ const HistoryModal = ({ show, onClose, history, storageType, onRestoreTo, canRes
   const groups = groupByDate(history, t, locale);
 
   return (
-    <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm z-[200] flex items-center justify-center p-4" role="dialog" aria-modal="true">
+    <ModalShell layer="dialog" role="dialog" aria-modal="true">
       <div className="bg-white dark:bg-slate-800 rounded-2xl shadow-2xl w-full max-w-2xl overflow-hidden animate-in zoom-in-95 duration-200">
         <div className="px-5 py-4 border-b border-slate-100 dark:border-slate-700/50 bg-amber-50/60 dark:bg-amber-900/30">
           <div className="flex justify-between items-center">
@@ -255,7 +256,7 @@ const HistoryModal = ({ show, onClose, history, storageType, onRestoreTo, canRes
           )}
         </div>
       </div>
-    </div>
+    </ModalShell>
   );
 };
 

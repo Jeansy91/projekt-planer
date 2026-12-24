@@ -2,6 +2,7 @@ import React from 'react';
 import { X, FolderOpen, Upload, Trash2, Cloud, Database, Share2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { dateLocale } from '../../utils/dateUtils';
+import ModalShell from './ModalShell';
 
 const OpenProjectDialog = ({ show, onClose, localProjects, onLoad, onDelete, onFileOpen, isFileSystemApiSupported, fileInputRef, cloudProjects, onLoadCloud, onDeleteCloud }) => {
   const { t, i18n } = useTranslation();
@@ -9,7 +10,7 @@ const OpenProjectDialog = ({ show, onClose, localProjects, onLoad, onDelete, onF
   if (!show) return null;
 
   return (
-    <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm z-[200] flex items-center justify-center p-4">
+    <ModalShell layer="dialog">
       <div className="bg-white dark:bg-slate-800 rounded-2xl shadow-2xl w-full max-w-lg overflow-hidden animate-in zoom-in-95 duration-200">
         <div className="px-5 py-4 border-b border-slate-100 dark:border-slate-700/50 bg-blue-50/60 dark:bg-blue-900/30">
           <div className="flex justify-between items-center">
@@ -98,7 +99,7 @@ const OpenProjectDialog = ({ show, onClose, localProjects, onLoad, onDelete, onF
           </div>
         </div>
       </div>
-    </div>
+    </ModalShell>
   );
 };
 

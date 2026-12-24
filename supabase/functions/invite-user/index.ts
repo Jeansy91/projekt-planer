@@ -1,6 +1,7 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import nodemailer from 'npm:nodemailer@6';
 import { corsHeaders } from '../_shared/cors.ts';
+import { jsonResponse } from '../_shared/response.ts';
 import { isUuid, isValidEmail } from '../_shared/validate.ts';
 
 const escapeHtml = (s: string) => s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
@@ -64,10 +65,7 @@ Deno.serve(async (req) => {
   try {
     const authHeader = req.headers.get('Authorization');
     if (!authHeader) {
-      return new Response(JSON.stringify({ error: 'Missing authorization' }), {
-        status: 401,
-        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-      });
+      return jsonResponse({ error: 'Missing authorization' }, 401);
     }
 
     // Verify the calling user is authenticated
@@ -78,17 +76,11 @@ Deno.serve(async (req) => {
     );
     const { data: { user }, error: authError } = await supabaseClient.auth.getUser();
     if (authError || !user) {
-      return new Response(JSON.stringify({ error: 'Unauthorized' }), {
-        status: 401,
-        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-      });
+      return jsonResponse({ error: 'Unauthorized' }, 401);
     }
 
     const { email, projectId } = await req.json();
-    const badRequest = (error: string) => new Response(JSON.stringify({ error }), {
-      status: 400,
-      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-    });
+    const badRequest = (error: string) => jsonResponse({ error }, 400);
     if (!email) return badRequest('Email required');
     if (!isValidEmail(email)) return badRequest('Invalid email');
     if (!isUuid(projectId)) return badRequest('Valid projectId required');
@@ -108,10 +100,7 @@ Deno.serve(async (req) => {
       authorized = membership?.role === 'admin';
     }
     if (!authorized) {
-      return new Response(JSON.stringify({ error: 'Forbidden' }), {
-        status: 403,
-        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-      });
+      return jsonResponse({ error: 'Forbidden' }, 403);
     }
     const projectName: string | undefined = project?.title;
 
@@ -129,9 +118,7 @@ Deno.serve(async (req) => {
         await supabaseAdmin.auth.admin.deleteUser(existingUser.id);
         await supabaseAdmin.from('profiles').delete().eq('id', existingUser.id);
       } else {
-        return new Response(JSON.stringify({ success: true, registered: true }), {
-          headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-        });
+        return jsonResponse({ success: true, registered: true });
       }
     }
 
@@ -146,10 +133,7 @@ Deno.serve(async (req) => {
       origin = hdr || undefined;
     }
     if (!origin) {
-      return new Response(JSON.stringify({ success: false, error: 'Unknown app URL' }), {
-        status: 400,
-        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-      });
+      return jsonResponse({ success: false, error: 'Unknown app URL' }, 400);
     }
     const params = new URLSearchParams();
     params.set('project', projectId);
@@ -164,10 +148,7 @@ Deno.serve(async (req) => {
 
     if (!smtpHost || !smtpFrom) {
       console.error('SMTP not configured');
-      return new Response(JSON.stringify({ success: false, error: 'Email service not configured' }), {
-        status: 500,
-        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-      });
+      return jsonResponse({ success: false, error: 'Email service not configured' }, 500);
     }
 
     const transporter = nodemailer.createTransport({
@@ -185,14 +166,9 @@ Deno.serve(async (req) => {
       html: INVITE_HTML(origin, registrationUrl, projectName),
     });
 
-    return new Response(JSON.stringify({ success: true, emailSent: true }), {
-      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-    });
+    return jsonResponse({ success: true, emailSent: true });
   } catch (err) {
     console.error('invite-user error:', err.message);
-    return new Response(JSON.stringify({ error: err.message }), {
-      status: 500,
-      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-    });
+    return jsonResponse({ error: err.message }, 500);
   }
 });

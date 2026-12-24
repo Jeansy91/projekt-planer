@@ -2,6 +2,7 @@ import { useState, useCallback, useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Lock } from 'lucide-react';
 import { securityErrorMessage } from '../../utils/securityErrorMessage';
+import ModalShell from './ModalShell';
 
 const PasswordConfirmModal = ({ open, title, email, onConfirm, onCancel }) => {
   const { t } = useTranslation();
@@ -33,8 +34,7 @@ const PasswordConfirmModal = ({ open, title, email, onConfirm, onCancel }) => {
   if (!open) return null;
 
   return (
-    <div className="fixed inset-0 z-[100] flex items-center justify-center">
-      <div className="absolute inset-0 bg-black/40 backdrop-blur-sm" onClick={onCancel} />
+    <ModalShell layer="page" backdrop="black" onBackdropClick={onCancel}>
       <div className="relative bg-white dark:bg-slate-800 rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-700 w-full max-w-sm mx-4 p-6">
         <div className="flex items-center gap-3 mb-4">
           <div className="w-10 h-10 rounded-full bg-blue-50 dark:bg-blue-900/30 flex items-center justify-center">
@@ -78,7 +78,7 @@ const PasswordConfirmModal = ({ open, title, email, onConfirm, onCancel }) => {
           </div>
         </form>
       </div>
-    </div>
+    </ModalShell>
   );
 };
 
