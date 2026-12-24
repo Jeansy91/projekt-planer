@@ -154,4 +154,73 @@ describe('App convert to cloud', () => {
     expect(store.setProjectId).not.toHaveBeenCalled();
     expect(upload.onConvertedAway).toHaveBeenCalledWith(false, 'Plan');
   });
+
+  it('should_upload_the_project_with_its_view_and_history', async () => {
+    const uploadProject = vi.fn(async () => null);
+    renderAt(uploadProject);
+    const teams = [{ id: 't1' }];
+    const tasks = [{ id: 'a' }];
+    Object.assign(store, { teams, tasks, history: [{ id: 'old' }], density: 1 });
+    act(() => router.navigate('/project/local1', { replace: true }));
+    store.flushPending.mockReturnValue([{ id: 'pending' }]);
+
+    await convert();
+
+    expect(uploadProject).toHaveBeenCalledWith(
+      'Plan', teams, tasks,
+      { viewStartDate: expect.any(String), weeksShown: expect.any(Number), density: 1, unassignedGroupCollapsed: false },
+      [{ id: 'pending' }, { id: 'old' }],
+    );
+  });
+
+  it('should_replace_the_ids_of_teams_lanes_and_tasks_with_the_uploaded_ones', async () => {
+    const idMap = new Map([['t1', 'T1'], ['l1', 'L1'], ['a', 'A']]);
+    renderAt(async () => ({ project: { id: 'cloud1' }, idMap }));
+    store.setTasks.mockClear();
+
+    await convert();
+
+    const teams = store.setTeams.mock.calls[0][0]([
+      { id: 't1', name: 'x', lanes: [{ id: 'l1', name: '1' }, { id: 'kept', name: '2' }] },
+      { id: 'other' },
+    ]);
+    expect(teams).toEqual([
+      { id: 'T1', name: 'x', lanes: [{ id: 'L1', name: '1' }, { id: 'kept', name: '2' }] },
+      { id: 'other', lanes: [] },
+    ]);
+    const tasks = store.setTasks.mock.calls[0][0]([
+      { id: 'a', title: 'A', teamId: 't1', laneId: 'l1' },
+      { id: 'kept', teamId: null, laneId: null },
+    ]);
+    expect(tasks).toEqual([
+      { id: 'A', title: 'A', teamId: 'T1', laneId: 'L1' },
+      { id: 'kept', teamId: null, laneId: null },
+    ]);
+    // The new ids are no edit of the user
+    expect(store.suppressDetection.mock.invocationCallOrder[0]).toBeLessThan(store.setTeams.mock.invocationCallOrder[0]);
+    expect(header.storageType).toBe('cloud');
+  });
+
+  it('should_change_nothing_and_allow_a_retry_after_a_failed_upload', async () => {
+    const uploadProject = vi.fn()
+      .mockRejectedValueOnce(new Error('boom'))
+      .mockReturnValueOnce(new Promise(() => {}));
+    renderAt(uploadProject);
+    store.setTasks.mockClear();
+
+    await convert();
+
+    for (const setter of [store.suppressDetection, store.setTeams, store.setTasks, store.setProjectId]) {
+      expect(setter).not.toHaveBeenCalled();
+    }
+    expect(header.storageType).not.toBe('cloud');
+    expect(header.canEdit).toBe(true);
+    expect(router.path).toBe('/project/local1');
+
+    act(() => { header.onConvertToCloud(); });
+
+    expect(uploadProject).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(header.canEdit).toBe(false);
+  });
 });
