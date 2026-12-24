@@ -1,15 +1,12 @@
 import { useState, useRef, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useSearchParams } from 'react-router-dom';
-import { Plus, Cloud, FolderOpen, BarChart3, Users, Upload, Globe, ChevronDown, Check, LogIn, Moon, Sun, Monitor, ListTodo } from 'lucide-react';
+import { Plus, Cloud, FolderOpen, BarChart3, Users, Upload, LogIn, Moon, ListTodo } from 'lucide-react';
 import { NewProjectDialog, OpenProjectDialog, DeleteConfirmDialog } from './dialogs';
 import LicenseNotice from './LicenseNotice';
+import ThemeToggle from './ThemeToggle';
+import LanguageMenu from './LanguageMenu';
 import { loadProjectList, deleteProjectFromLS } from '../data/localStorage';
-
-const LANGUAGES = [
-  { code: 'de', label: 'Deutsch' },
-  { code: 'en', label: 'English' },
-];
 
 const FEATURES = [
   { icon: BarChart3, color: 'blue', key: 'featureGantt', screenshot: '/screenshots/gantt-overview.png', screenshotDark: '/screenshots/gantt-overview-dark.png' },
@@ -45,24 +42,13 @@ const DarkModeSplitPreview = () => (
 );
 
 const LandingPage = ({ isSupabaseConfigured, isCloudAvailable, isCloudAvailabilityChecked, onAuth, onNewLocal, onNewFile, onOpenFile, onPickAndOpenFile, isFileSystemApiSupported, theme, onThemeChange }) => {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const [searchParams] = useSearchParams();
   const fileInputRef = useRef(null);
-  const [showLangMenu, setShowLangMenu] = useState(false);
   const [showNewDialog, setShowNewDialog] = useState(false);
   const [showOpenDialog, setShowOpenDialog] = useState(false);
   const [localProjects, setLocalProjects] = useState([]);
   const [pendingDeleteId, setPendingDeleteId] = useState(null);
-  const currentLang = LANGUAGES.find(l => i18n.language.startsWith(l.code)) || LANGUAGES[0];
-  const langRef = useRef(null);
-
-  useEffect(() => {
-    const handleClick = (e) => {
-      if (langRef.current && !langRef.current.contains(e.target)) setShowLangMenu(false);
-    };
-    document.addEventListener('mousedown', handleClick);
-    return () => document.removeEventListener('mousedown', handleClick);
-  }, []);
 
   // Auto-open auth modal when arriving from a project invite link
   useEffect(() => {
@@ -133,40 +119,8 @@ const LandingPage = ({ isSupabaseConfigured, isCloudAvailable, isCloudAvailabili
             <span className="text-base font-bold text-slate-800 dark:text-slate-200">Projekt-Planer</span>
           </div>
           <div className="flex items-center gap-2">
-            {/* Theme toggle */}
-            {onThemeChange && (
-              <button
-                onClick={() => onThemeChange(theme === 'light' ? 'dark' : theme === 'dark' ? 'system' : 'light')}
-                className="h-8 flex items-center gap-1.5 px-2.5 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg hover:border-blue-300 hover:bg-blue-50 dark:hover:bg-blue-900/30 transition-all text-xs font-medium text-slate-600 dark:text-slate-300 shadow-sm"
-                aria-label={t('settings.display.theme')}
-              >
-                {theme === 'light' ? <Sun size={14} className="text-amber-500" /> : theme === 'dark' ? <Moon size={14} className="text-blue-400" /> : <Monitor size={14} className="text-slate-400 dark:text-slate-500" />}
-              </button>
-            )}
-            <div className="relative" ref={langRef}>
-              <button
-                onClick={() => setShowLangMenu(prev => !prev)}
-                className="h-8 flex items-center gap-1.5 px-2.5 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg hover:border-blue-300 hover:bg-blue-50 dark:hover:bg-blue-900/30 transition-all text-xs font-medium text-slate-600 dark:text-slate-300 shadow-sm"
-              >
-                <Globe size={14} className="text-slate-400 dark:text-slate-500" />
-                <span>{currentLang.code.toUpperCase()}</span>
-                <ChevronDown size={11} className={`opacity-40 transition-transform ${showLangMenu ? 'rotate-180' : ''}`} />
-              </button>
-              {showLangMenu && (
-                <div className="absolute right-0 top-full mt-1 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl shadow-xl p-1.5 z-50 min-w-[140px]">
-                  {LANGUAGES.map(lang => (
-                    <button
-                      key={lang.code}
-                      onClick={() => { i18n.changeLanguage(lang.code); setShowLangMenu(false); }}
-                      className={`w-full text-left px-3 py-1.5 rounded-lg text-xs font-medium flex justify-between items-center transition-colors ${i18n.language.startsWith(lang.code) ? 'bg-blue-50 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300' : 'text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'}`}
-                    >
-                      {lang.label}
-                      {i18n.language.startsWith(lang.code) && <Check size={12} />}
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
+            {onThemeChange && <ThemeToggle theme={theme} onThemeChange={onThemeChange} />}
+            <LanguageMenu />
             {isSupabaseConfigured && (
               <button
                 data-testid="landing-sign-in-btn"

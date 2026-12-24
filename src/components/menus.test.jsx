@@ -86,6 +86,7 @@ describe.each(Object.keys(PAGES))('language menu dismissal on %s', (page) => {
 
 describe.each([
   ['dashboard', 'listbox'],
+  ['landing', 'listbox'],
   ['header', 'true'],
   ['settings', 'listbox'],
 ])('language menu ARIA on %s', (page, popup) => {
@@ -100,17 +101,6 @@ describe.each([
     const list = screen.getByRole('listbox', { name: en.a11y.languageMenu });
     const options = within(list).getAllByRole('option');
     expect(options.map(o => o.getAttribute('aria-selected'))).toEqual(['false', 'true']);
-  });
-});
-
-describe('language menu ARIA on landing', () => {
-  it('should have no ARIA attributes', async () => {
-    await setup('landing');
-    const trigger = languageTrigger();
-    await click(trigger);
-    expect(trigger.getAttributeNames().filter(n => n.startsWith('aria-'))).toEqual([]);
-    expect(screen.queryByRole('listbox')).toBeNull();
-    expect(screen.queryByRole('option')).toBeNull();
   });
 });
 
