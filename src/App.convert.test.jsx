@@ -65,6 +65,19 @@ describe('App convert to cloud', () => {
     expect(uploadProject.mock.calls[0][4]).toEqual([{ id: 'pending' }]);
   });
 
+  it('should_lock_editing_while_the_upload_runs', async () => {
+    let finish;
+    renderApp(() => new Promise((resolve) => { finish = resolve; }));
+
+    act(() => { header.onConvertToCloud(); });
+    expect(header.canEdit).toBe(false);
+    expect(screen.getByRole('status').textContent).toBe('cloud.converting');
+
+    await act(async () => finish(null));
+    expect(header.canEdit).toBe(true);
+    expect(screen.queryByRole('status')).toBeNull();
+  });
+
   it('should_upload_once_when_triggered_twice', async () => {
     let finish;
     const uploadProject = vi.fn(() => new Promise((resolve) => { finish = resolve; }));

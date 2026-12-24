@@ -324,6 +324,7 @@
     "newCloudProject": "Cloud-Projekt",
     "newCloudProjectDesc": "Speichert in der Cloud, teilbar mit anderen",
     "convertToCloud": "In Cloud konvertieren",
+    "converting": "Projekt wird in die Cloud übertragen…",
     "convertFailed": "Das Projekt konnte nicht in die Cloud übertragen werden. Es bleibt lokal gespeichert. Bitte versuche es erneut."
   },
   "settings": {

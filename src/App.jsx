@@ -108,6 +108,7 @@ const App = ({ auth, sbProject, theme, onThemeChange, isCloudAvailable, isCloudA
   const [cloudOwnerId, setCloudOwnerId] = useState(null);
   const [projectRole, setProjectRole] = useState(null); // 'owner' | 'admin' | 'editor' | 'viewer' | null
   const [convertFailed, setConvertFailed] = useState(false);
+  const [isConverting, setIsConverting] = useState(false);
 
   const splitContainerRef = useRef(null);
   const splitDividerRef = useRef(null);
@@ -255,8 +256,9 @@ const App = ({ auth, sbProject, theme, onThemeChange, isCloudAvailable, isCloudA
     seedTitleBaseline,
   });
 
-  // Nothing is editable until the project is fully loaded (title, teams and tasks are applied together)
-  const canEdit = !isProjectLoading && !loadFailed && !lostFile && (storageType !== 'cloud' || (projectRole !== 'viewer' && isCloudAvailable));
+  // Nothing is editable until the project is fully loaded (title, teams and tasks are applied together),
+  // nor while it is uploaded: the upload would miss the change
+  const canEdit = !isConverting && !isProjectLoading && !loadFailed && !lostFile && (storageType !== 'cloud' || (projectRole !== 'viewer' && isCloudAvailable));
 
   useKeyboardShortcuts(tasks, selectedTaskIds, setSelectedTaskIds, showDeleteConfirm, requestDeleteTasks, handleDuplicate, canEdit, undo, redo);
 
@@ -264,6 +266,7 @@ const App = ({ auth, sbProject, theme, onThemeChange, isCloudAvailable, isCloudA
   const handleConvertToCloud = async () => {
     if (!isCloudAvailable || convertingRef.current) return;
     convertingRef.current = true;
+    setIsConverting(true);
     setConvertFailed(false);
     // The entry of the last change may still be debounced
     const pending = flushPending();
@@ -278,6 +281,7 @@ const App = ({ auth, sbProject, theme, onThemeChange, isCloudAvailable, isCloudA
       console.error('Convert to cloud failed:', err);
     }
     convertingRef.current = false;
+    setIsConverting(false);
     if (!result) { setConvertFailed(true); return; }
     const { project, idMap } = result;
 
@@ -589,11 +593,11 @@ const App = ({ auth, sbProject, theme, onThemeChange, isCloudAvailable, isCloudA
             </div>
           </div>
 
-          {isProjectLoading && (
+          {(isProjectLoading || isConverting) && (
             <div data-testid="project-loading" role="status" className="absolute inset-0 z-30 flex items-center justify-center bg-white/60 dark:bg-slate-800/60 backdrop-blur-[1px]">
               <div className="flex items-center gap-2 px-4 py-2 rounded-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-md text-sm font-medium text-slate-600 dark:text-slate-300">
                 <Loader2 size={16} className="animate-spin text-blue-500" aria-hidden="true" />
-                {t('project.loading')}
+                {t(isConverting ? 'cloud.converting' : 'project.loading')}
               </div>
             </div>
           )}
@@ -638,7 +642,7 @@ const App = ({ auth, sbProject, theme, onThemeChange, isCloudAvailable, isCloudA
       </div>
 
       <InfoModal show={showInfoModal} onClose={() => setShowInfoModal(false)} version={version} packageName={packageName} />
-      <HistoryModal show={showHistoryModal} onClose={() => setShowHistoryModal(false)} history={history} storageType={storageType} onRestoreTo={restoreToEntry} canRestoreTo={canRestoreEntry} />
+      <HistoryModal show={showHistoryModal} onClose={() => setShowHistoryModal(false)} history={history} storageType={storageType} onRestoreTo={restoreToEntry} canRestoreTo={isConverting ? () => false : canRestoreEntry} />
       <IncludeHistoryDialog show={!!pendingHistoryAction} onClose={() => setPendingHistoryAction(null)} onConfirm={handleHistoryDialogConfirm} />
 
       <AuthModal show={showAuthModal} onClose={() => setShowAuthModal(false)}
