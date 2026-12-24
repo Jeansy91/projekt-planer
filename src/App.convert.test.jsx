@@ -38,7 +38,7 @@ const Probe = () => {
 };
 const renderAt = (uploadProject, onConvertedAway) => {
   Object.assign(store, {
-    projectId: 'local1', tasks: [], teams: [], history: [], setTasks: vi.fn(), setTeams: vi.fn(), setProjectId: vi.fn(),
+    projectId: 'local1', projectTitle: 'Plan', tasks: [], teams: [], history: [], setTasks: vi.fn(), setTeams: vi.fn(), setProjectId: vi.fn(),
     setSaveStatus: vi.fn(), suppressDetection: vi.fn(), flushPending: vi.fn(), openProject: vi.fn(() => true),
   });
   vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
@@ -141,7 +141,7 @@ describe('App convert to cloud', () => {
     expect(router.path).toBe(path);
     expect(store.setProjectId).not.toHaveBeenCalled();
     expect(store.setTasks).not.toHaveBeenCalled();
-    expect(upload.onConvertedAway).toHaveBeenCalledWith(true);
+    expect(upload.onConvertedAway).toHaveBeenCalledWith(true, 'Plan');
   });
 
   it('should_only_report_when_the_upload_fails_after_leaving', async () => {
@@ -152,6 +152,6 @@ describe('App convert to cloud', () => {
 
     expect(router.path).toBe('/');
     expect(store.setProjectId).not.toHaveBeenCalled();
-    expect(upload.onConvertedAway).toHaveBeenCalledWith(false);
+    expect(upload.onConvertedAway).toHaveBeenCalledWith(false, 'Plan');
   });
 });

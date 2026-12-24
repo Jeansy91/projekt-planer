@@ -292,7 +292,7 @@ const App = ({ auth, sbProject, theme, onThemeChange, isCloudAvailable, isCloudA
     // Left meanwhile: stay where the user went. The upload is complete and listed
     // in the dashboard, the local project is kept as after any conversion.
     if (openRouteRef.current !== urlProjectId) {
-      onConvertedAway?.(!!result);
+      onConvertedAway?.(!!result, projectTitle);
       return;
     }
     if (!result) { setConvertFailed(true); return; }

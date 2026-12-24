@@ -99,6 +99,7 @@ describe('conversion and switching projects', () => {
     expect(header.canEdit).toBe(true);
     expect(router.path).toBe('/project/a');
     expect(screen.getByRole('status').textContent).toContain('cloud.convertDone');
+    expect(screen.getByRole('status').textContent).toContain('Project a');
   });
 
   it('should_convert_another_project_while_one_runs', async () => {
