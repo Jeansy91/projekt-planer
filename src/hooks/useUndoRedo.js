@@ -5,29 +5,21 @@ import { applyChange, keepCollapsed } from '../utils/undoMerge';
 const MAX_UNDO = 50;
 const DEBOUNCE_MS = 800;
 
-export const useUndoRedo = (tasks, teams, setTasks, setTeams, projectId, projectTitle, setProjectTitle, setHistory, user, onHistoryCommit, onHistoryDelete, historyRef) => {
+export const useUndoRedo = (tasks, teams, setTasks, setTeams, projectId, projectTitle, setProjectTitle, setHistory, user, onHistoryCommit, onHistoryDelete, historyRef, live) => {
   // A step: {beforeSnapshot, afterSnapshot, entries}, snapshots = {tasks, teams, title}.
   // The two differ by the own change of the step only. Reordering has no entries.
   const undoMetaRef = useRef([]);
   // Steps taken back, most recent last
   const redoStackRef = useRef([]);
 
-  const skipDetectionRef = useRef(false);
-  // The state right before an automatic update, see suppressDetection
-  const beforeAutomaticRef = useRef(null);
+  // Automatic updates are running: inside suppressDetection(update), or since
+  // suppressDetection() until the next render
+  const automaticRef = useRef(false);
+  const suppressedRef = useRef(false);
   const [suppressions, setSuppressions] = useState(0);
-  const seenStateRef = useRef({ tasks: null, teams: null, title: null });
   const historySnapshotRef = useRef({ tasks: null, teams: null, title: null });
   const debounceRef = useRef(null);
-  const pendingStateRef = useRef(null);
   const prevProjectIdRef = useRef(null);
-
-  const tasksRef = useRef(tasks);
-  const teamsRef = useRef(teams);
-  const projectTitleRef = useRef(projectTitle);
-  useEffect(() => { tasksRef.current = tasks; }, [tasks]);
-  useEffect(() => { teamsRef.current = teams; }, [teams]);
-  useEffect(() => { projectTitleRef.current = projectTitle; }, [projectTitle]);
 
   const [version, setVersion] = useState(0);
 
@@ -68,44 +60,62 @@ export const useUndoRedo = (tasks, teams, setTasks, setTeams, projectId, project
     return newEntries;
   }, [setHistory, user, projectId, foldIntoSteps]);
 
-  const flushPending = useCallback(() => {
-    if (!debounceRef.current) return;
+  const cancelDebounce = () => {
     clearTimeout(debounceRef.current);
     debounceRef.current = null;
+  };
 
+  // Record what differs from the last recorded state up to `state`.
+  const recordUpTo = useCallback((state) => {
+    cancelDebounce();
     const snap = historySnapshotRef.current;
-    const pending = pendingStateRef.current;
-    if (!snap.tasks || !pending) return;
-    const entries = commitChanges(snap, pending.tasks, pending.teams, pending.title);
-    historySnapshotRef.current = pending;
-    pendingStateRef.current = null;
+    if (!snap.tasks || ['tasks', 'teams', 'title'].every(key => snap[key] === state[key])) return;
+    const entries = commitChanges(snap, state.tasks, state.teams, state.title);
+    historySnapshotRef.current = state;
     return entries;
   }, [commitChanges]);
+
+  // Every own action starts with this, so it also ends a suppression.
+  const flushPending = useCallback(() => {
+    suppressedRef.current = false;
+    if (!debounceRef.current) return;
+    return recordUpTo(live.current);
+  }, [recordUpTo, live]);
+
+  // An automatic change is not recorded. The own ones before it become a step of
+  // their own, and the recorded state moves along by exactly the automatic one.
+  live.onChange = (before, after) => {
+    if (!automaticRef.current && !suppressedRef.current) return;
+    if (!historySnapshotRef.current.tasks) return;
+    recordUpTo(before);
+    historySnapshotRef.current = after;
+  };
 
   // Commit a discrete action synchronously, bypassing the debounce detection.
   // Called by task/team actions to ensure each action gets its own history entry,
   // even when multiple actions happen before React re-renders.
-  // Also updates refs immediately so rapid consecutive calls see the correct "before" state.
   const commitDirect = useCallback((newTasks, currentTeams) => {
     const snap = historySnapshotRef.current;
     if (!snap.tasks) return;
-    const currentTitle = projectTitleRef.current;
+    const currentTitle = live.current.title;
     commitChanges(snap, newTasks, currentTeams, currentTitle);
-    tasksRef.current = newTasks;
     historySnapshotRef.current = { tasks: newTasks, teams: currentTeams, title: currentTitle };
-  }, [commitChanges]);
+  }, [commitChanges, live]);
 
   const commitTeamsDirect = useCallback((newTeams, options) => {
     const snap = historySnapshotRef.current;
     if (!snap.tasks) return;
-    const currentTitle = projectTitleRef.current;
-    commitChanges(snap, tasksRef.current, newTeams, currentTitle, options);
-    teamsRef.current = newTeams;
-    historySnapshotRef.current = { tasks: tasksRef.current, teams: newTeams, title: currentTitle };
-  }, [commitChanges]);
+    const { tasks: currentTasks, title: currentTitle } = live.current;
+    commitChanges(snap, currentTasks, newTeams, currentTitle, options);
+    historySnapshotRef.current = { tasks: currentTasks, teams: newTeams, title: currentTitle };
+  }, [commitChanges, live]);
 
-  // Returns current tasks/teams synchronously (via refs) for use in discrete actions
-  const getSnapshot = () => ({ tasks: tasksRef.current, teams: teamsRef.current });
+  // Returns current tasks/teams synchronously for use in discrete actions. They
+  // read right before they write, so it ends a suppression too.
+  const getSnapshot = () => {
+    suppressedRef.current = false;
+    return { tasks: live.current.tasks, teams: live.current.teams };
+  };
 
   // Clear stacks on project switch
   useEffect(() => {
@@ -113,56 +123,26 @@ export const useUndoRedo = (tasks, teams, setTasks, setTeams, projectId, project
       undoMetaRef.current = [];
       redoStackRef.current = [];
       historySnapshotRef.current = { tasks: null, teams: null, title: null };
-      if (debounceRef.current) { clearTimeout(debounceRef.current); debounceRef.current = null; }
+      cancelDebounce();
       setVersion(v => v + 1);
     }
     prevProjectIdRef.current = projectId;
   }, [projectId]);
 
   useEffect(() => {
-    const seen = seenStateRef.current;
-    seenStateRef.current = { tasks, teams, title: projectTitle };
+    suppressedRef.current = false;
+    const current = live.current;
+    const snap = historySnapshotRef.current;
 
-    if (skipDetectionRef.current) {
-      skipDetectionRef.current = false;
-      const before = beforeAutomaticRef.current;
-      beforeAutomaticRef.current = null;
-      // An own change rendered together with the automatic one. Not after a
-      // direct commit, undo or project switch since: the state would be stale.
-      const hasUnseenChange = !!before?.state.tasks && before.snapshot === historySnapshotRef.current
-        && !!before.snapshot.tasks
-        && ['tasks', 'teams', 'title'].some(key => before.state[key] !== seen[key]);
-      // The suppressed update changed nothing: a pending change stays pending
-      if (!hasUnseenChange && seen.tasks === tasks && seen.teams === teams && seen.title === projectTitle) return;
-      // A pending change is from before the automatic one: record it on its own
-      if (hasUnseenChange) {
-        clearTimeout(debounceRef.current);
-        debounceRef.current = null;
-        commitChanges(before.snapshot, before.state.tasks, before.state.teams, before.state.title);
-      } else {
-        flushPending();
-      }
-      historySnapshotRef.current = { tasks, teams, title: projectTitle };
+    if (snap.tasks === null) {
+      historySnapshotRef.current = current;
       return;
     }
 
-    if (historySnapshotRef.current.tasks === null) {
-      historySnapshotRef.current = { tasks, teams, title: projectTitle };
-      return;
-    }
+    cancelDebounce();
+    if (['tasks', 'teams', 'title'].every(key => snap[key] === current[key])) return;
 
-    if (debounceRef.current) { clearTimeout(debounceRef.current); debounceRef.current = null; }
-
-    pendingStateRef.current = { tasks, teams, title: projectTitle };
-    debounceRef.current = setTimeout(() => {
-      debounceRef.current = null;
-      const snap = historySnapshotRef.current;
-      const pending = pendingStateRef.current;
-      if (!snap.tasks || !pending) return;
-      commitChanges(snap, pending.tasks, pending.teams, pending.title);
-      historySnapshotRef.current = pending;
-      pendingStateRef.current = null;
-    }, DEBOUNCE_MS);
+    debounceRef.current = setTimeout(() => recordUpTo(live.current), DEBOUNCE_MS);
   }, [tasks, teams, projectTitle, suppressions]);
 
   // Commit the pending entry when the project or the page is left. setHistory no
@@ -189,45 +169,30 @@ export const useUndoRedo = (tasks, teams, setTasks, setTeams, projectId, project
   useEffect(() => { flushOnLeaveRef.current = flushOnLeave; }, [flushOnLeave]);
   useEffect(() => () => flushOnLeaveRef.current(), []);
 
-  // The counter runs the detection even if the update changes nothing, so the
-  // flag never swallows a later change.
-  const skipNextDetection = useCallback(() => {
-    skipDetectionRef.current = true;
+  // With `update`: run it as an automatic change, e.g. one of others.
+  // Without: call right before the automatic updates.
+  // The counter runs the detection even if they change nothing, so the flag
+  // never swallows a later change.
+  const suppressDetection = useCallback((update) => {
+    if (update) {
+      automaticRef.current = true;
+      try { update(); } finally { automaticRef.current = false; }
+      return;
+    }
+    suppressedRef.current = true;
     setSuppressions(n => n + 1);
   }, []);
 
-  // Call right before the automatic update: the updaters queued here then see
-  // the own changes not rendered yet, but not the automatic one.
-  const suppressDetection = useCallback(() => {
-    if (!skipDetectionRef.current) {
-      const before = { snapshot: historySnapshotRef.current, state: {} };
-      beforeAutomaticRef.current = before;
-      const keep = (key) => (prev) => {
-        before.state[key] = prev;
-        return prev;
-      };
-      setTasks(keep('tasks'));
-      setTeams(keep('teams'));
-      setProjectTitle(keep('title'));
-    }
-    skipNextDetection();
-  }, [setTasks, setTeams, setProjectTitle, skipNextDetection]);
-
   // Take the change `from` → `to` over into the current state.
   const applyStep = useCallback((from, to) => {
-    const next = applyChange(
-      { tasks: tasksRef.current, teams: teamsRef.current, title: projectTitleRef.current }, from, to);
-    tasksRef.current = next.tasks;
-    teamsRef.current = next.teams;
-    projectTitleRef.current = next.title;
+    const changed = applyChange(live.current, from, to);
+    const next = { ...changed, teams: keepCollapsed(changed.teams, live.current.teams) };
     historySnapshotRef.current = next;
-    // Nothing may be left to change, hence the counter.
-    skipNextDetection();
     setTasks(next.tasks);
     setTeams(next.teams);
     if (next.title != null) setProjectTitle(next.title);
     setVersion(v => v + 1);
-  }, [setTasks, setTeams, setProjectTitle, skipNextDetection]);
+  }, [setTasks, setTeams, setProjectTitle, live]);
 
   const undo = useCallback(() => {
     flushPending();
@@ -280,14 +245,14 @@ export const useUndoRedo = (tasks, teams, setTasks, setTeams, projectId, project
       // Entry is in current session's undo stack — use fast snapshot-based restore
       targetState = groupIndex + 1 < meta.length
         ? meta[groupIndex + 1].beforeSnapshot
-        : { tasks: tasksRef.current, teams: teamsRef.current, title: projectTitleRef.current };
+        : live.current;
       removedIds = meta.slice(groupIndex + 1).flatMap(m => m.entries.map(e => e.id));
       undoMetaRef.current = meta.slice(0, groupIndex + 1);
     } else {
       // Entry not in session (cross-session / cross-device) — reconstruct state
       // by reverse-applying all more-recent history entries from current state.
       const currentHistory = historyRef?.current ?? [];
-      targetState = reconstructStateAt(entryId, currentHistory, { tasks: tasksRef.current, teams: teamsRef.current, title: projectTitleRef.current });
+      targetState = reconstructStateAt(entryId, currentHistory, live.current);
       if (!targetState) return;
       const targetIdx = currentHistory.findIndex(e => e.id === entryId);
       removedIds = currentHistory.slice(0, commitStartIndex(currentHistory, targetIdx)).map(e => e.id);
@@ -305,9 +270,9 @@ export const useUndoRedo = (tasks, teams, setTasks, setTeams, projectId, project
       onHistoryDeleteRef.current?.(removedIds);
     }
 
-    targetState = { ...targetState, teams: keepCollapsed(targetState.teams, teamsRef.current) };
-    historySnapshotRef.current = targetState;
-    skipDetectionRef.current = true;
+    targetState = { ...targetState, teams: keepCollapsed(targetState.teams, live.current.teams) };
+    // A target without a title leaves the current one
+    historySnapshotRef.current = { ...targetState, title: targetState.title ?? live.current.title };
     setTasks(targetState.tasks);
     setTeams(targetState.teams);
     if (targetState.title != null) setProjectTitle(targetState.title);

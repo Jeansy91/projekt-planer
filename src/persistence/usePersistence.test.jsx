@@ -4,6 +4,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { useEffect, useRef, useState } from 'react';
 import { act, cleanup, render, renderHook } from '@testing-library/react';
 import { usePersistence } from './usePersistence';
+import { useLiveProject } from '../hooks/useProjectState';
 import { useUndoRedo } from '../hooks/useUndoRedo';
 import { loadProjectFromLS, loadProjectList, deleteProjectFromLS, saveProjectToLS } from '../data/localStorage';
 import { saveHistory } from '../data/historyDB';
@@ -155,12 +156,11 @@ describe('usePersistence — leaving with a pending history entry', () => {
 
   // The order of the hooks in App: the store's effects come before persistence
   const renderProject = (initialLoadDone) => renderHook(() => {
-    const [tasks, setTasks] = useState([]);
-    const [teams, setTeams] = useState([]);
+    const { tasks, setTasks, teams, setTeams, live } = useLiveProject({ tasks: [], teams: [], title: 'Plan' });
     const [history, setHistory] = useState([]);
     const historyRef = useRef(history);
     useEffect(() => { historyRef.current = history; }, [history]);
-    useUndoRedo(tasks, teams, setTasks, setTeams, 'P1', 'Plan', () => {}, setHistory, null, undefined, undefined, historyRef);
+    useUndoRedo(tasks, teams, setTasks, setTeams, 'P1', 'Plan', () => {}, setHistory, null, undefined, undefined, historyRef, live);
     usePersistence({
       state: { ...stateWith('Plan'), tasks, teams, history }, storageType: 'local', fileHandle: null,
       setSaveStatus: () => {}, initialLoadDone, includeHistoryInFile: false, historyRef,

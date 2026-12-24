@@ -181,5 +181,5 @@ export const applyChange = (current, from, to, { force = false } = {}) => {
     if (!force) tasks = repackStaging(tasks, teams, current.tasks, from.tasks, to.tasks);
   }
 
-  return { tasks, teams: force ? teams : keepCollapsed(teams, current.teams), title };
+  return { tasks, teams, title };
 };

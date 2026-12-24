@@ -42,16 +42,18 @@ export const useCloudSync = ({
   const viewStartDateRef = useRef(viewStartDate);
   useEffect(() => { viewStartDateRef.current = viewStartDate; }, [viewStartDate]);
 
+  // Changes of others are no edits of this user
+  const automatically = (update) => (suppressDetectionRef.current ?? (run => run()))(update);
+
   const coordinatorRef = useRef(null);
   if (coordinatorRef.current === null) {
     coordinatorRef.current = createCloudSyncCoordinator({
       sbProject,
       mutators: {
-        applyTasks: (fn) => setTasksRef.current(fn),
-        applyTeams: (fn) => setTeamsRef.current(fn),
-        applyTitle: (value) => setProjectTitleRef.current?.(value),
+        applyTasks: (fn) => automatically(() => setTasksRef.current(fn)),
+        applyTeams: (fn) => automatically(() => setTeamsRef.current(fn)),
+        applyTitle: (value) => automatically(() => setProjectTitleRef.current?.(value)),
       },
-      suppressDetection: () => suppressDetectionRef.current?.(),
       onSaveResult,
       canWrite: () => canWriteRef.current,
       stagingAnchor: () => viewStartDateRef.current,
