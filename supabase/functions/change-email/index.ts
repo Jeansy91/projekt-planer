@@ -76,7 +76,22 @@ Deno.serve(async (req) => {
     }
 
     // Also update email in profiles table
-    await supabaseAdmin.from('profiles').update({ email: newEmail }).eq('id', user.id);
+    const updateProfile = () => supabaseAdmin.from('profiles').update({ email: newEmail }).eq('id', user.id);
+    let { error: profileError } = await updateProfile();
+    if (profileError) ({ error: profileError } = await updateProfile());
+    if (profileError) {
+      console.error('Updating the profile email failed:', user.id, profileError.message);
+      // Undo the change, so both stay in step and the user can try again
+      const { error: revertError } = await supabaseAdmin.auth.admin.updateUserById(user.id, {
+        email: user.email,
+      });
+      if (revertError) console.error('Restoring the old email failed:', user.id, revertError.message);
+      const message = revertError ? 'Email changed, but the profile could not be updated' : profileError.message;
+      return new Response(JSON.stringify({ error: message }), {
+        status: 500,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      });
+    }
 
     return new Response(JSON.stringify({ success: true }), {
       headers: { ...corsHeaders, 'Content-Type': 'application/json' },
