@@ -20,7 +20,7 @@ const remove = (taskId, editingTaskId = null) => {
   const setEditingTaskId = vi.fn();
   const deleteTask = vi.fn();
   const { result } = renderHook(() =>
-    useDeleteWorkflow(tasks, teams, setTasks, editingTaskId, setEditingTaskId, deleteTask, week(1)));
+    useDeleteWorkflow({ tasks, teams, setTasks, editingTaskId, setEditingTaskId, deleteTask, viewStartDateIso: week(1) }));
   act(() => result.current.deleteTaskWithCompact(taskId));
   return { setTasks, setEditingTaskId, deleteTask };
 };

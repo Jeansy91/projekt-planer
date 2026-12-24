@@ -37,7 +37,11 @@ export const useProjectStore = (externalSetters = {}) => {
     user, onHistoryCommit, onHistoryDelete,
     setViewStartDate, setWeeksShown, setUnassignedCollapsed,
   } = externalSetters;
-  const { undo, redo, canUndo, canRedo, undoDepth, suppressDetection, commitDirect, commitTeamsDirect, getSnapshot, flushPending, restoreToEntry, canRestoreEntry } = useUndoRedo(tasks, teams, setTasks, setTeams, projectId, projectTitle, setProjectTitle, setHistory, user, onHistoryCommit, onHistoryDelete, historyRef, live);
+  const { undo, redo, canUndo, canRedo, undoDepth, suppressDetection, commitDirect, commitTeamsDirect, getSnapshot, flushPending, restoreToEntry, canRestoreEntry } = useUndoRedo({
+    tasks, teams, setTasks, setTeams,
+    projectId, projectTitle, setProjectTitle,
+    setHistory, user, onHistoryCommit, onHistoryDelete, historyRef, live,
+  });
 
   const taskActions = useTaskActions(setTasks, flushPending, commitDirect, getSnapshot);
   const teamActions = useTeamActions(setTeams, setTasks, flushPending, commitTeamsDirect, commitDirect, getSnapshot);

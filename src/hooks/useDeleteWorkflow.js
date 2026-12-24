@@ -1,7 +1,9 @@
 import { useState, useCallback } from 'react';
 import { compactTeamStaging } from '../utils/staging';
 
-export const useDeleteWorkflow = (tasks, teams, setTasks, editingTaskId, setEditingTaskId, deleteTask, viewStartDateIso) => {
+export const useDeleteWorkflow = ({
+  tasks, teams, setTasks, editingTaskId, setEditingTaskId, deleteTask, viewStartDateIso,
+}) => {
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [deleteTargetId, setDeleteTargetId] = useState(null);
   const [deleteTargetType, setDeleteTargetType] = useState(null);

@@ -1,7 +1,10 @@
 import { useEffect } from 'react';
 import { IS_MAC } from '../utils/constants';
 
-export const useKeyboardShortcuts = (tasks, selectedTaskIds, setSelectedTaskIds, showDeleteConfirm, onRequestDelete, onDuplicate, canEdit = true, undo, redo) => {
+export const useKeyboardShortcuts = ({
+  tasks, selectedTaskIds, setSelectedTaskIds, showDeleteConfirm,
+  onRequestDelete, onDuplicate, canEdit = true, undo, redo,
+}) => {
   useEffect(() => {
     const handleKeyDown = (e) => {
       if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.isContentEditable) return;

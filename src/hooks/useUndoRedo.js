@@ -5,7 +5,11 @@ import { applyChange, keepCollapsed } from '../utils/undoMerge';
 const MAX_UNDO = 50;
 const DEBOUNCE_MS = 800;
 
-export const useUndoRedo = (tasks, teams, setTasks, setTeams, projectId, projectTitle, setProjectTitle, setHistory, user, onHistoryCommit, onHistoryDelete, historyRef, live) => {
+export const useUndoRedo = ({
+  tasks, teams, setTasks, setTeams,
+  projectId, projectTitle, setProjectTitle,
+  setHistory, user, onHistoryCommit, onHistoryDelete, historyRef, live,
+}) => {
   // A step: {beforeSnapshot, afterSnapshot, entries}, snapshots = {tasks, teams, title}.
   // The two differ by the own change of the step only. Reordering has no entries.
   const undoMetaRef = useRef([]);
