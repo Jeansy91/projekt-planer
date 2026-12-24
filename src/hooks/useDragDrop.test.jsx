@@ -147,3 +147,67 @@ describe('useDragDrop — changes of others during a drag', () => {
     expect(new Date(byId(dropped(drag), 't2').startDate).getTime()).toBeGreaterThan(new Date(neighbor.startDate).getTime());
   });
 });
+
+describe('useDragDrop — drop position after changes of others', () => {
+  afterEach(cleanup);
+
+  const make = (id, week, extra) => ({
+    id, teamId: null, duration: 1, position: week, startDate: new Date(2026, 0, 5 + week * 7).toISOString(), ...extra,
+  });
+  const rows = {
+    gantt: { teams: [], make, ids: (tasks) => tasks.map(t => t.id), target: (index) => ({ teamId: null, insertIndex: index }) },
+    staging: {
+      teams: [{ id: 's', viewMode: 'swimlane', lanes: [] }],
+      make: (id, week) => make(id, week, { teamId: 's', laneId: null }),
+      ids: (tasks) => [...tasks].sort((a, b) => new Date(a.startDate) - new Date(b.startDate)).map(t => t.id),
+      target: (index) => ({ teamId: 's', insertIndex: 0, stagingInsertIndex: index }),
+    },
+  };
+
+  // Drags `d` to the given index among a, b, c, then `change` arrives before the drop
+  const dropAt = (row, index, change) => {
+    hover.target = row.target(index);
+    const [a, b, c, d] = ['a', 'b', 'c', 'd'].map((id, week) => row.make(id, week));
+    const state = { tasks: [a, b, c, d], teams: row.teams };
+    const setTasks = vi.fn();
+    const containerRef = { current: document.createElement('div') };
+    const view = renderHook(() => useDragDrop({
+      ...state, setTasks, containerRef, weeksShown: 10, containerWidth: 1000,
+      ROW_HEIGHT: 36, ROW_GAP: 8, flushPending: () => {}, getSnapshot: () => state,
+    }));
+    const mouse = (name) => act(() => { window.dispatchEvent(new MouseEvent(name, { clientX: 0, clientY: 100 })); });
+    act(() => view.result.current.handleMouseDown(
+      { clientX: 0, clientY: 0, stopPropagation: () => {}, preventDefault: () => {} }, d, 'move', [],
+    ));
+    mouse('mousemove');
+    state.tasks = change(state.tasks, row);
+    view.rerender();
+    const preview = row.ids(view.result.current.dragPreview.previewTasks);
+    const shownIndex = view.result.current.hoverTarget.insertIndex;
+    mouse('mouseup');
+    const dropped = row.ids(setTasks.mock.calls[0][0]);
+    expect(preview).toEqual(dropped);
+    return { dropped, shownIndex };
+  };
+
+  const without = (...ids) => (tasks) => tasks.filter(t => !ids.includes(t.id));
+  const addedOnTop = (tasks, row) => [row.make('x', -1), ...tasks];
+
+  describe.each(Object.keys(rows))('in %s', (kind) => {
+    it.each([
+      ['nothing_changes', 1, (tasks) => tasks, ['a', 'd', 'b', 'c']],
+      ['a_task_above_is_deleted', 2, without('a'), ['b', 'd', 'c']],
+      ['a_task_is_added_above', 1, addedOnTop, ['x', 'a', 'd', 'b', 'c']],
+      ['the_next_neighbor_is_deleted', 1, without('b'), ['a', 'd', 'c']],
+      ['the_next_neighbor_and_one_above_are_deleted', 1, without('a', 'b'), ['d', 'c']],
+      ['all_following_neighbors_are_deleted', 2, without('c'), ['a', 'b', 'd']],
+      ['a_task_is_added_after_the_end', 3, (tasks, row) => [...tasks, row.make('x', 9)], ['a', 'b', 'c', 'd', 'x']],
+    ])('should_drop_beside_the_same_neighbors_when_%s', (_, index, change, expected) => {
+      expect(dropAt(rows[kind], index, change).dropped).toEqual(expected);
+    });
+  });
+
+  it('should_show_the_dragged_task_where_it_will_be_dropped', () => {
+    expect(dropAt(rows.gantt, 2, without('a')).shownIndex).toBe(1);
+  });
+});

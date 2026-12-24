@@ -10,6 +10,7 @@
     "noProjectsHint": "Create your first project to get started.",
     "openProject": "Open Project",
     "noCloudProjects": "No cloud projects yet.",
+    "cloudLoadError": "The cloud projects could not be loaded.",
     "noLocalProjects": "No local projects yet."
   },
   "saveError": {

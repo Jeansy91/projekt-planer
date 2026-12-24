@@ -338,3 +338,17 @@ describe('useSupabaseProject start dates of another time zone', () => {
     expect((await sb.loadHistory('project'))[0].changes.startDate).toEqual({ from: local, to: local });
   });
 });
+
+describe('useSupabaseProject list that cannot be read', () => {
+  afterEach(() => {
+    delete results.projects;
+    delete results.project_members;
+  });
+
+  it.each(['projects', 'project_members'])('should_throw_when_reading_%s_fails', async (table) => {
+    results.projects = { data: [{ id: 'own', owner_id: 'user' }] };
+    results[table] = { data: null, error: { message: 'boom' } };
+
+    await expect(render().listProjects()).rejects.toThrow('boom');
+  });
+});

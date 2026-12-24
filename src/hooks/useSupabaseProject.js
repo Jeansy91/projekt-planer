@@ -76,18 +76,17 @@ export const useSupabaseProject = (user) => {
     if (!supabase || !user) return [];
 
     // RLS ensures we only see projects we own or are a member of
-    const { data, error } = await supabase
+    // A failed read throws: an empty list would claim that there are no projects
+    const data = throwOnError(await supabase
       .from('projects')
       .select('id, title, updated_at, owner_id')
-      .order('updated_at', { ascending: false });
-
-    if (error) { console.error('List projects error:', error); return []; }
+      .order('updated_at', { ascending: false }), 'listProjects');
 
     // Fetch actual roles for shared projects
-    const { data: memberships } = await supabase
+    const memberships = throwOnError(await supabase
       .from('project_members')
       .select('project_id, role')
-      .eq('user_id', user.id);
+      .eq('user_id', user.id), 'listMemberships');
     const roleMap = new Map((memberships || []).map(m => [m.project_id, m.role]));
 
     return (data || []).map(p => ({

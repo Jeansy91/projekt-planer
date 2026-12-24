@@ -1,9 +1,10 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { Routes, Route, useNavigate, useLocation } from 'react-router-dom';
+import { Routes, Route, useNavigate, useLocation, useMatch } from 'react-router-dom';
 import i18next from 'i18next';
 import { useAuth } from './hooks/useAuth';
 import { useSupabaseProject } from './hooks/useSupabaseProject';
 import { useCloudAvailability } from './hooks/useCloudAvailability';
+import { useConversions } from './hooks/useConversions';
 import { useTheme } from './hooks/useTheme';
 import { loadProjectList } from './data/localStorage';
 import { saveFileHandle } from './data/historyDB';
@@ -24,11 +25,24 @@ const AppRouter = () => {
   const { user, profile, isAuthenticated, mfaRequired, isSupabaseConfigured, passwordRecovery, mfaCheckFailed, retryMfaCheck, checkEmailExists, signInWithPassword, signUp, signOut, resetPasswordForEmail, updatePassword, updateEmail, updateProfile, uploadAvatar, removeAvatar, deleteAccount, getMfaFactors, enrollMfa, verifyMfa, unenrollMfa, verifyPassword } = auth;
   const sbProject = useSupabaseProject(user);
   const [projectLoadAttempt, setProjectLoadAttempt] = useState(0);
+  const conversions = useConversions();
+
+  // Each project gets its own page: App loads its project on mount only
+  const routeProjectId = useMatch('/project/:projectId')?.params.projectId;
+  const projectPage = useRef({ id: routeProjectId, instance: 0 });
+  if (projectPage.current.id !== routeProjectId) {
+    const { id, instance } = projectPage.current;
+    const isSameProject = !!id && location.state?.convertedFrom === id;
+    projectPage.current = { id: routeProjectId, instance: isSameProject ? instance : instance + 1 };
+  }
 
   const [showAuthModal, setShowAuthModal] = useState(false);
   const [inviteEmail, setInviteEmail] = useState(null);
   const [localProjects, setLocalProjects] = useState([]);
-  const [cloudProjects, setCloudProjects] = useState([]);
+  // The list belongs to the user it was loaded for
+  const [cloudList, setCloudList] = useState({ userId: null, projects: [], failed: false });
+  const isOwnList = !!user && cloudList.userId === user.id;
+  const cloudLoadRun = useRef(0);
   // Kept here because App may be gone when the conversion ends: null | { success }
   const [convertNotice, setConvertNotice] = useState(null);
   const handleConvertedAway = useCallback((success) => setConvertNotice({ success }), []);
@@ -37,13 +51,25 @@ const AppRouter = () => {
   const sbRef = useRef(sbProject);
   sbRef.current = sbProject;
 
+  const clearCloudList = useCallback(() => {
+    cloudLoadRun.current++;
+    setCloudList({ userId: null, projects: [], failed: false });
+  }, []);
+
   const refreshCloudProjects = useCallback(() => {
     if (!isCloudAvailable) {
-      setCloudProjects([]);
+      clearCloudList();
     } else if (sbRef.current && user) {
+      const run = ++cloudLoadRun.current;
       sbRef.current.listProjects()
-        .then((projects) => setCloudProjects(projects))
-        .catch((err) => console.error('listProjects failed:', err));
+        .then((projects) => {
+          if (run === cloudLoadRun.current) setCloudList({ userId: user.id, projects, failed: false });
+        })
+        .catch((err) => {
+          console.error('listProjects failed:', err);
+          if (run !== cloudLoadRun.current) return;
+          setCloudList(prev => ({ userId: user.id, projects: prev.userId === user.id ? prev.projects : [], failed: true }));
+        });
     }
   }, [user, isCloudAvailable]);
 
@@ -54,7 +80,7 @@ const AppRouter = () => {
     if (isAuthenticated) {
       refreshCloudProjects();
     } else {
-      setCloudProjects([]);
+      clearCloudList();
     }
   }, [location.pathname, isAuthenticated, refreshCloudProjects]);
 
@@ -122,12 +148,12 @@ const AppRouter = () => {
   const handleDeleteCloud = useCallback(async (id) => {
     if (!isCloudAvailable) return;
     await sbProject.deleteProject(id);
-    setCloudProjects(prev => prev.filter(p => p.id !== id));
+    setCloudList(prev => ({ ...prev, projects: prev.projects.filter(p => p.id !== id) }));
   }, [isCloudAvailable, sbProject]);
 
   const handleSignOut = useCallback(async () => {
     await signOut();
-    setCloudProjects([]);
+    clearCloudList();
     setLocalProjects(loadProjectList());
   }, [signOut]);
 
@@ -143,7 +169,8 @@ const AppRouter = () => {
       theme={theme}
       onThemeChange={setTheme}
       localProjects={localProjects}
-      cloudProjects={cloudProjects}
+      cloudProjects={isOwnList ? cloudList.projects : []}
+      cloudLoadFailed={isOwnList && cloudList.failed}
       onRefreshProjects={refreshCloudProjects}
       onNewLocal={handleNewLocal}
       onNewCloud={handleNewCloud}
@@ -184,9 +211,10 @@ const AppRouter = () => {
           element={<App
             // A retry remounts the whole page: some hooks bind to DOM nodes on mount only,
             // and the load error view replaces those nodes.
-            key={projectLoadAttempt}
+            key={`${projectPage.current.instance}-${projectLoadAttempt}`}
             onRetryLoad={() => setProjectLoadAttempt(n => n + 1)}
             onConvertedAway={handleConvertedAway}
+            conversions={conversions}
             auth={auth} sbProject={sbProject} theme={theme} onThemeChange={setTheme} isCloudAvailable={isCloudAvailable} isCloudAvailabilityChecked={isCloudAvailabilityChecked} />}
         />
         {isAuthenticated && (

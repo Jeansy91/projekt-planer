@@ -264,6 +264,18 @@ const applyResizeCollisions = (tasks, op) => {
   return tasks;
 };
 
+// The other Tasks of a Gantt team or Staging row, in the order the insert index
+// of a drop counts them.
+export const dropOrder = (tasks, target, draggedIds) => {
+  const dragged = new Set(draggedIds);
+  if (target.kind === 'gantt') {
+    return tasks.filter(t => !dragged.has(t.id) && (target.teamId === null ? !t.teamId : t.teamId === target.teamId));
+  }
+  return tasks
+    .filter(t => t.teamId === target.teamId && !t.laneId && !dragged.has(t.id))
+    .sort((a, b) => new Date(a.startDate) - new Date(b.startDate));
+};
+
 // Apply move target-container collision resolution and ordering.
 const applyMoveTargetResolution = (tasks, op) => {
   const draggedSet = new Set(op.taskIds);
@@ -273,9 +285,7 @@ const applyMoveTargetResolution = (tasks, op) => {
     // Reorder within the target Gantt team based on insertIndex.
     const dragging = tasks.filter(t => draggedSet.has(t.id));
     const nonDragging = tasks.filter(t => !draggedSet.has(t.id));
-    const groupNonDragging = nonDragging.filter(t =>
-      target.teamId === null ? !t.teamId : t.teamId === target.teamId
-    );
+    const groupNonDragging = dropOrder(tasks, target, op.taskIds);
     const hIdx = op.insertIndex ?? groupNonDragging.length;
     if (groupNonDragging.length === 0) return [...dragging, ...nonDragging];
     if (hIdx >= groupNonDragging.length) return [...nonDragging, ...dragging];
@@ -301,9 +311,7 @@ const applyMoveTargetResolution = (tasks, op) => {
   }
 
   if (target.kind === 'staging') {
-    const stagingNonDragging = tasks
-      .filter(t => t.teamId === target.teamId && !t.laneId && !draggedSet.has(t.id))
-      .sort((a, b) => new Date(a.startDate) - new Date(b.startDate));
+    const stagingNonDragging = dropOrder(tasks, target, op.taskIds);
     const dragging = tasks.filter(t => draggedSet.has(t.id));
     if (dragging.length === 0) return tasks;
 
