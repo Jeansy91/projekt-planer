@@ -160,7 +160,10 @@ describe('usePersistence — leaving with a pending history entry', () => {
     const [history, setHistory] = useState([]);
     const historyRef = useRef(history);
     useEffect(() => { historyRef.current = history; }, [history]);
-    useUndoRedo(tasks, teams, setTasks, setTeams, 'P1', 'Plan', () => {}, setHistory, null, undefined, undefined, historyRef, live);
+    useUndoRedo({
+      tasks, teams, setTasks, setTeams, projectId: 'P1', projectTitle: 'Plan', setProjectTitle: () => {},
+      setHistory, user: null, historyRef, live,
+    });
     usePersistence({
       state: { ...stateWith('Plan'), tasks, teams, history }, storageType: 'local', fileHandle: null,
       setSaveStatus: () => {}, initialLoadDone, includeHistoryInFile: false, historyRef,
