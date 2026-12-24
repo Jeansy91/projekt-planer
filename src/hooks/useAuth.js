@@ -19,6 +19,27 @@ const endSession = async () => {
   }
 };
 
+// A tab that waits for the 2FA code holds a Web Lock, which ends on close or reload.
+// A tab opened meanwhile sees it and asks for the code too instead of signing out everywhere.
+const MFA_LOCK_PREFIX = 'projekt-planer-mfa:';
+
+const isAnotherTabWaiting = async (ownLock) => {
+  try {
+    const { held } = await navigator.locks.query();
+    return held.some(({ name }) => name.startsWith(MFA_LOCK_PREFIX) && name !== ownLock);
+  } catch {
+    return false;
+  }
+};
+
+const isAal2Token = (token) => {
+  try {
+    return JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))).aal === 'aal2';
+  } catch {
+    return false;
+  }
+};
+
 export const useAuth = () => {
   const [user, setUser] = useState(null);
   const [profile, setProfile] = useState(null);
@@ -26,6 +47,10 @@ export const useAuth = () => {
   const [passwordRecovery, setPasswordRecovery] = useState(false);
   const [mfaRequired, setMfaRequired] = useState(false);
   const [mfaCheckFailed, setMfaCheckFailed] = useState(false);
+  const [awaitingCode, setAwaitingCode] = useState(false);
+  const [lockName] = useState(() => `${MFA_LOCK_PREFIX}${Math.random().toString(36).slice(2)}`);
+  // Until the restored session is known, a tab cannot tell that it really waits for a code
+  const initialSeenRef = useRef(false);
   // Only the newest auth event may change the state
   const eventSeqRef = useRef(0);
   const sessionRef = useRef(null);
@@ -59,6 +84,7 @@ export const useAuth = () => {
     setProfile(null);
     setMfaRequired(false);
     setMfaCheckFailed(false);
+    setAwaitingCode(false);
   }, []);
 
   const clearAuth = useCallback(() => {
@@ -70,6 +96,7 @@ export const useAuth = () => {
 
   // Synchronous up to the first query, see onAuthStateChange below
   const handleSession = useCallback((event, session) => {
+    if (event === 'INITIAL_SESSION') initialSeenRef.current = true;
     const u = session?.user;
     if (!u) {
       clearAuth();
@@ -89,10 +116,15 @@ export const useAuth = () => {
     const settle = (required) => {
       checkedIdRef.current = u.id;
       publish(required, false);
+      setAwaitingCode(required && initialSeenRef.current && session.access_token !== restoredTokenRef.current);
     };
 
     const wasMfaJustVerified = event === 'MFA_CHALLENGE_VERIFIED' && mfaJustVerifiedRef.current;
-    if (wasMfaJustVerified) {
+    // Verified in another tab: the message can arrive before the new session shows up in this
+    // tab's storage, so the token it carries decides
+    const isVerified = wasMfaJustVerified
+      || (event === 'MFA_CHALLENGE_VERIFIED' && isAal2Token(session.access_token));
+    if (isVerified) {
       mfaJustVerifiedRef.current = false;
       settle(false);
     } else if (publishedIdRef.current === u.id) {
@@ -106,7 +138,7 @@ export const useAuth = () => {
     // Defer all Supabase queries to break out of the lock
     return (async () => {
       try {
-        if (!wasMfaJustVerified) {
+        if (!isVerified) {
           let aal = null;
           try {
             const { data, error } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
@@ -125,9 +157,15 @@ export const useAuth = () => {
             }
           } else if (aal.nextLevel === 'aal2' && aal.currentLevel === 'aal1') {
             if (session.access_token === restoredTokenRef.current) {
-              await endSession();
-              clearAuth();
-              return;
+              const join = await isAnotherTabWaiting(lockName);
+              if (!isLatest()) return;
+              if (!join) {
+                await endSession();
+                clearAuth();
+                return;
+              }
+              // This tab waits for the code as well, later events must not drop the session
+              restoredTokenRef.current = null;
             }
             settle(true);
           } else {
@@ -146,7 +184,7 @@ export const useAuth = () => {
         if (isLatest()) setLoading(false);
       }
     })();
-  }, [fetchOrCreateProfile, forgetUser, clearAuth]);
+  }, [fetchOrCreateProfile, forgetUser, clearAuth, lockName]);
 
   const retryMfaCheck = useCallback(
     () => handleSession('MFA_CHECK_RETRY', sessionRef.current),
@@ -171,6 +209,16 @@ export const useAuth = () => {
 
     return () => subscription.unsubscribe();
   }, [handleSession]);
+
+  useEffect(() => {
+    if (!awaitingCode) return undefined;
+    let release;
+    const released = new Promise((resolve) => { release = resolve; });
+    // Without Web Locks a new tab signs out as before
+    navigator.locks?.request(lockName, { mode: 'shared' }, () => released)
+      .catch((err) => console.warn('Holding the 2FA lock failed:', err));
+    return release;
+  }, [awaitingCode, lockName]);
 
   const checkEmailExists = useCallback(async (email) => {
     if (!supabase) return { exists: false, error: null };

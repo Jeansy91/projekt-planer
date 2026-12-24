@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { StrictMode } from 'react';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, renderHook } from '@testing-library/react';
 import { useAuth } from './useAuth';
 
@@ -431,6 +432,125 @@ describe('useAuth 2FA check', () => {
     await verify(result);
     expect(result.current.mfaRequired).toBe(true);
     expect(result.current.isAuthenticated).toBe(false);
+  });
+});
+
+// Just enough of the Web Locks API: one list of held locks, shared by all hooks like by tabs
+const fakeLocks = () => {
+  const held = [];
+  return {
+    held,
+    request: async (name, _options, run) => {
+      const lock = { name };
+      held.push(lock);
+      try { await run(lock); } finally { held.splice(held.indexOf(lock), 1); }
+    },
+    query: async () => ({ held: [...held], pending: [] }),
+  };
+};
+
+describe('useAuth 2FA challenge in a second tab', () => {
+  let locks;
+  beforeEach(() => {
+    locks = fakeLocks();
+    vi.stubGlobal('navigator', { locks });
+    sb.getAal.mockResolvedValue(level('aal1', 'aal2'));
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  // A tab in which the password was just entered and that now asks for the code
+  const waitingTab = async () => {
+    const tab = watch();
+    await emit('INITIAL_SESSION', null);
+    await emit('SIGNED_IN');
+    return tab;
+  };
+
+  it('should ask for the code in the new tab instead of signing out', async () => {
+    await waitingTab();
+    const { result, renders } = watch();
+    await emit('INITIAL_SESSION');
+    expect(sb.signOut).not.toHaveBeenCalled();
+    expect(result.current.mfaRequired).toBe(true);
+    expect(result.current.user).toStrictEqual({ id: 'u1' });
+    expect(result.current.loading).toBe(false);
+    expect(renders.some((auth) => auth.isAuthenticated)).toBe(false);
+    expect(locks.held).toHaveLength(2);
+  });
+
+  it('should keep the joined session when the same token is announced again', async () => {
+    await waitingTab();
+    const second = watch();
+    await emit('INITIAL_SESSION');
+    await emit('SIGNED_IN');
+    expect(sb.signOut).not.toHaveBeenCalled();
+    expect(second.result.current.mfaRequired).toBe(true);
+    expect(second.result.current.isAuthenticated).toBe(false);
+  });
+
+  it('should follow when the code is confirmed or the challenge is cancelled elsewhere', async () => {
+    await waitingTab();
+    const { result } = watch();
+    await emit('INITIAL_SESSION');
+    sb.getAal.mockResolvedValue(level('aal2', 'aal2'));
+    await emit('MFA_CHALLENGE_VERIFIED', session('u1', 't2'));
+    expect(result.current.isAuthenticated).toBe(true);
+    await emit('SIGNED_OUT', null);
+    expect(result.current.user).toBeNull();
+  });
+
+  it('should follow a code confirmed elsewhere while its own storage still holds the old session', async () => {
+    await waitingTab();
+    const { result } = watch();
+    await emit('INITIAL_SESSION');
+    const token = `header.${btoa(JSON.stringify({ aal: 'aal2' }))}.signature`;
+    await emit('MFA_CHALLENGE_VERIFIED', session('u1', token));
+    expect(result.current.isAuthenticated).toBe(true);
+  });
+
+  it('should release the lock once the challenge is over', async () => {
+    await waitingTab();
+    expect(locks.held).toHaveLength(1);
+    await emit('SIGNED_OUT', null);
+    expect(locks.held).toHaveLength(0);
+  });
+
+  it('should sign out a reloaded tab when no other tab waits', async () => {
+    const tab = renderHook(() => useAuth());
+    await emit('INITIAL_SESSION', null);
+    await emit('SIGNED_IN');
+    await act(async () => { tab.unmount(); });
+    expect(locks.held).toHaveLength(0);
+    watch();
+    await emit('INITIAL_SESSION');
+    expect(sb.signOut).toHaveBeenCalledTimes(1);
+  });
+
+  it('should not count its own lock or a restored token announced before the initial session', async () => {
+    const { result } = watch();
+    await emit('SIGNED_IN');
+    expect(locks.held).toHaveLength(0);
+    await emit('INITIAL_SESSION');
+    expect(sb.signOut).toHaveBeenCalledTimes(1);
+    expect(result.current.user).toBeNull();
+  });
+
+  it('should work in StrictMode', async () => {
+    renderHook(() => useAuth(), { wrapper: StrictMode });
+    await emit('INITIAL_SESSION', null);
+    await emit('SIGNED_IN');
+    expect(locks.held).toHaveLength(1);
+  });
+
+  it.each([
+    ['is missing', () => vi.stubGlobal('navigator', {})],
+    ['throws', () => { locks.query = async () => { throw new Error('denied'); }; }],
+  ])('should sign out as before when the Web Locks API %s', async (_label, breakIt) => {
+    await waitingTab();
+    breakIt();
+    watch();
+    await emit('INITIAL_SESSION');
+    expect(sb.signOut).toHaveBeenCalledTimes(1);
   });
 });
 
