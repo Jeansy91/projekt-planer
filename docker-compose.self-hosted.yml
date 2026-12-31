@@ -55,7 +55,7 @@ services:
       - functions:/functions
 
   db:
-    image: supabase/postgres:17.12.0.002
+    image: supabase/postgres:17.12.0.013
     restart: unless-stopped
     volumes:
       - ./docker/supabase/db/realtime.sql:/docker-entrypoint-initdb.d/migrations/99-realtime.sql:Z
@@ -81,7 +81,7 @@ services:
     command: ["postgres", "-c", "config_file=/etc/postgresql/postgresql.conf", "-c", "log_min_messages=fatal"]
 
   auth:
-    image: supabase/gotrue:v2.198.0
+    image: supabase/gotrue:v2.200.0
     restart: unless-stopped
     depends_on:
       db:
@@ -137,7 +137,7 @@ services:
       GOTRUE_MFA_TOTP_VERIFY_ENABLED: "true"
 
   rest:
-    image: postgrest/postgrest:v16.6
+    image: postgrest/postgrest:v16.8
     restart: unless-stopped
     depends_on:
       db:
@@ -162,7 +162,7 @@ services:
   realtime:
     # Realtime derives the tenant from the host name, so it has to keep this name
     container_name: realtime-dev.supabase-realtime
-    image: supabase/realtime:v2.176.0
+    image: supabase/realtime:v2.196.0
     restart: unless-stopped
     depends_on:
       db:
@@ -199,7 +199,7 @@ services:
     command: ["/app/bin/server"]
 
   storage:
-    image: supabase/storage-api:v1.98.7
+    image: supabase/storage-api:v1.112.44
     restart: unless-stopped
     depends_on:
       db:
@@ -227,7 +227,7 @@ services:
       - storage-data:/var/lib/storage
 
   functions:
-    image: supabase/edge-runtime:v1.79.3
+    image: supabase/edge-runtime:v1.84.1
     mem_limit: ${FUNCTIONS_MEMORY_LIMIT:-1g}
     restart: unless-stopped
     # The app has copied the functions into the volume once it is healthy
