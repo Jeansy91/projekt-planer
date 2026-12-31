@@ -32,18 +32,5 @@ else
   echo "[entrypoint] No DATABASE_URL set, skipping migrations."
 fi
 
-# Update Supabase site_url if PROJEKT_PLANER_URL is set
-if [ -n "$PROJEKT_PLANER_URL" ] && [ -n "$SUPABASE_ACCESS_TOKEN" ] && [ -n "$SUPABASE_PROJECT_REF" ]; then
-  echo "[entrypoint] Setting Supabase site_url to $PROJEKT_PLANER_URL..."
-  curl -s -X PATCH \
-    "https://api.supabase.com/v1/projects/$SUPABASE_PROJECT_REF/config/auth" \
-    -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" \
-    -H "Content-Type: application/json" \
-    -d "{\"site_url\": \"$PROJEKT_PLANER_URL\"}" \
-    > /dev/null 2>&1 \
-    && echo "[entrypoint] site_url updated." \
-    || echo "[entrypoint] Warning: Failed to update site_url"
-fi
-
 # Serves the app and, in the self-hosted stack, the Supabase API (server/)
 exec node /app/server/index.js

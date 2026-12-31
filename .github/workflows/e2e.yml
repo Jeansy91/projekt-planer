@@ -2,9 +2,10 @@ name: E2E Tests
 
 # Playwright tests.
 #  - local: local projects only, against the Vite dev server
-#  - cloud: accounts, sharing and realtime, dev server and a local Supabase stack
-#  - self-hosted: the cloud tests against the built image in
-#    docker-compose.self-hosted.yml
+#  - cloud: accounts, sharing and realtime, against the built image in
+#    docker-compose.self-hosted.yml and again through the Vite dev server, which
+#    calls the API from another origin. The branch rules of main require
+#    "e2e / cloud".
 # Runs on every push to main and, via build-image.yml, on every pull request.
 on:
   push:
@@ -86,118 +87,8 @@ jobs:
       - name: Install Playwright browsers
         run: yarn playwright install --with-deps chromium
 
-      # The Supabase ports lie in the range the kernel uses for outgoing
-      # connections, so one of them could already be taken by chance.
-      - name: Reserve the Supabase ports
-        run: |
-          key=net.ipv4.ip_local_reserved_ports
-          current=$(sysctl -n "$key")
-          sudo sysctl -w "$key=${current:+$current,}54320-54329"
-
-      # The CLI version comes from yarn.lock, the same one the Docker image uses.
-      # Studio and imgproxy are not needed for the tests.
-      - name: Start Supabase
-        run: |
-          start=$(date +%s)
-          yarn supabase start -x studio,imgproxy
-          echo "SUPABASE_START_SECONDS=$(( $(date +%s) - start ))" >> "$GITHUB_ENV"
-
-      - name: Export Supabase settings for the dev server
-        run: |
-          yarn supabase status -o env > supabase.env
-          # Variable names differ between CLI versions: accept an optional
-          # "export " and "SUPABASE_" prefix and quoted or unquoted values.
-          value() {
-            sed -n -E "s/^(export )?(SUPABASE_)?($1)=\"?([^\"]*)\"?$/\4/p" supabase.env | head -n 1
-          }
-          url=$(value 'API_URL|URL')
-          key=$(value 'PUBLISHABLE_KEY|ANON_KEY')
-          if [ -z "$url" ] || [ -z "$key" ]; then
-            echo "::error::Could not read API URL or key. Variables reported by supabase status:"
-            sed -n -E 's/^(export )?([A-Za-z_]+)=.*/\2/p' supabase.env
-            exit 1
-          fi
-          echo "SUPABASE_PROJECT_URL=$url" >> "$GITHUB_ENV"
-          echo "SUPABASE_PUBLISHABLE_KEY=$key" >> "$GITHUB_ENV"
-
-      - name: Start dev server
-        run: |
-          yarn dev --host &> dev.log &
-          npx wait-on tcp:5173 --timeout 90000 || (cat dev.log && exit 1)
-
-      - name: Run Playwright tests
-        run: yarn test:e2e:cloud
-        env:
-          CI: true
-
-      - name: Show failure context
-        if: failure()
-        run: |
-          find test-results -name error-context.md -print0 2> /dev/null |
-            while IFS= read -r -d '' file; do
-              echo "::group::$file"; cat "$file"; echo "::endgroup::"
-            done
-          tail -n 50 dev.log 2> /dev/null || true
-
-      - name: Report Supabase resource usage
-        if: always()
-        run: |
-          {
-            echo "### Local Supabase"
-            echo ""
-            echo "Start time: ${SUPABASE_START_SECONDS:-?} s"
-            echo ""
-            echo '```'
-            docker stats --no-stream --format 'table {{.Name}}\t{{.MemUsage}}\t{{.CPUPerc}}'
-            echo '```'
-            echo ""
-            echo '```'
-            free -m
-            echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
-
-      - name: Supabase logs
-        if: failure()
-        run: |
-          for c in $(docker ps --format '{{.Names}}' | grep '^supabase_'); do
-            echo "::group::$c"; docker logs --tail 200 "$c" 2>&1; echo "::endgroup::"
-          done
-
-      - name: Upload Playwright results
-        if: failure()
-        uses: actions/upload-artifact@v7
-        with:
-          name: playwright-results-cloud
-          path: test-results/
-          if-no-files-found: ignore
-
-  self-hosted:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 26
-
-      - run: corepack enable
-
-      - run: yarn install --immutable
-
-      - name: Get Playwright version
-        id: playwright-version
-        run: echo "version=$(node -p "require('@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
-
-      - name: Cache Playwright browsers
-        uses: actions/cache@v6
-        with:
-          path: ~/.cache/ms-playwright
-          key: playwright-browsers-${{ runner.os }}-${{ steps.playwright-version.outputs.version }}
-
-      - name: Install Playwright browsers
-        run: yarn playwright install --with-deps chromium
-
-      # Like the Supabase ports above: the port could be taken by chance
+      # The port lies in the range the kernel uses for outgoing connections, so it
+      # could already be taken by chance.
       - name: Reserve the database port
         run: |
           key=net.ipv4.ip_local_reserved_ports
@@ -226,11 +117,26 @@ jobs:
           } >> "$GITHUB_ENV"
 
       - name: Start the stack
-        run: docker compose up -d --wait --wait-timeout 300
+        run: |
+          start=$(date +%s)
+          docker compose up -d --wait --wait-timeout 300
+          echo "STACK_START_SECONDS=$(( $(date +%s) - start ))" >> "$GITHUB_ENV"
 
       - name: Run Playwright tests
         run: yarn test:e2e:cloud
         env:
+          CI: true
+
+      # The workflow of yarn dev: app on another origin than the API
+      - name: Start dev server
+        run: |
+          yarn dev --host &> dev.log &
+          npx wait-on tcp:5173 --timeout 90000 || (cat dev.log && exit 1)
+
+      - name: Run Playwright tests through the dev server
+        run: yarn test:e2e:cloud --output test-results/dev-server
+        env:
+          BASE_URL: http://localhost:5173
           CI: true
 
       - name: Show failure context
@@ -240,6 +146,24 @@ jobs:
             while IFS= read -r -d '' file; do
               echo "::group::$file"; cat "$file"; echo "::endgroup::"
             done
+          tail -n 50 dev.log 2> /dev/null || true
+
+      - name: Report resource usage of the stack
+        if: always()
+        run: |
+          {
+            echo "### Self-hosted stack"
+            echo ""
+            echo "Start time: ${STACK_START_SECONDS:-?} s"
+            echo ""
+            echo '```'
+            docker stats --no-stream --format 'table {{.Name}}\t{{.MemUsage}}\t{{.CPUPerc}}'
+            echo '```'
+            echo ""
+            echo '```'
+            free -m
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Service logs
         if: failure()
@@ -251,6 +175,6 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: playwright-results-self-hosted
+          name: playwright-results-cloud
           path: test-results/
           if-no-files-found: ignore

@@ -10,8 +10,6 @@ playwright-report
 e2e
 docs
 scripts
-supabase/.temp
-supabase/.branches
 server/**/*.test.js
 server/testServers.js
 server/functions/testServices.js
