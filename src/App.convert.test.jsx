@@ -15,7 +15,7 @@ vi.mock('./components/TaskGrid', () => ({ default: () => null }));
 vi.mock('./components/TaskDetailsPanel', () => ({ default: () => null }));
 vi.mock('./components/dialogs', () => Object.fromEntries(
   ['DeleteConfirmDialog', 'AddTeamModal', 'TeamDetailModal', 'TaskOverviewModal', 'InfoModal',
-    'HistoryModal', 'IncludeHistoryDialog', 'AuthModal', 'ShareProjectModal'].map(name => [name, () => null])));
+    'HistoryModal', 'ExportDialog', 'IncludeHistoryDialog', 'AuthModal', 'ShareProjectModal'].map(name => [name, () => null])));
 
 const renderApp = (uploadProject) => {
   Object.assign(store, {

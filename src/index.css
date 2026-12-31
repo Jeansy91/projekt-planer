@@ -100,6 +100,36 @@ body {
   }
 }
 
+/* ── Print plan (PDF export) ──────────────────────────────────────────── */
+
+/* Tailwind cannot express a page format or hide the siblings of a portal. Both are
+   bound to the plan, so printing the app in any other situation stays as it is. */
+@page print-plan {
+  size: A4 landscape;
+  margin: 10mm;
+}
+
+[data-print-plan] {
+  page: print-plan;
+}
+
+@media print {
+  :root:has([data-print-plan]) {
+    color-scheme: light;
+    overflow: visible;
+  }
+
+  :root:has([data-print-plan]),
+  body:has([data-print-plan]) {
+    height: auto;
+    background: white;
+  }
+
+  body:has(> [data-print-plan]) > :not([data-print-plan]) {
+    display: none !important;
+  }
+}
+
 /* ── Task bar — color driven by CSS variables set via inline style ────── */
 
 /* taskBarStyle(color) sets --task-bar-bg / --task-bar-dark-bg on the element.

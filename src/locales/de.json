@@ -600,5 +600,28 @@
       "noDate": "Kein Termin",
       "barEnd": "Kein Termin (Balkenende)"
     }
+  },
+  "export": {
+    "title": "Exportieren",
+    "pdf": "PDF",
+    "pdfDesc": "Zeitplan zum Drucken oder als PDF speichern",
+    "csv": "CSV",
+    "csvDesc": "Task-Liste für Excel und andere Tabellenprogramme",
+    "json": "JSON",
+    "jsonDesc": "Vollständige Sicherung, kann wieder importiert werden",
+    "columns": {
+      "team": "Team",
+      "lane": "Lane",
+      "title": "Titel",
+      "start": "Start",
+      "end": "Ende",
+      "weeks": "Dauer (Wochen)",
+      "dueDate": "Fällig am",
+      "status": "Status",
+      "todosDone": "Todos erledigt",
+      "todosTotal": "Todos gesamt",
+      "notes": "Notizen"
+    },
+    "printedOn": "Gedruckt am {{date}}"
   }
 }

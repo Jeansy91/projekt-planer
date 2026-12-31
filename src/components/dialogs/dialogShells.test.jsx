@@ -4,6 +4,7 @@ import { act, render, fireEvent, cleanup } from '@testing-library/react';
 import AddTeamModal from './AddTeamModal';
 import AuthModal from './auth/AuthModal';
 import DeleteConfirmDialog from './DeleteConfirmDialog';
+import ExportDialog from './ExportDialog';
 import HistoryModal from './HistoryModal';
 import IncludeHistoryDialog from './IncludeHistoryDialog';
 import InfoModal from './InfoModal';
@@ -28,6 +29,7 @@ const frame = 'fixed flex inset-0 items-center justify-center';
 // Stacking order and look of every full-screen dialog
 const dialogs = [
   { name: 'PasswordConfirmModal', Dialog: PasswordConfirmModal, props: { open: true }, z: 100, backdrop: 'backdrop-blur-sm bg-black/40', separateBackdrop: true },
+  { name: 'ExportDialog', Dialog: ExportDialog, props: { show: true }, z: 200, backdrop: slateBlur, testId: 'export-dialog', role: 'dialog', ariaModal: 'true' },
   { name: 'HistoryModal', Dialog: HistoryModal, props: { show: true, history: [] }, z: 200, backdrop: slateBlur, role: 'dialog', ariaModal: 'true' },
   { name: 'InfoModal', Dialog: InfoModal, props: { show: true, version: '1', packageName: 'planner' }, z: 200, backdrop: slateBlur, testId: 'info-modal' },
   { name: 'NewProjectDialog', Dialog: NewProjectDialog, props: { show: true }, z: 200, backdrop: slateBlur },

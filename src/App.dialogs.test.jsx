@@ -16,7 +16,7 @@ vi.mock('./components/TaskGrid', () => ({ default: () => null }));
 vi.mock('./components/TaskDetailsPanel', () => ({ default: () => null }));
 vi.mock('./components/dialogs', () => Object.fromEntries(
   ['DeleteConfirmDialog', 'AddTeamModal', 'TeamDetailModal', 'TaskOverviewModal', 'InfoModal',
-    'HistoryModal', 'IncludeHistoryDialog', 'AuthModal', 'ShareProjectModal']
+    'HistoryModal', 'ExportDialog', 'IncludeHistoryDialog', 'AuthModal', 'ShareProjectModal']
     .map(name => [name, (props) => { dialogs[name] = props; return null; }])));
 
 const auth = {
@@ -40,7 +40,7 @@ const renderApp = (authOverrides) => {
   );
 };
 
-const shown = () => ['InfoModal', 'HistoryModal', 'IncludeHistoryDialog', 'AuthModal', 'ShareProjectModal']
+const shown = () => ['InfoModal', 'HistoryModal', 'ExportDialog', 'IncludeHistoryDialog', 'AuthModal', 'ShareProjectModal']
   .filter(name => dialogs[name].show);
 
 describe('App project dialogs', () => {
@@ -61,7 +61,8 @@ describe('App project dialogs', () => {
   it.each([
     ['InfoModal', () => header.onInfo()],
     ['HistoryModal', () => header.onHistory()],
-    ['IncludeHistoryDialog', () => header.onExport()],
+    ['ExportDialog', () => header.onExport()],
+    ['IncludeHistoryDialog', () => { header.onExport(); dialogs.ExportDialog.onJson(); }],
     ['AuthModal', () => header.onAuth()],
     ['ShareProjectModal', () => header.onShare()],
   ])('should_open_and_close_only_%s', (name, open) => {
@@ -116,6 +117,7 @@ describe('App project dialogs', () => {
   it('should_export_with_the_history_when_chosen', () => {
     renderApp();
     act(() => { header.onExport(); });
+    act(() => { dialogs.ExportDialog.onJson(); });
 
     act(() => { dialogs.IncludeHistoryDialog.onConfirm(true); });
 

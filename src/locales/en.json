@@ -600,5 +600,28 @@
       "noDate": "No due date",
       "barEnd": "No own date (end of bar)"
     }
+  },
+  "export": {
+    "title": "Export",
+    "pdf": "PDF",
+    "pdfDesc": "Print the schedule or save it as PDF",
+    "csv": "CSV",
+    "csvDesc": "Task list for Excel and other spreadsheet programs",
+    "json": "JSON",
+    "jsonDesc": "Full backup, can be imported again",
+    "columns": {
+      "team": "Team",
+      "lane": "Lane",
+      "title": "Title",
+      "start": "Start",
+      "end": "End",
+      "weeks": "Duration (weeks)",
+      "dueDate": "Due date",
+      "status": "Status",
+      "todosDone": "Todos done",
+      "todosTotal": "Todos total",
+      "notes": "Notes"
+    },
+    "printedOn": "Printed on {{date}}"
   }
 }

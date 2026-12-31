@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { loadProjectFromLS } from '../data/localStorage';
 import { validateProject } from '../utils/validateProject';
 import { getCurrentWeekMonday, toLocalMonday } from '../utils/dateUtils';
+import { downloadExport } from '../utils/downloadExport';
 
 // Project lifecycle — newProject / openProject / importFromJson /
 // exportProject. Bulk loads go through the `replaceProject` seam (ADR-0002
@@ -78,16 +79,7 @@ export const useProjectLifecycle = (deps) => {
     try {
       const payload = { projectTitle, tasks, teams };
       if (history) payload.history = history;
-      const dataStr = JSON.stringify(payload, null, 2);
-      const blob = new Blob([dataStr], { type: 'application/json' });
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = `${projectTitle.toLowerCase().replace(/\s+/g, '-')}-export.json`;
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-      URL.revokeObjectURL(url);
+      downloadExport(projectTitle, 'json', JSON.stringify(payload, null, 2), 'application/json');
     } catch (e) {
       console.error('Export failed', e);
     }
