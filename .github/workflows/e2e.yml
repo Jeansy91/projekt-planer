@@ -2,7 +2,7 @@ name: E2E Tests
 
 # Playwright tests.
 #  - local: local projects only, against the Vite dev server
-#  - cloud: accounts, sharing and realtime, against the built image in
+#  - cloud: accounts, sharing and live updates, against the built image in
 #    docker-compose.self-hosted.yml and again through the Vite dev server, which
 #    calls the API from another origin. The branch rules of main require
 #    "e2e / cloud".

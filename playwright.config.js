@@ -13,7 +13,7 @@ export default {
   projects: [
     // Local projects only, no Supabase needed
     { name: 'local', testDir: './e2e/tests' },
-    // Accounts, sharing and realtime against the self-hosted stack (docker-compose.self-hosted.yml)
+    // Accounts, sharing and live updates against the self-hosted stack (docker-compose.self-hosted.yml)
     { name: 'cloud', testDir: './e2e/cloud', timeout: 60000 },
   ],
 };

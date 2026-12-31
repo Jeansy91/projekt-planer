@@ -2,7 +2,7 @@
 #
 #   docker compose up -d
 #
-# For accounts, sharing and realtime, see docker-compose.self-hosted.yml and
+# For accounts, sharing and live updates, see docker-compose.self-hosted.yml and
 # docs/deployment.md.
 services:
   projekt-planer:

@@ -52,8 +52,6 @@ sed -i.bak \
   -e "s|^JWT_SECRET=.*$|JWT_SECRET=${jwt_secret}|" \
   -e "s|^ANON_KEY=.*$|ANON_KEY=${anon_key}|" \
   -e "s|^SERVICE_ROLE_KEY=.*$|SERVICE_ROLE_KEY=${service_role_key}|" \
-  -e "s|^SECRET_KEY_BASE=.*$|SECRET_KEY_BASE=$(openssl rand -base64 48 | tr -d '\n')|" \
-  -e "s|^REALTIME_DB_ENC_KEY=.*$|REALTIME_DB_ENC_KEY=$(openssl rand -hex 8)|" \
   "$env_file"
 rm -f "$env_file.bak"
 
