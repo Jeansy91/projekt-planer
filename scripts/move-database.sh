@@ -27,6 +27,24 @@ STAGING=/var/lib/postgresql/18/migrating
 
 cd "$(dirname "$0")/.."
 
+# One run at a time: making a folder succeeds for one of them only
+lock=.move-database.lock
+if ! mkdir "$lock" 2>/dev/null; then
+  name=${COMPOSE_PROJECT_NAME:-projekt-planer}
+  cat >&2 <<EOF
+Error: another run of this script is going on, or one was killed (the folder $lock
+exists here). If none is running, remove what it left, the volumes hold a copy of
+your database with its password hashes, and run again:
+  docker rm -f $name-move-old $name-move-new
+  docker volume rm ${name}_move-copy ${name}_move-work ${name}_move-config
+  docker network rm $name-move
+  rmdir $lock
+EOF
+  exit 1
+fi
+trap 'rmdir "$lock"' EXIT
+trap 'exit 130' HUP INT TERM
+
 step="checking the preconditions"
 project=
 new_image=
@@ -36,6 +54,8 @@ in_place=
 # docker-compose.yml, the app without its backend
 compose="docker compose"
 
+trap finish EXIT
+
 say() { printf '\n== %s\n' "$*"; }
 die() { printf 'Error: %s\n' "$*" >&2; exit 1; }
 
@@ -43,12 +63,21 @@ remove_temporary() {
   [ -n "$project" ] || return 0
   docker rm -f -v "$project-move-old" "$project-move-new" >/dev/null 2>&1 || true
   docker network rm "$project-move" >/dev/null 2>&1 || true
-  docker volume rm "${project}_move-copy" "${project}_move-config" "${project}_move-work" >/dev/null 2>&1 || true
+  # They hold a copy of the database, password hashes included
+  for volume in "${project}_move-copy" "${project}_move-config" "${project}_move-work"; do
+    docker volume rm "$volume" >/dev/null 2>&1 || true
+    if docker volume inspect "$volume" >/dev/null 2>&1; then
+      printf 'Warning: the volume %s could not be removed. It holds data of your database,\nremove it with:  docker volume rm %s\n' \
+        "$volume" "$volume" >&2
+    fi
+  done
 }
 
 finish() {
   status=$?
-  trap - EXIT INT TERM
+  # After a closed terminal writing fails; the cleanup has to run all the same
+  set +e
+  trap - EXIT HUP INT TERM
   # Only what this run started: another run of the script may be using the rest
   if [ -n "$started" ]; then remove_temporary; fi
   if [ "$status" != 0 ] && [ -n "$in_place" ]; then
@@ -69,10 +98,9 @@ and docker/ folder (git checkout <previous tag> -- docker-compose.self-hosted.ym
 set PROJEKT_PLANER_VERSION to it and run  docker compose -f docker-compose.self-hosted.yml up -d
 EOF
   fi
+  rmdir "$lock" 2>/dev/null || true
   exit "$status"
 }
-trap finish EXIT
-trap 'exit 130' INT TERM
 
 # ── Preconditions ──────────────────────────────────────────────
 say "Checking the preconditions"
@@ -110,8 +138,9 @@ docker volume inspect "$old_volume" >/dev/null 2>&1 \
 
 for container in "$project-move-old" "$project-move-new"; do
   if [ -n "$(docker ps -q --filter "name=^/$container\$")" ]; then
-    die "Another run of this script seems to be going on. If not, for example after a closed terminal, remove
-what it left and run again:  docker rm -f $project-move-old $project-move-new"
+    die "Another run of this script seems to be going on, from another folder. If not, remove what it left and
+run again:  docker rm -f $project-move-old $project-move-new
+            docker volume rm ${project}_move-copy ${project}_move-work ${project}_move-config"
   fi
 done
 
@@ -136,6 +165,7 @@ version=$(in_volume "$old_volume:/old:ro" 'cat /old/PG_VERSION 2>/dev/null || tr
 [ -n "$version" ] || die "The volume $old_volume holds no database, there is nothing to move."
 [ "$version" = 17 ] || die "The old database is Postgres $version; this script moves Postgres 17."
 old_state=$(in_volume "$old_volume:/old:ro" 'cksum < /old/global/pg_control')
+last_used=$(in_volume "$old_volume:/old:ro" "date -u -r /old/global/pg_control '+%Y-%m-%d %H:%M UTC'")
 
 # The new volume has to be empty, apart from what an aborted run left
 if docker volume inspect "$new_volume" >/dev/null 2>&1; then
@@ -150,12 +180,16 @@ if docker volume inspect "$new_volume" >/dev/null 2>&1; then
 If you are sure it can go: $compose down, then docker volume rm $new_volume"
 fi
 
+echo "The old database was last used on $last_used. What was entered anywhere else after"
+echo "that, for example in the new release before its volume got lost, is not in it."
+
 password=$(sed -n 's/^POSTGRES_PASSWORD=//p' .env)
 [ -n "$password" ] && [ "$password" != change-me ] || die "POSTGRES_PASSWORD in .env is empty or the placeholder."
 unset password
 
 # The copy of the old database, the dump and the new database
 used=$(in_volume "$old_volume:/old:ro" 'du -sk /old | cut -f1')
+# shellcheck disable=SC2016  # expands in the container
 free=$(in_volume "$new_volume-probe:/probe" 'df -Pk /probe | tail -n 1 | awk "{ print \$4 }"')
 docker volume rm "$new_volume-probe" >/dev/null 2>&1 || true
 need=$((used * 3 + ${MIGRATE_RESERVE_KB:-500000}))
@@ -190,7 +224,8 @@ if docker volume inspect "${project}_db-config" >/dev/null 2>&1; then
   docker run --rm --network none -v "${project}_db-config:/from:ro" -v "${project}_move-config:/to" --entrypoint sh \
     "$new_image" -c 'cp -a /from/. /to/'
 fi
-in_volume "${project}_move-work:/work" 'chmod 777 /work'
+# Only root, as which the commands below run, needs it
+in_volume "${project}_move-work:/work" 'chmod 700 /work'
 
 step="starting the old database"
 say "Starting the old database on the copy"
@@ -234,6 +269,24 @@ select format('select %L || count(*) from vault.secrets having count(*) > 0', 's
   where to_regclass('vault.secrets') is not null \gexec
 select format('select %L || count(*) from cron.job having count(*) > 0', 'scheduled jobs (pg_cron): ')
   where to_regclass('cron.job') is not null \gexec
+select 'large objects: ' || count(*) from pg_largeobject_metadata having count(*) > 0;
+-- Settings of roles and databases, apart from those the former image came with
+select 'setting of ' || coalesce('role ' || r.rolname, 'every role') || coalesce(' in ' || d.datname, '') || ': ' || c.setting
+  from pg_db_role_setting s
+  cross join lateral unnest(s.setconfig) as c(setting)
+  left join pg_roles r on r.oid = s.setrole
+  left join pg_database d on d.oid = s.setdatabase
+  where coalesce(r.rolname, '') !~ '^supabase_'
+    and c.setting !~ '^app\.settings\.'
+    and coalesce(r.rolname, '') || ' ' || c.setting not in (
+      'anon statement_timeout=3s', 'authenticated statement_timeout=8s', 'authenticator statement_timeout=8s',
+      'authenticator lock_timeout=8s', 'authenticator session_preload_libraries=supautils, safeupdate',
+      'postgres search_path="\$user", public, extensions');
+-- Tables of your own in the schemas of the former image, told apart by the owner
+select 'table ' || schemaname || '.' || tablename || ' of role ' || tableowner from pg_tables
+  where schemaname in ('storage', 'realtime', '_realtime', 'vault', 'pgsodium', 'supabase_functions', 'net', 'cron',
+    'graphql', 'graphql_public', 'extensions', 'pgbouncer', '_analytics', '_supavisor')
+    and tableowner !~ '^(supabase_|pgsodium_)' and tableowner <> 'pgbouncer';
 select format('select %L || bucket_id || %L || count(*) from storage.objects where bucket_id <> %L group by bucket_id',
     'files in the storage bucket ', ': ', 'avatars')
   where to_regclass('storage.objects') is not null \gexec
@@ -282,7 +335,7 @@ select format('select count(*) from public.profiles where avatar_url like %L', '
 SQL
 )
 if [ "${old_pictures:-0}" != 0 ]; then
-  old_sql -c "copy (select bucket_id, name, version from storage.objects where bucket_id = 'avatars') to '/work/pictures.tsv'"
+  old_sql -c "\\copy (select bucket_id, name, version from storage.objects where bucket_id = 'avatars') to '/work/pictures.tsv'"
 fi
 
 step="restoring into the new database"
