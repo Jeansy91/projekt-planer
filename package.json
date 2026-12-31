@@ -9,6 +9,9 @@
     "url": "https://github.com/Jeansy91/projekt-planer.git"
   },
   "type": "module",
+  "workspaces": [
+    "server"
+  ],
   "scripts": {
     "dev": "vite",
     "build": "vite build",

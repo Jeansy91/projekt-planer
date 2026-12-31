@@ -6,6 +6,10 @@ export const SECURITY_HEADERS = {
   'referrer-policy': 'strict-origin-when-cross-origin',
 };
 
+// Uploaded files and API answers share the origin of the app: a document
+// opened from there must not run script or submit forms
+export const SANDBOX_CSP = "default-src 'none'; media-src 'self'; style-src 'unsafe-inline'; sandbox";
+
 export const send = (res, status, headers = {}, body = '') => {
   res.writeHead(status, { ...SECURITY_HEADERS, 'content-length': Buffer.byteLength(body), ...headers });
   res.end(body);

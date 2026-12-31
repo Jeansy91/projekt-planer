@@ -10,7 +10,7 @@ import { close, createUpstream, listen, send } from './testServers.js';
 
 const ANON = 'anon-key';
 const SERVICE = 'service-key';
-const NAMES = ['auth', 'rest', 'realtime', 'storage', 'functions'];
+const NAMES = ['auth', 'rest', 'realtime', 'storage'];
 const SANDBOX = "default-src 'none'; media-src 'self'; style-src 'unsafe-inline'; sandbox";
 
 let root;
@@ -18,11 +18,11 @@ let upstream;
 let server;
 let port;
 
-const startServer = async (upstreams, timeoutsMs) => {
+const startServer = async (upstreams, timeoutMs) => {
   const instance = createServer({
     webRoot: root,
     publicEnv: { SUPABASE_PROJECT_URL: 'https://app.example', SUPABASE_PUBLISHABLE_KEY: ANON },
-    gateway: { upstreams, anonKey: ANON, serviceRoleKey: SERVICE, timeoutsMs },
+    gateway: { upstreams, anonKey: ANON, serviceRoleKey: SERVICE, smtp: {}, timeoutMs },
   });
   return { instance, port: await listen(instance) };
 };
@@ -55,7 +55,6 @@ describe('routes', () => {
     ['/rest/v1/tasks?select=*&id=eq.1', withKey, 'rest', '/tasks?select=*&id=eq.1'],
     ['/rest/v1/rpc/reminder_summary', { apikey: SERVICE }, 'rest', '/rpc/reminder_summary'],
     ['/storage/v1/object/public/avatars/u/avatar.png?t=1', {}, 'storage', '/object/public/avatars/u/avatar.png?t=1'],
-    ['/functions/v1/send-reminders', {}, 'functions', '/send-reminders'],
   ])('forwards %s', async (path, headers, name, forwarded) => {
     expect((await send(port, path, { headers })).body).toBe('upstream');
     expect(received()).toEqual([[name, forwarded]]);
@@ -86,6 +85,7 @@ describe('routes', () => {
     '/storage/v1/..%5cadmin',
     '/storage/v1/a\\b',
     '/functions/v1/../../rest/v1/',
+    '/functions/v1/%2e%2e/change-password',
   ])('rejects %s', async (path) => {
     expect((await send(port, path, { headers: withKey })).status).toBe(400);
     expect(received()).toEqual([]);
@@ -138,11 +138,6 @@ describe('forwarded headers', () => {
     expect(headers['x-forwarded-for']).toBe('10.0.0.1, 127.0.0.1');
   });
 
-  it('removes a key the client claims for the functions', async () => {
-    await send(port, '/functions/v1/hello', { headers: { 'sb-api-key': 'spoofed' } });
-    expect(upstream.functions.requests[0].headers['sb-api-key']).toBeUndefined();
-  });
-
   it('frames the body even if Connection names Content-Length', async () => {
     const body = 'GET /admin HTTP/1.1\r\n\r\n';
     await send(port, '/rest/v1/tasks', {
@@ -161,7 +156,7 @@ describe('responses of an upstream', () => {
     };
   };
 
-  it.each([['rest', '/rest/v1/tasks'], ['storage', '/storage/v1/object/public/avatars/u/evil.svg'], ['functions', '/functions/v1/x']])(
+  it.each([['rest', '/rest/v1/tasks'], ['storage', '/storage/v1/object/public/avatars/u/evil.svg']])(
     'are sandboxed: %s', async (name, path) => {
       answer(name, { 'content-type': 'image/svg+xml', 'content-security-policy': "script-src 'unsafe-inline'" },
         '<svg onload="alert(1)"/>');
@@ -191,12 +186,43 @@ describe('responses of an upstream', () => {
     expect(headers['access-control-expose-headers']).toBe('Content-Range');
     expect(headers['content-range']).toBe('0-1/2');
   });
+});
 
-  it('keep the CORS headers of the functions', async () => {
-    answer('functions', { 'access-control-allow-origin': 'https://own.example', 'set-cookie': ['a=1', 'b=2'] });
-    const { headers } = await send(port, '/functions/v1/x');
-    expect(headers['access-control-allow-origin']).toBe('https://own.example');
-    expect(headers['set-cookie']).toEqual(['a=1', 'b=2']);
+describe('functions', () => {
+  it('are served by this server, without a key', async () => {
+    const r = await send(port, '/functions/v1/change-password', { method: 'POST', body: '{}' });
+    expect(r.status).toBe(401);
+    expect(JSON.parse(r.body)).toEqual({ error: 'Missing authorization' });
+    expect(r.headers['content-security-policy']).toBe(SANDBOX);
+    expect(r.headers['x-content-type-options']).toBe('nosniff');
+    expect(r.headers['access-control-allow-origin']).toBe('*');
+    expect(received()).toEqual([]);
+  });
+
+  it.each(['/functions/v1/unknown', '/functions/v1/send-reminders'])('answer 404 for %s', async (path) => {
+    expect((await send(port, path, { method: 'POST', body: '{}' })).status).toBe(404);
+    expect(received()).toEqual([]);
+  });
+
+  it('answer their preflight', async () => {
+    const r = await send(port, '/functions/v1/invite-user', { method: 'OPTIONS', headers: { origin: 'https://other.example' } });
+    expect(r).toMatchObject({ status: 200, body: 'ok' });
+    expect(r.headers['access-control-allow-headers']).toBe('authorization, x-client-info, apikey, content-type');
+  });
+
+  it('refuse a large body, however it is framed', async () => {
+    const body = 'x'.repeat(100 * 1024 + 1);
+    for (const headers of [{ 'content-length': String(body.length) }, { 'transfer-encoding': 'chunked' }]) {
+      const r = await send(port, '/functions/v1/change-password', { method: 'POST', body, headers });
+      expect(r.status).toBe(413);
+    }
+    expect((await send(port, '/healthz')).status).toBe(200);
+  });
+
+  it('leave the Request and Response of Node to the other routes', async () => {
+    const { Request: before } = globalThis;
+    await send(port, '/functions/v1/unknown');
+    expect(globalThis.Request).toBe(before);
   });
 });
 
@@ -212,19 +238,14 @@ describe('CORS preflight', () => {
     expect(r.headers['access-control-allow-credentials']).toBeUndefined();
     expect(received()).toEqual([]);
   });
-
-  it('reaches the functions', async () => {
-    await send(port, '/functions/v1/invite-user', { method: 'OPTIONS', headers });
-    expect(received()).toEqual([['functions', '/invite-user']]);
-  });
 });
 
 describe('proxying', () => {
   const open = (path, options = {}) => request({ host: '127.0.0.1', port, path, agent: false, ...options });
 
   it('streams both directions without waiting for the end', async () => {
-    upstream.functions.handler = (req, res) => req.pipe(res);
-    const req = open('/functions/v1/echo', { method: 'POST' });
+    upstream.storage.handler = (req, res) => req.pipe(res);
+    const req = open('/storage/v1/echo', { method: 'POST' });
     req.write('first');
     const [res] = await once(req, 'response');
     expect(String((await once(res, 'data'))[0])).toBe('first');
@@ -234,12 +255,12 @@ describe('proxying', () => {
 
   it('aborts the upstream request when the client leaves', async () => {
     const aborted = new Promise((resolve) => {
-      upstream.functions.handler = (req, res) => {
+      upstream.storage.handler = (req, res) => {
         res.on('close', resolve);
         res.write('started');
       };
     });
-    const req = open('/functions/v1/slow');
+    const req = open('/storage/v1/slow');
     req.end();
     const [res] = await once(req, 'response');
     await once(res, 'data');
@@ -269,10 +290,10 @@ describe('proxying', () => {
 
   it('answers 504 if the upstream takes too long', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
-    upstream.functions.handler = () => {};
+    upstream.storage.handler = () => {};
     const urls = Object.fromEntries(NAMES.map((name) => [name, upstream[name].url]));
-    const impatient = await startServer(urls, { default: 1000, functions: 50 });
-    expect((await send(impatient.port, '/functions/v1/x')).status).toBe(504);
+    const impatient = await startServer(urls, 50);
+    expect((await send(impatient.port, '/storage/v1/x')).status).toBe(504);
     close(impatient.instance);
   });
 

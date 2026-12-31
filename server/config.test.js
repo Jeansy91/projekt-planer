@@ -8,9 +8,9 @@ const upstreams = {
   REST_UPSTREAM: 'http://rest:3000',
   REALTIME_UPSTREAM: 'http://realtime:4000',
   STORAGE_UPSTREAM: 'http://storage:5000',
-  FUNCTIONS_UPSTREAM: 'http://functions:9000',
 };
 const keys = { ANON_KEY: 'eyJ.a.b', SERVICE_ROLE_KEY: 'eyJ.c.d' };
+const complete = { ...upstreams, ...keys, DATABASE_URL: 'postgresql://db' };
 
 describe('config', () => {
   it('only serves the app without upstream variables, whatever the keys say', () => {
@@ -18,22 +18,42 @@ describe('config', () => {
   });
 
   it('passes nothing but the two public values to the browser', () => {
-    const { publicEnv } = readConfig({ ...upstreams, ...keys, DATABASE_URL: 'postgresql://db' });
+    const { publicEnv } = readConfig({ ...complete, SMTP_PASSWORD: 'secret' });
     expect(publicEnv).toEqual({ SUPABASE_PROJECT_URL: '', SUPABASE_PUBLISHABLE_KEY: '' });
   });
 
   it('reads all upstreams', () => {
-    const { gateway } = readConfig({ ...upstreams, ...keys });
+    const { gateway } = readConfig(complete);
     expect(gateway.upstreams.rest.href).toBe('http://rest:3000/');
   });
 
   it('names the missing upstream variables', () => {
     expect(() => readConfig({ AUTH_UPSTREAM: 'http://auth:9999', REST_UPSTREAM: 'http://rest:3000', ...keys }))
-      .toThrow('Missing REALTIME_UPSTREAM, STORAGE_UPSTREAM, FUNCTIONS_UPSTREAM');
+      .toThrow('Missing REALTIME_UPSTREAM, STORAGE_UPSTREAM');
   });
 
   it('rejects an upstream that is not plain HTTP', () => {
-    expect(() => readConfig({ ...upstreams, ...keys, AUTH_UPSTREAM: 'https://auth' })).toThrow('AUTH_UPSTREAM');
+    expect(() => readConfig({ ...complete, AUTH_UPSTREAM: 'https://auth' })).toThrow('AUTH_UPSTREAM');
+  });
+
+  it('needs the database for the account functions and reminders', () => {
+    expect(() => readConfig({ ...upstreams, ...keys })).toThrow('DATABASE_URL is not set');
+  });
+
+  it('ignores the upstream of the removed edge runtime', () => {
+    expect(readConfig({ FUNCTIONS_UPSTREAM: 'http://functions:9000' }).gateway).toBeNull();
+    expect(Object.keys(readConfig({ ...complete, FUNCTIONS_UPSTREAM: 'x' }).gateway.upstreams))
+      .toEqual(['auth', 'rest', 'realtime', 'storage']);
+  });
+
+  it('reads the mail settings and the URL of the app', () => {
+    const { gateway } = readConfig({
+      ...complete, SMTP_HOSTNAME: 'mail', SMTP_PORT: '587', SMTP_USERNAME: 'u', SMTP_PASSWORD: 'p',
+      SMTP_FROM: 'a@b.de', PROJEKT_PLANER_URL: 'https://app.example',
+    });
+    expect(gateway.smtp).toEqual({ host: 'mail', port: 587, user: 'u', pass: 'p', from: 'a@b.de' });
+    expect(gateway.appUrl).toBe('https://app.example');
+    expect(readConfig(complete).gateway.smtp.port).toBe(465);
   });
 
   it('refuses placeholder or missing keys', () => {

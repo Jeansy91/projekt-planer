@@ -5,8 +5,9 @@
 #   docker compose -f docker-compose.self-hosted.yml up -d
 #
 # Only the Supabase services Projekt-Planer uses are included: Postgres, Auth,
-# PostgREST, Realtime, Storage and the Edge Runtime. The app container serves
-# the app and the Supabase API on the same URL and port.
+# PostgREST, Realtime and Storage. The app container serves the app and the
+# Supabase API on the same URL and port, runs the account functions and sends
+# the reminders.
 # Service definitions and the files in docker/supabase/ follow the official
 # Supabase Docker setup (Apache-2.0), see docker/supabase/README.md.
 # Full guide: docs/deployment.md#self-hosted-supabase
@@ -39,20 +40,21 @@ services:
       start_period: 120s
     environment:
       SUPABASE_PROJECT_URL: ${SUPABASE_PUBLIC_URL:-${PROJEKT_PLANER_URL}}
-      # The reminder trigger runs in this container
-      SUPABASE_INTERNAL_URL: http://localhost
       SUPABASE_PUBLISHABLE_KEY: ${ANON_KEY}
       DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD}@db:5432/postgres
-      FUNCTIONS_DIR: /functions
       AUTH_UPSTREAM: http://auth:9999
       REST_UPSTREAM: http://rest:3000
       REALTIME_UPSTREAM: http://realtime-dev.supabase-realtime:4000
       STORAGE_UPSTREAM: http://storage:5000
-      FUNCTIONS_UPSTREAM: http://functions:9000
       ANON_KEY: ${ANON_KEY}
       SERVICE_ROLE_KEY: ${SERVICE_ROLE_KEY}
-    volumes:
-      - functions:/functions
+      # Invitation mails and the links in them and in the reminders
+      SMTP_HOSTNAME: ${SMTP_HOSTNAME}
+      SMTP_PORT: ${SMTP_PORT}
+      SMTP_USERNAME: ${SMTP_USERNAME}
+      SMTP_PASSWORD: ${SMTP_PASSWORD}
+      SMTP_FROM: ${SMTP_FROM}
+      PROJEKT_PLANER_URL: ${PROJEKT_PLANER_URL}
 
   db:
     image: supabase/postgres:17.12.0.002
@@ -226,45 +228,7 @@ services:
     volumes:
       - storage-data:/var/lib/storage
 
-  functions:
-    image: supabase/edge-runtime:v1.79.3
-    mem_limit: ${FUNCTIONS_MEMORY_LIMIT:-1g}
-    restart: unless-stopped
-    # The app has copied the functions into the volume once it is healthy
-    depends_on:
-      app:
-        condition: service_healthy
-    healthcheck:
-      test: ["CMD-SHELL", "timeout 1 bash -c '</dev/tcp/127.0.0.1/9000'"]
-      interval: 5s
-      timeout: 5s
-      retries: 3
-    volumes:
-      # The app container copies the Projekt-Planer functions into this volume
-      - functions:/home/deno/functions
-      - ./docker/supabase/functions/main:/home/deno/functions/main:ro,z
-      - ./docker/supabase/functions/deno.jsonc:/home/deno/functions/deno.jsonc:ro,z
-      - deno-cache:/root/.cache/deno
-    environment:
-      JWT_SECRET: ${JWT_SECRET}
-      SUPABASE_URL: http://app
-      SUPABASE_PUBLIC_URL: ${SUPABASE_PUBLIC_URL:-${PROJEKT_PLANER_URL}}
-      SUPABASE_ANON_KEY: ${ANON_KEY}
-      SUPABASE_SERVICE_ROLE_KEY: ${SERVICE_ROLE_KEY}
-      SUPABASE_DB_URL: postgresql://postgres:${POSTGRES_PASSWORD}@db:5432/postgres
-      # The Projekt-Planer functions check the JWT themselves
-      VERIFY_JWT: "false"
-      SMTP_HOSTNAME: ${SMTP_HOSTNAME}
-      SMTP_PORT: ${SMTP_PORT}
-      SMTP_USERNAME: ${SMTP_USERNAME}
-      SMTP_PASSWORD: ${SMTP_PASSWORD}
-      SMTP_FROM: ${SMTP_FROM}
-      PROJEKT_PLANER_URL: ${PROJEKT_PLANER_URL}
-    command: ["start", "--user-worker-request-idle-timeout", "150000", "--event-worker", "/home/deno/functions/main/events", "--main-service", "/home/deno/functions/main"]
-
 volumes:
   db-data:
   db-config:
   storage-data:
-  functions:
-  deno-cache:

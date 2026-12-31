@@ -1,6 +1,6 @@
 import { fileURLToPath } from 'node:url';
 
-const UPSTREAMS = ['auth', 'rest', 'realtime', 'storage', 'functions'];
+const UPSTREAMS = ['auth', 'rest', 'realtime', 'storage'];
 
 const readGateway = (env) => {
   const variables = UPSTREAMS.map((name) => `${name.toUpperCase()}_UPSTREAM`);
@@ -16,12 +16,30 @@ const readGateway = (env) => {
     }
   }
 
+  if (!env.DATABASE_URL) {
+    throw new Error('DATABASE_URL is not set: the account functions and the reminders need the database.');
+  }
+
   const upstreams = Object.fromEntries(UPSTREAMS.map((name, i) => {
     const url = new URL(env[variables[i]]);
     if (url.protocol !== 'http:') throw new Error(`${variables[i]} must be an http:// URL.`);
     return [name, url];
   }));
-  return { upstreams, anonKey: env.ANON_KEY, serviceRoleKey: env.SERVICE_ROLE_KEY };
+  return {
+    upstreams,
+    anonKey: env.ANON_KEY,
+    serviceRoleKey: env.SERVICE_ROLE_KEY,
+    databaseUrl: env.DATABASE_URL,
+    // Invitation mails; without host and sender they are refused
+    smtp: {
+      host: env.SMTP_HOSTNAME,
+      port: Number(env.SMTP_PORT || 465),
+      user: env.SMTP_USERNAME,
+      pass: env.SMTP_PASSWORD,
+      from: env.SMTP_FROM,
+    },
+    appUrl: env.PROJEKT_PLANER_URL,
+  };
 };
 
 export const readConfig = (env) => ({

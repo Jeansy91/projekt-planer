@@ -1,15 +1,8 @@
 import { timingSafeEqual } from 'node:crypto';
 import { ALLOW_ORIGIN, preflightHeaders, withCors } from './cors.js';
 import { forwardedHeaders, proxyRequest, proxyUpgrade, rejectUpgrade } from './proxy.js';
-import { send, sendJson } from './responses.js';
+import { SANDBOX_CSP, send, sendJson } from './responses.js';
 import { findRoute, isAmbiguousPath, isGatewayPath, REALTIME_PATH } from './routes.js';
-
-// Uploaded files and API answers share the origin of the app: a document
-// opened from there must not run script or submit forms
-const SANDBOX_CSP = "default-src 'none'; media-src 'self'; style-src 'unsafe-inline'; sandbox";
-
-// The edge runtime gives up on an idle request after 150 s
-const TIMEOUTS_MS = { default: 60_000, functions: 160_000 };
 
 const splitUrl = (url) => {
   const start = url.indexOf('?');
@@ -19,7 +12,7 @@ const splitUrl = (url) => {
 // Neither the path nor the headers are logged: both can carry tokens
 const logFailure = (upstream, status, code) => console.error(`[server] ${upstream} upstream failed: ${status} ${code}`);
 
-export const createGateway = ({ upstreams, anonKey, serviceRoleKey, timeoutsMs = TIMEOUTS_MS }) => {
+export const createGateway = ({ upstreams, anonKey, serviceRoleKey, functions, timeoutMs = 60_000 }) => {
   const keys = [anonKey, serviceRoleKey].map((key) => Buffer.from(key));
   const isApiKey = (value) => {
     const given = Buffer.from(value ?? '');
@@ -42,17 +35,17 @@ export const createGateway = ({ upstreams, anonKey, serviceRoleKey, timeoutsMs =
 
     if (route?.cors && req.method === 'OPTIONS') send(res, 204, preflightHeaders(req));
     else if (!route) fail(404, 'Not Found');
+    else if (route.functions) functions(req, res);
     else if (route.status) fail(route.status, 'Forbidden');
     else if (route.needsKey && !isApiKey(req.headers.apikey)) fail(401, 'Invalid API key');
     else {
       const headers = forwardedHeaders(req);
       if (route.needsKey) headers.authorization ??= `Bearer ${req.headers.apikey}`;
-      if (route.upstream === 'functions') delete headers['sb-api-key'];
       proxyRequest(req, res, {
         upstream: upstreams[route.upstream],
         path: route.path + query,
         headers,
-        timeoutMs: timeoutsMs[route.upstream] ?? timeoutsMs.default,
+        timeoutMs,
         responseHeaders: (upstreamHeaders) => ({
           ...(route.cors ? withCors(upstreamHeaders) : upstreamHeaders),
           ...(route.sandbox && { 'content-security-policy': SANDBOX_CSP }),
@@ -79,7 +72,7 @@ export const createGateway = ({ upstreams, anonKey, serviceRoleKey, timeoutsMs =
       // Realtime derives the tenant from the Host header, which names the upstream
       path: `/socket/websocket${query}`,
       headers: { ...forwardedHeaders(req), 'x-api-key': apiKey },
-      timeoutMs: timeoutsMs.default,
+      timeoutMs,
       onError: (status, code) => {
         logFailure('realtime', status, code);
         rejectUpgrade(socket, status, status === 504 ? 'Gateway Timeout' : 'Bad Gateway');
