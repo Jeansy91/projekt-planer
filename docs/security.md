@@ -57,6 +57,13 @@ The application supports TOTP-based multi-factor authentication (Google Authenti
 
 **Critical:** The `SERVICE_ROLE_KEY` has full database access without RLS restrictions. It must never be embedded in the client build or exposed to the browser.
 
+## Database logins
+
+- The superuser `db_admin` has no password: it works only through the socket inside the `db` container. Every login over the network needs the password (`scram-sha-256`); the database port is not published.
+- `postgres`, which the server uses for migrations, account functions and reminders, is not a superuser and cannot create roles or databases. It bypasses Row Level Security.
+- `anon`, `authenticated` and `service_role` cannot log in. `authenticator` has no rights of its own and shares the password of `postgres`.
+- The roles are set up in `docker/db/init.sql`, see [Database](database.md#roles).
+
 ## Self-hosted API
 
 In the self-hosted stack the app server (`server/`) is the public entry point of the Supabase services:

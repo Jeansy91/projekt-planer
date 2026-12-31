@@ -1,6 +1,20 @@
 # Database
 
-The Supabase Postgres schema, Row Level Security, helper functions and the migration history. The tables `teams`, `lanes`, `project_members`, `pending_invites`, `user_settings` and `user_project_settings` are defined in the migrations as well; the tables below are the ones most code touches.
+The Postgres schema, Row Level Security, helper functions and the migration history. The tables `teams`, `lanes`, `project_members`, `pending_invites`, `user_settings` and `user_project_settings` are defined in the migrations as well; the tables below are the ones most code touches.
+
+## Roles
+
+`docker/db/init.sql` creates the roles and the schema `auth` on the first start of an empty database. Auth creates its tables there, the app applies `supabase/migrations/`.
+
+| Role | Logs in | Purpose |
+|---|---|---|
+| `db_admin` | only inside the `db` container | Superuser, for backup and restore. Has no password |
+| `postgres` | yes | Owns the database and the tables of `public`: migrations, account functions, reminders, your own queries. `bypassrls`, not a superuser |
+| `authenticator` | yes | The app's login for requests, without rights of its own |
+| `anon`, `authenticated`, `service_role` | no | What a request runs as, by the role of its token. `service_role` bypasses Row Level Security |
+| `supabase_auth_admin` | yes | Auth, owns its tables in `auth` |
+
+`postgres`, `authenticator` and `supabase_auth_admin` use `POSTGRES_PASSWORD`. New tables and functions of `postgres` in `public` are granted to `anon`, `authenticated` and `service_role`: enable Row Level Security on every table, and revoke what only the server may use. The publication `supabase_realtime` exists because the first migration adds tables to it; nothing reads it.
 
 ## Schema Overview
 
@@ -115,7 +129,7 @@ Audit log for task and team changes. Written by the client SDK with debouncing. 
 | push_subscriptions                    | SELECT / DELETE          | Owner only (writes through the RPC)   |
 | push_config                           | –                        | No user                               |
 
-`profiles.avatar_url` holds the path of the profile picture, `/avatars/v1/<user id>/<file>`; the files are not in the database. Installations that used Supabase Storage still have its `storage` tables, bucket and policies. The app no longer writes them and reads them only to take over old pictures.
+`profiles.avatar_url` holds the path of the profile picture, `/avatars/v1/<user id>/<file>`; the files are not in the database. The app takes over pictures of the former Supabase Storage from its table `storage.objects`; `scripts/move-database.sh` carries the needed columns into the new database if pictures are still to be taken over.
 
 ## Helper Functions & Triggers
 

@@ -1,6 +1,6 @@
 # Architecture
 
-Projekt-Planer is a single-page application built with React and Vite. Without configuration it works entirely in the browser. With the self-hosted stack it adds accounts, cloud projects and real-time collaboration. Supabase services provide auth and database. A small server in front of them serves the app, the [data API](api.md) and the live updates, forwards to Auth, stores the profile pictures, handles the operations that need more than the rights of the user and sends the push reminders.
+Projekt-Planer is a single-page application built with React and Vite. Without configuration it works entirely in the browser. With the self-hosted stack it adds accounts, cloud projects and real-time collaboration. Supabase Auth handles the accounts, the official Postgres image holds the data. A small server in front of them serves the app, the [data API](api.md) and the live updates, forwards to Auth, stores the profile pictures, handles the operations that need more than the rights of the user and sends the push reminders.
 
 ## Layers
 
@@ -11,7 +11,7 @@ Projekt-Planer is a single-page application built with React and Vite. Without c
 | i18n | i18next, react-i18next | German and English, browser language detection |
 | Local persistence | LocalStorage, File System Access API | Projects without an account |
 | Auth | Supabase Auth | Email and password, JWT, TOTP MFA |
-| Database | Supabase Postgres | Cloud projects, Row Level Security |
+| Database | Postgres 18 | Cloud projects, Row Level Security ([ADR 0014](adr/0014-official-postgres-image.md)) |
 | Data API | Hono and pg in `server/api/` | Reads and writes of the Cloud data as the signed-in user ([ADR 0012](adr/0012-own-data-api.md)) |
 | Live updates | `server/live/`, a WebSocket fed by `LISTEN`/`NOTIFY` | Changes and active users of the other collaborators ([ADR 0013](adr/0013-live-updates-in-the-server.md)) |
 | Profile pictures | `server/avatars/`, a folder on a Docker volume | Upload, delete and public delivery below `/avatars/v1/` ([ADR 0011](adr/0011-profile-pictures-in-a-folder.md)) |
@@ -26,7 +26,7 @@ flowchart LR
   Store --> Local[LocalStorage / file]
   Store --> Sync[Cloud sync]
   Sync -->|/api/v1| Api[Data API]
-  Api -->|as the user| DB[(Supabase Postgres)]
+  Api -->|as the user| DB[(Postgres)]
   DB -->|NOTIFY, ids only| Live[Live updates]
   Live -->|WebSocket /api/v1/live| Sync
   UI -->|privileged actions| Fn[Account functions]

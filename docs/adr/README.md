@@ -17,3 +17,4 @@ Short records of decisions that shape the code, with the alternatives that were 
 | [0011](0011-profile-pictures-in-a-folder.md) | Profile pictures are files in a folder of the app server, without Supabase Storage |
 | [0012](0012-own-data-api.md) | The app server has its own data API; Row Level Security still decides |
 | [0013](0013-live-updates-in-the-server.md) | Live updates and presence come from the app server, fed by LISTEN/NOTIFY; Realtime is gone |
+| [0014](0014-official-postgres-image.md) | The database is the official Postgres image; existing data is moved by dump and restore |

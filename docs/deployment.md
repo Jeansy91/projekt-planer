@@ -47,12 +47,10 @@ docker compose up -d
 | Service | Image | Purpose |
 |---|---|---|
 | `app` | `ghcr.io/jeansy91/projekt-planer` | The app and its API on one URL and port, including the [data API](api.md) and the live updates; applies the migrations, runs the account functions, stores the profile pictures and sends the push reminders |
-| `db` | Supabase Postgres | Database |
+| `db` | `postgres` (official image) | Database |
 | `auth` | GoTrue | Sign-up, login, MFA, mails |
 
-Studio, imgproxy, the connection pooler and the logging stack are left out. The database init scripts come from the official Supabase Docker setup, see [`docker/supabase/README.md`](../docker/supabase/README.md).
-
-Supabase names 4 GB of RAM as the minimum for its full stack; this one leaves out several services and needs less. Docker Compose 2.24 or later is required.
+On the first start, `docker/db/init.sql` creates the database roles and the schema of Auth ([Database](database.md#roles)). Docker Compose 2.24 or later is required.
 
 #### 1. Configure
 
@@ -107,6 +105,54 @@ location / {
 
 with `map $http_upgrade $connection_upgrade { default upgrade; '' close; }` in the `http` block.
 
+#### Upgrade to the official Postgres image
+
+The database now runs on the official `postgres` image (18) instead of `supabase/postgres` (17). The new one cannot use the old data directory, so the data has to be moved once, by dump and restore. `scripts/move-database.sh` does that. Accounts, passwords, two-factor setups, sessions, invitations, projects and pictures stay; nobody has to sign in again.
+
+**Do not just run `up -d` with the new compose file.** The database then refuses to start and names the script, so that you never get an empty app. This section also applies when you come directly from v4 or v5; the steps of the sections below that change `.env` or your reverse proxy still apply, their `up -d` is replaced by the script.
+
+1. Back up the database and the pictures with your current setup (see [Updates and backups](#updates-and-backups), with `-U postgres`), and keep your `.env`.
+2. Make sure Docker has free disk space: three times the size of the old database volume plus 500 MB. The script checks this.
+3. Take the new release (`git pull`), keep your `.env`, and set `PROJEKT_PLANER_VERSION` to this release or newer if it pins a version.
+4. In the folder of `docker-compose.self-hosted.yml`, run (on Windows in Git Bash):
+
+```bash
+sh scripts/move-database.sh
+```
+
+The script reads `COMPOSE_FILE` and `COMPOSE_PROJECT_NAME` like Docker Compose does. It
+
+- checks the preconditions and pulls the images while the app is still running,
+- stops the stack, copies the old volume and runs the old database on the copy, without network access to the outside,
+- dumps the schemas `auth` and `public` and restores them into the new volume `postgres-data`,
+- compares row counts and a hash of every table, sequences, columns, constraints, indexes, triggers, policies, functions, grants and the sort order settings, and stops at the first difference,
+- puts the new database in place and starts the stack.
+
+The app is down from the stop of the stack until the end. With a database of a few hundred MB this took about half a minute on a test machine; a slow disk or a small server takes longer.
+
+**If it stops with an error**, the old database is untouched and the message says what to do. Fix it and run the script again. If a closed terminal left its containers behind, the script names the command that removes them.
+
+**Things of your own.** Only what Projekt-Planer uses is moved. If you added tables in other schemas, database roles, secrets in the vault, scheduled jobs or storage buckets, the script lists them and stops. Save what you need, then run it with `MIGRATE_LEAVE_BEHIND=1`. Changes you made to the settings of the old database (files in the volume `db-config`) are not carried over.
+
+**Way back.** The old volume `db-data` is only read, so the previous release still works with the data as of the move; changes made afterwards are not in it. Take the previous compose file and `docker/` folder, and set `PROJEKT_PLANER_VERSION` to the previous release:
+
+```bash
+git checkout <previous tag> -- docker-compose.self-hosted.yml docker
+docker compose -f docker-compose.self-hosted.yml up -d --remove-orphans
+```
+
+To upgrade again after that, remove the new volume first (`docker compose -f docker-compose.self-hosted.yml down`, then `docker volume rm projekt-planer_postgres-data`) and run the script again. If you forget it, the database refuses to start, because the old one has changed since the move.
+
+**Delete the old volume** only when you have used the new release for a while and have a backup of it. Nothing does this for you:
+
+```bash
+docker compose -f docker-compose.self-hosted.yml down
+docker volume rm projekt-planer_db-data projekt-planer_db-config
+docker compose -f docker-compose.self-hosted.yml up -d
+```
+
+An empty `db-data` is created again, which the database ignores. Never use `down -v`: it deletes all volumes, including your data.
+
 #### Upgrade to the own live updates (without Realtime)
 
 The app server now sends the changes of others itself and the `realtime` service is gone. A migration adds triggers to the database; no data changes.
@@ -121,7 +167,7 @@ Take both together: the older image does not start with the new file (`Missing R
 
 A tab that was opened before the upgrade is refused at `/realtime/v1` with 410. It keeps working and saving, but it loses the live connection and loads the whole project again every few seconds until it is reloaded.
 
-`SECRET_KEY_BASE` and `REALTIME_DB_ENC_KEY` in `.env` are no longer read. The schemas `realtime` and `_realtime` and the publication `supabase_realtime` stay in the database and do no harm. The replication slots of Realtime are temporary and end with its connection, so none is left behind to hold back the write-ahead log. To check, this lists no slot:
+`SECRET_KEY_BASE` and `REALTIME_DB_ENC_KEY` in `.env` are no longer read. The schemas `realtime` and `_realtime` and the publication `supabase_realtime` stay in the database and do no harm (the [move to the official Postgres image](#upgrade-to-the-official-postgres-image) leaves the schemas behind). The replication slots of Realtime are temporary and end with its connection, so none is left behind to hold back the write-ahead log. To check, this lists no slot:
 
 ```bash
 docker compose -f docker-compose.self-hosted.yml exec -T db psql -U postgres -c 'select slot_name, temporary, active from pg_replication_slots'
@@ -192,16 +238,26 @@ Either way, links in mails sent before the upgrade use the old address. Requests
 #### Updates and backups
 
 - Update the app: `docker compose -f docker-compose.self-hosted.yml pull app && docker compose -f docker-compose.self-hosted.yml up -d`. New migrations run on start.
-- Dependabot proposes updates of the Supabase images. They are never merged automatically; compare `docker/supabase/` with the official setup before merging.
-- Data lives in the volume `db-data` and in the folder of the profile pictures (volume `avatars`, or `AVATARS_DIR`). Back up both:
+- Dependabot proposes updates of the Postgres and Auth images. They are never merged automatically. A new major version of Postgres needs the data to be moved again and will come with its own instructions.
+- Data lives in the volume `postgres-data` and in the folder of the profile pictures (volume `avatars`, or `AVATARS_DIR`). Back up both, and keep a copy of `.env`:
 
 ```bash
-docker compose -f docker-compose.self-hosted.yml exec -T db pg_dump -U postgres postgres > backup.sql
+docker compose -f docker-compose.self-hosted.yml exec -T db pg_dump -U db_admin -Fc postgres > backup.dump
 docker compose -f docker-compose.self-hosted.yml exec -T app tar -C /avatars -cf - . > avatars.tar
+```
+
+- Restore the database. This replaces the whole database with the backup. On a new installation, start the database alone first (`up -d --wait db`), which creates the roles:
+
+```bash
+docker compose -f docker-compose.self-hosted.yml stop app auth
+docker compose -f docker-compose.self-hosted.yml exec -T db pg_restore -U db_admin --clean --create --if-exists --exit-on-error -d template1 < backup.dump
+docker compose -f docker-compose.self-hosted.yml up -d
 ```
 
 - Restore the pictures with `docker compose -f docker-compose.self-hosted.yml exec -T app tar -C /avatars -xf - < avatars.tar`.
 - A folder in `AVATARS_DIR` should hold nothing else: the container gives its content to the user `node` at start.
+
+`db_admin` is the superuser of the database. It has no password and works only from inside the `db` container. The app and your own queries use `postgres`, which is not a superuser.
 
 ## Container start
 
