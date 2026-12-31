@@ -12,39 +12,49 @@ security definer
 set search_path = ''
 as $$
 declare
-  v_old jsonb := case when tg_op <> 'INSERT' then to_jsonb(old) end;
-  v_new jsonb := case when tg_op <> 'DELETE' then to_jsonb(new) end;
-  v_row jsonb := coalesce(v_new, v_old);
+  -- Fields are read from the record: turning a whole row with its notes into
+  -- jsonb would cost a bulk upload far more
+  r record;
   v_project uuid;
   v_old_project uuid;
+  v_id uuid;
+  v_user uuid;
 begin
-  if tg_table_name = 'projects' then
-    v_project := (v_row ->> 'id')::uuid;
-    v_old_project := v_project;
+  if tg_op = 'DELETE' then r := old; else r := new; end if;
+
+  if tg_table_name = 'project_members' then
+    v_project := r.project_id;
+    v_user := r.user_id;
+  elsif tg_table_name = 'projects' then
+    v_project := r.id;
+    v_id := r.id;
   elsif tg_table_name = 'lanes' then
+    v_id := r.id;
     -- Gone if the Lane goes with its Team or project. The event of the Team
     -- or project covers it, so nothing has to be announced.
-    select t.project_id into v_project from public.teams t where t.id = (v_row ->> 'team_id')::uuid;
-    v_old_project := v_project;
-    if tg_op = 'UPDATE' and v_old ->> 'team_id' is distinct from v_new ->> 'team_id' then
-      select t.project_id into v_old_project from public.teams t where t.id = (v_old ->> 'team_id')::uuid;
+    select t.project_id into v_project from public.teams t where t.id = r.team_id;
+    if tg_op = 'UPDATE' then
+      if old.team_id is distinct from new.team_id then
+        select t.project_id into v_old_project from public.teams t where t.id = old.team_id;
+      end if;
     end if;
   else
-    v_project := (v_row ->> 'project_id')::uuid;
-    v_old_project := coalesce((v_old ->> 'project_id')::uuid, v_project);
+    v_project := r.project_id;
+    v_id := r.id;
+    if tg_op = 'UPDATE' then v_old_project := old.project_id; end if;
   end if;
 
   -- A row moved to another project is gone from the former one
-  if tg_op = 'UPDATE' and v_old_project is distinct from v_project and v_old_project is not null then
+  if v_old_project is distinct from v_project and v_old_project is not null then
     perform pg_catalog.pg_notify('live_changes', pg_catalog.json_build_object(
-      't', tg_table_name, 'o', 'DELETE', 'p', v_old_project, 'i', v_old ->> 'id', 'u', v_old ->> 'user_id')::text);
+      't', tg_table_name, 'o', 'DELETE', 'p', v_old_project, 'i', v_id, 'u', v_user)::text);
   end if;
 
   if v_project is not null then
     perform pg_catalog.pg_notify('live_changes', pg_catalog.json_build_object(
       't', tg_table_name,
-      'o', case when tg_op = 'UPDATE' and v_old_project is distinct from v_project then 'INSERT' else tg_op end,
-      'p', v_project, 'i', v_row ->> 'id', 'u', v_row ->> 'user_id')::text);
+      'o', case when v_old_project is distinct from v_project and v_old_project is not null then 'INSERT' else tg_op end,
+      'p', v_project, 'i', v_id, 'u', v_user)::text);
   end if;
   return null;
 end;
