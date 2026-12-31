@@ -20,12 +20,12 @@ const createHandlers = ({ upstreams, serviceRoleKey, jwtSecret, smtp, appUrl }, 
   };
 };
 
-export const createServer = ({ webRoot, publicEnv, gateway }, db, avatars = null, apiDatabase = null) => {
+export const createServer = ({ webRoot, publicEnv, gateway }, db, avatars = null, apiDatabase = null, live = null) => {
   const serveFiles = createStaticHandler(webRoot, publicEnv);
   if (!gateway) return createHttpServer(serveFiles);
 
   const { api, functions, pictures } = createHandlers(gateway, db, avatars, apiDatabase);
-  const { handleRequest, handleUpgrade } = createGateway({ ...gateway, api, functions });
+  const { handleRequest, handleUpgrade } = createGateway({ ...gateway, api, functions, live });
   // Other upgrade offers, such as h2c, are served as normal requests
   const server = createHttpServer(
     { shouldUpgradeCallback: (req) => req.headers.upgrade?.toLowerCase() === 'websocket' },

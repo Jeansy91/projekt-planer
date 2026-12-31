@@ -1,15 +1,11 @@
 import { fileURLToPath } from 'node:url';
 
-const UPSTREAMS = ['auth', 'realtime'];
-
 // HS256 wants at least 256 bits
 const MIN_JWT_SECRET_LENGTH = 32;
 
 const readGateway = (env) => {
-  const variables = UPSTREAMS.map((name) => `${name.toUpperCase()}_UPSTREAM`);
-  const missing = variables.filter((variable) => !env[variable]);
-  if (missing.length === variables.length) return null;
-  if (missing.length) throw new Error(`Missing ${missing.join(', ')}: set all upstream variables or none.`);
+  // Without the address of Auth, the server only serves the app
+  if (!env.AUTH_UPSTREAM) return null;
 
   // With the placeholder secrets anyone could sign service_role tokens
   for (const variable of ['ANON_KEY', 'SERVICE_ROLE_KEY']) {
@@ -33,13 +29,10 @@ const readGateway = (env) => {
       + 'Run scripts/generate-supabase-secrets.sh and restart.');
   }
 
-  const upstreams = Object.fromEntries(UPSTREAMS.map((name, i) => {
-    const url = new URL(env[variables[i]]);
-    if (url.protocol !== 'http:') throw new Error(`${variables[i]} must be an http:// URL.`);
-    return [name, url];
-  }));
+  const auth = new URL(env.AUTH_UPSTREAM);
+  if (auth.protocol !== 'http:') throw new Error('AUTH_UPSTREAM must be an http:// URL.');
   return {
-    upstreams,
+    upstreams: { auth },
     anonKey: env.ANON_KEY,
     serviceRoleKey: env.SERVICE_ROLE_KEY,
     databaseUrl: env.DATABASE_URL,

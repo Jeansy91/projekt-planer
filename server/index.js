@@ -3,6 +3,7 @@ import { importAvatars } from './avatars/import.js';
 import { createAvatarStore } from './avatars/store.js';
 import { readConfig } from './config.js';
 import { createDatabase } from './db.js';
+import { createLive } from './live/index.js';
 import { schedule } from './reminders/schedule.js';
 import { sendReminders } from './reminders/sendReminders.js';
 import { createServer } from './server.js';
@@ -32,7 +33,10 @@ const db = config.gateway && createDatabase(config.gateway.databaseUrl);
 const apiDatabase = config.gateway && createApiDatabase(config.gateway.apiDatabaseUrl);
 const avatars = config.gateway?.avatarsDir ? createAvatarStore(config.gateway.avatarsDir) : null;
 avatars?.clearTemp();
-const server = createServer(config, db, avatars, apiDatabase);
+const live = config.gateway && createLive({
+  database: apiDatabase, connectionString: config.gateway.apiDatabaseUrl, jwtSecret: config.gateway.jwtSecret,
+});
+const server = createServer(config, db, avatars, apiDatabase, live);
 // Longer than the idle time of common reverse proxies, so they do not reuse a closed connection
 server.keepAliveTimeout = 75_000;
 server.listen(config.port, () => {
@@ -59,6 +63,8 @@ server.listen(config.port, () => {
   });
   stop = async () => {
     stopReminders?.();
+    // Open WebSockets are no requests, closeAllConnections leaves them
+    live?.stop();
     server.close();
     server.closeAllConnections();
     await Promise.race([
