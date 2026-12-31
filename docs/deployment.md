@@ -132,10 +132,17 @@ with `map $http_upgrade $connection_upgrade { default upgrade; '' close; }` in t
 
 #### Upgrade from a setup with the Kong gateway
 
-The app container now serves the Supabase API itself, and the `gateway` service is gone. Take the new compose file (`git pull`) and start the stack with `docker compose -f docker-compose.self-hosted.yml up -d --remove-orphans`. Remove `SUPABASE_API_PORT` from `.env`. Then choose:
+The app container now serves the Supabase API itself, and the `gateway` service is gone. Before you start the stack again:
+
+1. Take the new compose file (`git pull`).
+2. If `PROJEKT_PLANER_VERSION` in `.env` pins a version, set it to the release that contains this file or a newer one. An older image cannot serve the API.
+3. Remove `SUPABASE_API_PORT` from `.env` and choose one of the two URL setups below.
+4. Run `docker compose -f docker-compose.self-hosted.yml pull app`, then `docker compose -f docker-compose.self-hosted.yml up -d --remove-orphans`.
+
+URL setups:
 
 - **One URL:** remove `SUPABASE_PUBLIC_URL` from `.env` and the API host from your reverse proxy. Profile pictures are stored with the address of the old API host and have to be uploaded again.
-- **Keep the API host name:** leave `SUPABASE_PUBLIC_URL` in `.env` and point the API host name at the app port.
+- **Keep the API host name:** leave `SUPABASE_PUBLIC_URL` in `.env` and point the API host name at the app port. If the browser reaches the API directly on port `8000`, without a reverse proxy, add `"8000:80"` to the `ports` of `app`.
 
 Either way, links in mails sent before the upgrade use the old address. Requests that only Kong served, such as the S3 protocol of Storage or the OAuth and SSO endpoints of Auth, are no longer available.
 

@@ -29,7 +29,9 @@ services:
       storage:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://localhost/healthz"]
+      # The body is checked because an image older than the server answers every
+      # path with the app
+      test: ["CMD-SHELL", "curl -fsS http://localhost/healthz | grep -qx ok"]
       interval: 5s
       timeout: 5s
       retries: 3
