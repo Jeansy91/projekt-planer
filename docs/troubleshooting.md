@@ -49,6 +49,8 @@ Errors of the functions are in the log of the app container (`docker compose -f 
 | `500 Internal error` | A service or the database did not answer as expected | Read the app log and check `docker compose ps`. |
 | `503 MFA check failed` | Auth not reachable | Check the `auth` service. |
 | `Email service not configured` | `SMTP_HOSTNAME` or `SMTP_FROM` not set | Set them in `.env` and run `up -d`. After an upgrade, take the new compose file. |
+| Uploading a picture does nothing, log says `AVATARS_DIR is not set` | The compose file is from an older version | Take the new compose file and run `up -d --remove-orphans`. |
+| `[avatars] picture of user ... not taken over` | The old file is missing or damaged | Restore it in the old volume and restart, or let the user upload a new one. |
 | Invitation fails after some seconds | The mail server does not answer | Check `SMTP_HOSTNAME`, `SMTP_PORT` and outgoing connections. |
 
 ## Docker Errors

@@ -1,5 +1,7 @@
 # Functions and reminders run in the app server
 
+> Partly superseded by [ADR 0011](0011-profile-pictures-in-a-folder.md): the server stores the profile pictures itself, without the storage service.
+
 The second step away from Supabase moves the Edge Functions and the reminder trigger into `server/`, and the edge runtime container is gone. The client keeps calling `/functions/v1/<name>` and gets the same status codes and error strings. Hosted Supabase is no longer supported, which makes this v5: the server needs the database and the services directly.
 
 The routes use Hono, the database access uses `pg` with parameterised SQL, mails go through nodemailer. `server/` is a Yarn workspace, so the image installs only these packages. Users, passwords and factors stay with GoTrue, called over HTTP, and avatars with the storage service, until those are replaced too. A timer in the same process sends the reminders.
