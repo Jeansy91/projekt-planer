@@ -10,9 +10,9 @@ The [user guide](user/README.md) explains the planner itself: Gantt chart, swiml
 |---|---|
 | [Architecture](architecture.md) | Layers, frontend structure, data flow and cloud sync |
 | [Development](development.md) | Local setup, local Supabase, unit and E2E tests, conventions |
-| [Configuration](configuration.md) | Environment variables for the frontend, the container and the Edge Functions |
+| [Configuration](configuration.md) | Environment variables for the frontend and the server |
 | [Database](database.md) | Schema, Row Level Security, helper functions and migrations |
-| [Edge Functions](edge-functions.md) | Endpoints, request and response formats |
+| [Account functions](functions.md) | Endpoints, request and response formats, push reminders |
 | [Deployment](deployment.md) | Docker image, container start, server and a production checklist |
 | [CI/CD](ci-cd.md) | GitHub Actions workflows, releases and dependency updates |
 | [Security](security.md) | Authentication, MFA, secrets and known limitations |

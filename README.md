@@ -1,6 +1,6 @@
 # Projekt-Planer
 
-Projekt-Planer is an interactive project planner with a Gantt chart and a swimlane view. Projects are stored in the browser, in a local file or in Supabase for collaboration in the cloud. The interface is available in German and English.
+Projekt-Planer is an interactive project planner with a Gantt chart and a swimlane view. Projects are stored in the browser, in a local file or, for collaboration, on your own server with Supabase services. The interface is available in German and English.
 
 ## Features
 
@@ -16,7 +16,7 @@ Projekt-Planer is an interactive project planner with a Gantt chart and a swimla
 - Todo lists with status, due date and progress per task
 - My tasks: overview of all projects plus personal tasks, grouped by due date or project
 - Dark mode
-- Storage in LocalStorage, a local file (File System Access API) or Supabase (cloud projects, sharing, collaboration)
+- Storage in LocalStorage, a local file (File System Access API) or a self-hosted backend (cloud projects, sharing, collaboration)
 - Offline support: local projects stay available after the first successful load
 - JSON import and export
 - Two languages: German (`de`) and English (`en`)
@@ -42,8 +42,8 @@ Projekt-Planer is an interactive project planner with a Gantt chart and a swimla
 
 - **Frontend**: React, Vite, Tailwind CSS, BlockNote (rich-text notes), Lucide icons
 - **i18n**: react-i18next
-- **Cloud backend (optional)**: Supabase (auth, Postgres with Row Level Security, Edge Functions)
-- **Serving**: a small Node server in a Docker image
+- **Backend (optional)**: a small Node server with Supabase Auth, Postgres with Row Level Security, PostgREST, Realtime and Storage, all self-hosted
+- **Serving**: the same Node server in a Docker image
 - **Tests**: Vitest, Playwright
 
 ## Quick Start
@@ -59,11 +59,7 @@ docker run -d --name projekt-planer \
   ghcr.io/jeansy91/projekt-planer:latest
 ```
 
-The app runs on `http://localhost:8080`. Without further configuration only local projects (browser and file) are available. For cloud projects, pass the Supabase settings (see [Configuration](#configuration)):
-
-```bash
-curl -o .env https://raw.githubusercontent.com/Jeansy91/projekt-planer/main/.env.example
-```
+The app runs on `http://localhost:8080` with local projects only (browser and file). Accounts and sharing need the self-hosted stack below. Hosted Supabase projects are no longer supported since v5, see [Upgrade from v4 to v5](docs/deployment.md#upgrade-from-v4-to-v5).
 
 Instead of `latest` you can pin a version, for example `ghcr.io/jeansy91/projekt-planer:<version>`. All versions are listed under [Releases](https://github.com/Jeansy91/projekt-planer/releases).
 
@@ -76,7 +72,7 @@ docker compose up -d
 
 ### Fully self-hosted, including Supabase
 
-[`docker-compose.self-hosted.yml`](docker-compose.self-hosted.yml) runs Projekt-Planer together with its own Supabase backend (Postgres, Auth, REST, Realtime, Storage and Edge Functions), all behind one URL and port:
+[`docker-compose.self-hosted.yml`](docker-compose.self-hosted.yml) runs Projekt-Planer together with its own Supabase backend (Postgres, Auth, REST, Realtime and Storage), all behind one URL and port:
 
 ```bash
 git clone https://github.com/Jeansy91/projekt-planer.git
@@ -102,7 +98,7 @@ yarn dev
 
 The app runs on `http://localhost:5173`.
 
-For accounts, sharing and realtime, start a local Supabase with `yarn supabase start` and put its URL and key into `.env` (see [Development](docs/development.md)).
+For accounts, sharing and realtime, run the self-hosted stack next to it, see [Development](docs/development.md#with-the-backend).
 
 Run the tests:
 
@@ -111,30 +107,20 @@ yarn lint                    # ESLint
 yarn test                    # unit tests (Vitest)
 yarn playwright install --with-deps chromium
 yarn test:e2e                # E2E tests with local projects, the dev server must be running
-yarn test:e2e:cloud          # E2E tests for accounts and sharing, needs the local Supabase
+yarn test:e2e:cloud          # E2E tests for accounts and sharing, needs the self-hosted stack
 ```
 
 ## Configuration
 
-All settings are read from environment variables. See [`.env.example`](.env.example) for a template. The frontend values reach the browser through `env-config.js` at runtime, so one image works for every environment.
+All settings are read from environment variables. The self-hosted stack takes them from `.env`, see [`.env.self-hosted.example`](.env.self-hosted.example). The frontend values reach the browser through `env-config.js` at runtime, so one image works for every environment. All variables are described in [Configuration](docs/configuration.md).
 
-| Variable | Description | Used by |
-|---|---|---|
-| `SUPABASE_PROJECT_URL` | URL of your Supabase project. Without it, cloud projects are disabled. | Frontend |
-| `SUPABASE_PUBLISHABLE_KEY` | Publishable (anon) key of your Supabase project | Frontend |
-| `DATABASE_URL` | Postgres connection string. If set, pending migrations from `supabase/migrations/` are applied at start. | Entrypoint |
-| `SUPABASE_ACCESS_TOKEN` | Supabase Management API token, deploys the Edge Functions | Entrypoint |
-| `SUPABASE_PROJECT_REF` | Supabase project reference | Entrypoint |
-| `PROJEKT_PLANER_URL` | Public URL of your instance, set as the Supabase auth `site_url` | Entrypoint |
-| `SMTP_HOSTNAME`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM` | SMTP settings, stored as Edge Function secrets | Entrypoint |
-
-Never pass `SUPABASE_ACCESS_TOKEN` or `DATABASE_URL` to `yarn dev` or `yarn build`: every `SUPABASE_*` variable ends up in the browser bundle. See [SECURITY.md](SECURITY.md) for more.
+Every `SUPABASE_*` variable that `yarn dev` or `yarn build` sees ends up in the browser bundle. See [SECURITY.md](SECURITY.md) for more.
 
 ## Documentation
 
 - [User guide](docs/user/README.md)
 - [Architecture](docs/architecture.md), [development](docs/development.md), [configuration](docs/configuration.md) and [deployment](docs/deployment.md)
-- [Database](docs/database.md), [Edge Functions](docs/edge-functions.md), [security](docs/security.md) and [troubleshooting](docs/troubleshooting.md)
+- [Database](docs/database.md), [account functions](docs/functions.md), [security](docs/security.md) and [troubleshooting](docs/troubleshooting.md)
 - [Glossary](docs/glossary.md) and [architecture decisions](docs/adr/)
 
 ## CI, Security and Releases
@@ -145,7 +131,7 @@ Never pass `SUPABASE_ACCESS_TOKEN` or `DATABASE_URL` to `yarn dev` or `yarn buil
 
 1. ESLint, unit tests and a production build.
 2. Security checks from `.github/workflows/security.yml` (see below).
-3. On pull requests: the E2E tests from `.github/workflows/e2e.yml`, with local projects, against a local Supabase and against the self-hosted stack.
+3. On pull requests: the E2E tests from `.github/workflows/e2e.yml`, with local projects and against the self-hosted stack.
 4. Builds the Docker image and starts it once in a container as a smoke test.
 5. On `main` only: pushes the image to `ghcr.io/jeansy91/projekt-planer`, commits the new version to `package.json` and creates a GitHub release.
 
@@ -166,7 +152,7 @@ The image is tagged with `latest`, the commit SHA and the version without the `v
 
 ### Dependency updates
 
-Dependabot (`.github/dependabot.yml`) checks the npm packages (including the Supabase CLI), the Docker base images and the GitHub Actions every Monday. Patch and minor updates are merged automatically once CI passes, which then triggers a new release. Major updates wait for a manual review.
+Dependabot (`.github/dependabot.yml`) checks the npm packages (including those of `server/`), the Docker base images and the GitHub Actions every Monday. Patch and minor updates are merged automatically once CI passes, which then triggers a new release. Major updates wait for a manual review.
 
 ### Security checks
 
@@ -183,20 +169,18 @@ See [SECURITY.md](SECURITY.md) for how to report a vulnerability.
 src/                    # React app: components, hooks, persistence, data, utils, locales
 supabase/
   migrations/           # Database schema and Row Level Security
-  functions/            # Edge Functions
   email-templates/      # Auth emails
-  config.toml           # Local Supabase stack
 e2e/
   tests/                # E2E tests with local projects
-  cloud/                # E2E tests against Supabase
-server/                 # Serves the app and, self-hosted, forwards to the Supabase services
+  cloud/                # E2E tests against the self-hosted stack
+server/                 # App server: static files, account functions, reminders, forwarding to Supabase
 docker/                 # Container entrypoint, Supabase config for self-hosting
 docs/                   # User guide, technical docs, ADRs
 public/                 # Static assets and screenshots
 scripts/                # Screenshot generator
 Dockerfile
-docker-compose.yml      # App only, with hosted Supabase or local projects
-docker-compose.self-hosted.yml  # App with its own Supabase backend
+docker-compose.yml      # App only, local projects
+docker-compose.self-hosted.yml  # App with its backend
 ```
 
 See [Architecture](docs/architecture.md) for details.
