@@ -4,10 +4,10 @@ import { effectiveDueDate, isTaskDone } from './todoUtils';
 // The server applies the same rule in SQL for push notifications
 const entriesOf = (item) => {
   const { projectId, projectName } = item;
-  const task = isTaskDone(item) ? [] : [{ key: item.key, title: item.title, date: effectiveDueDate(item) }];
+  const task = isTaskDone(item) ? [] : [{ key: item.key, title: item.title, taskTitle: null, date: effectiveDueDate(item) }];
   const todos = item.todos
     .filter(todo => todo.status !== 'done')
-    .map(todo => ({ key: `${item.key}:${todo.id}`, title: `${item.title} › ${todo.title}`, date: todo.dueDate }));
+    .map(todo => ({ key: `${item.key}:${todo.id}`, title: todo.title, taskTitle: item.title, date: todo.dueDate }));
   return [...task, ...todos].map(entry => ({ ...entry, projectId, projectName }));
 };
 

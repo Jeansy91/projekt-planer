@@ -36,13 +36,14 @@ describe('upcomingGroups', () => {
     expect(groups[0].entries[0]).toMatchObject({ title: 'bar', date: '2026-12-27' });
   });
 
-  it('lists an open todo with its own date under the title of its task', () => {
+  it('lists an open todo with its own date together with the title of its task', () => {
     const groups = upcomingGroups([item({
       title: 'Move',
       dueDate: '2027-03-01',
       todos: [todo('Boxes', '2026-12-31'), todo('Keys', null), todo('Van', '2027-02-01'), todo('Done', '2026-12-31', 'done')],
     })], today);
 
-    expect(titles(groups)).toEqual({ today: ['Move › Boxes'] });
+    expect(titles(groups)).toEqual({ today: ['Boxes'] });
+    expect(groups[0].entries[0].taskTitle).toBe('Move');
   });
 });

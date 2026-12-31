@@ -7,7 +7,7 @@ Projekt-Planer reminds you of upcoming dates in two ways: the bell inside the ap
 The bell is on the start page, in the header of a project, on **My tasks** and in the settings. Its number counts the open tasks and todos that are overdue, due today or due tomorrow.
 
 - A task is listed while it is not done. Its date is the one you set, else the last day (Sunday) of its bar.
-- A todo with its own date is listed separately, as **Task › Todo**.
+- A todo with its own date is listed separately under its own title, with its task and project below. Push messages name it **Task › Todo**.
 - Entries of today and tomorrow come first, then the overdue ones, the most recent first.
 
 A click on an entry opens its project, or **My tasks** for a personal task. The panel shows up to 20 entries; **Show all** leads to **My tasks**. The list is updated when you open the bell, switch pages or return to the window, and every 10 minutes.

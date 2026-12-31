@@ -28,7 +28,7 @@ test('should_list_upcoming_dates_and_open_their_project', async ({ page }) => {
 
   // Assert
   const entries = page.getByTestId('notification-entry');
-  await expect(entries).toHaveText([/Report › Draft.*Test Project/, /Taxes.*Persönlich/, /Report.*Test Project/]);
+  await expect(entries).toHaveText([/Draft.*Report · Test Project/, /Taxes.*Persönlich/, /Report.*Test Project/]);
   await entries.first().click();
   await expect(page).toHaveURL(/\/project\/e2e-test$/);
   await expect(page.getByTestId('notification-panel')).toBeHidden();

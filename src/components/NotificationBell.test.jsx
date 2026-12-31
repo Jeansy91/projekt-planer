@@ -55,6 +55,8 @@ describe('NotificationBell', () => {
     expect(screen.getByTestId('notification-bell').getAttribute('aria-label')).toBe('Notifications, 101 upcoming dates');
     await open();
     expect(entries()).toHaveLength(20);
+    // The group names all its entries, not only the shown ones
+    expect(screen.getByTestId('notification-group-count').textContent).toBe('101');
     expect(screen.getByTestId('notification-show-all').getAttribute('href')).toBe('/tasks');
 
     fireEvent.keyDown(document.body, { key: 'Escape' });
@@ -102,11 +104,11 @@ describe('NotificationBell', () => {
     loadMyTasks.mockResolvedValue(loaded([task('New year', 'personal-local', '2027-01-01')]));
     await act(async () => { render(tree(signedOut)); });
     await open();
-    expect(screen.getByRole('heading').textContent).toBe('Tomorrow');
+    expect(screen.getByRole('heading', { level: 3 }).textContent).toBe('Tomorrow');
 
     await act(async () => { await vi.advanceTimersByTimeAsync(2 * 60 * 1000); });
 
-    expect(screen.getByRole('heading').textContent).toBe('Today');
+    expect(screen.getByRole('heading', { level: 3 }).textContent).toBe('Today');
   });
 
   it('is hidden and loads nothing when switched off', async () => {
