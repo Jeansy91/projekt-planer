@@ -22,11 +22,13 @@ export const progress = (todos = []) => {
 export const isTaskDone = (task) =>
   task.todos?.length ? task.todos.every(todo => todo.status === 'done') : Boolean(task.done);
 
+/** The last day of a Task's bar. */
+export const barEndDate = (task) => toDateKey(addDays(new Date(task.startDate), task.duration * 7 - 1));
+
 // The explicit deadline, else the last day of the bar. Personal tasks have no bar.
 export const effectiveDueDate = (task) => {
   if (task.dueDate) return task.dueDate;
-  if (!task.startDate) return null;
-  return toDateKey(addDays(new Date(task.startDate), task.duration * 7 - 1));
+  return task.startDate ? barEndDate(task) : null;
 };
 
 /** Earliest due first, undated last. */

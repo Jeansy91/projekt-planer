@@ -1,7 +1,7 @@
 import { useCallback } from 'react';
 import { colors, STAGING_TASK_DURATION } from '../utils/constants';
 import { createTask } from '../utils/createTask';
-import { compactStagingRow, getStagingTasks, writeStartDates } from '../utils/staging';
+import { compactStagingRow, compactTeamStaging, getStagingTasks, writeStartDates } from '../utils/staging';
 import { getTeamTasks } from '../utils/taskFilters';
 
 export const useTaskActions = (setTasks, flushPending, commitDirect, getSnapshot) => {
@@ -45,8 +45,14 @@ export const useTaskActions = (setTasks, flushPending, commitDirect, getSnapshot
   }, [setTasks, flushPending, commitDirect, getSnapshot]);
 
   const updateTask = useCallback((id, updates) => {
-    setTasks(prev => prev.map(t => (t.id === id ? { ...t, ...updates } : t)));
-  }, [setTasks]);
+    setTasks(prev => {
+      const next = prev.map(t => (t.id === id ? { ...t, ...updates } : t));
+      // A new milestone is shorter, which leaves a gap in a Staging row
+      const task = updates.milestone && next.find(t => t.id === id);
+      const staged = task && !task.laneId && getSnapshot().teams.some(t => t.id === task.teamId && t.viewMode === 'swimlane');
+      return staged ? compactTeamStaging(next, task.teamId) : next;
+    });
+  }, [setTasks, getSnapshot]);
 
   const deleteTask = useCallback((id) => {
     flushPending();
@@ -67,19 +73,20 @@ export const useTaskActions = (setTasks, flushPending, commitDirect, getSnapshot
         getTeamTasks(currentTasks, teamId).reduce((max, t) => Math.max(max, t.position ?? 0), -1),
       ])
     );
-    const newIds = [];
+    const copyIds = new Map(toDuplicate.map(t => [t.id, crypto.randomUUID()]));
     const duplicates = toDuplicate.map((t) => {
-      const newId = crypto.randomUUID();
-      newIds.push(newId);
+      const newId = copyIds.get(t.id);
       const pos = (maxPosByTeam.get(t.teamId) ?? -1) + 1;
       maxPosByTeam.set(t.teamId, pos);
       const todos = (t.todos || []).map(todo => ({ ...todo, id: crypto.randomUUID() }));
-      return { ...t, id: newId, laneId: null, position: pos, todos };
+      // Predecessors that are duplicated along point to the copies
+      const dependsOn = (t.dependsOn ?? []).map(id => copyIds.get(id) ?? id);
+      return { ...t, id: newId, laneId: null, position: pos, todos, dependsOn };
     });
     const newTasks = [...currentTasks, ...duplicates];
     setTasks(newTasks);
     commitDirect(newTasks, teams);
-    return newIds;
+    return duplicates.map(t => t.id);
   }, [setTasks, flushPending, commitDirect, getSnapshot]);
 
   return { addTask, addStagingTask, updateTask, deleteTask, duplicateTasks };

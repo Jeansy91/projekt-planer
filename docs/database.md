@@ -46,6 +46,8 @@ Auto-populated on registration via trigger from `auth.users`.
 | `todos`                   | jsonb           | '[]'              | Array of `{id, title, status, dueDate}` |
 | `due_date`                | date            | NULL              | Explicit deadline               |
 | `done`                    | boolean         | false             | Completion of a task without todos |
+| `milestone`               | boolean         | false             | Marks a point; lasts one week   |
+| `depends_on`              | jsonb           | '[]'              | Ids of the predecessor tasks    |
 | `created_at / updated_at` | timestamptz     | now()             | Auto-update via trigger         |
 
 ### personal_tasks
@@ -151,6 +153,7 @@ Audit log for task and team changes. Written by the client SDK with debouncing. 
 | `20261208000001_security_hardening.sql`          | 2026-12-08 | Tightens RLS policies and RPCs                                                                    |
 | `20261223000001_task_planner.sql`                | 2026-12-23 | `todos`, `due_date`, `done` on tasks; table `personal_tasks` with owner-only RLS                  |
 | `20261231000002_push_reminders.sql`              | 2026-12-31 | Tables `push_config` and `push_subscriptions`, RPCs for Web Push reminders                        |
+| `20261231000003_milestones_dependencies.sql`     | 2026-12-31 | `milestone` and `depends_on` on tasks                                                             |
 
 ## Migration Workflow
 

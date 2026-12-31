@@ -37,7 +37,7 @@ export const fetchCloudTasks = async (userId) => {
   const [dbProjects, memberships, dbTasks, dbPersonal] = await Promise.all([
     selectAll('projects', 'id, title, owner_id'),
     selectMemberships(userId),
-    selectAll('tasks', 'id, project_id, title, start_date, duration, team_id, position, todos, due_date, done'),
+    selectAll('tasks', 'id, project_id, title, start_date, duration, team_id, position, todos, due_date, done, milestone'),
     selectAll('personal_tasks', 'id, title, due_date, done, todos'),
   ]);
 

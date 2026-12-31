@@ -22,6 +22,8 @@ import { loadHistory as loadHistoryFromDB } from './data/historyDB';
 import { DENSITY_LEVELS } from './utils/constants';
 import { compactTeamStaging } from './utils/staging';
 import { normalizeHistoryDates } from './utils/historyCore';
+import { buildCsv } from './utils/csvExport';
+import { downloadExport } from './utils/downloadExport';
 
 import ProjectHeader from './components/ProjectHeader';
 import SaveErrorBanner from './components/SaveErrorBanner';
@@ -29,6 +31,7 @@ import CalendarHeader from './components/CalendarHeader';
 import TaskGrid from './components/TaskGrid';
 import TaskDetailsPanel from './components/TaskDetailsPanel';
 import ProjectDialogs from './components/ProjectDialogs';
+import PrintPlan from './components/PrintPlan';
 import { DeleteConfirmDialog, AddTeamModal, TeamDetailModal, TaskOverviewModal } from './components/dialogs';
 import { Plus, GripVertical, Loader2 } from 'lucide-react';
 
@@ -100,6 +103,8 @@ const App = ({ auth, sbProject, theme, onThemeChange, isCloudAvailable, isCloudA
   const [showAddTeamModal, setShowAddTeamModal] = useState(false);
   const [showInfoModal, setShowInfoModal] = useState(false);
   const [showHistoryModal, setShowHistoryModal] = useState(false);
+  const [showExportDialog, setShowExportDialog] = useState(false);
+  const [printRequest, setPrintRequest] = useState(0); // 0: none, else a new number for every PDF export
   const [editingTeam, setEditingTeam] = useState(null);
   const [taskOverviewTeam, setTaskOverviewTeam] = useState(null);
   const [showAuthModal, setShowAuthModal] = useState(false);
@@ -323,11 +328,16 @@ const App = ({ auth, sbProject, theme, onThemeChange, isCloudAvailable, isCloudA
   };
 
   const handleDetailsUpdate = (id, updates) => {
-    // Todo, due date and done changes are one undo step each
-    const isTodoAction = 'todos' in updates || 'dueDate' in updates || 'done' in updates;
-    if (isTodoAction) flushPending();
+    // Todo, due date, done, milestone and predecessor changes are one undo step each
+    const isDiscreteAction = ['todos', 'dueDate', 'done', 'milestone', 'dependsOn'].some(key => key in updates);
+    if (isDiscreteAction) flushPending();
     updateTask(id, updates);
-    if (isTodoAction || 'notes' in updates) setTimeout(flushPending, 0);
+    if (isDiscreteAction || 'notes' in updates) setTimeout(flushPending, 0);
+  };
+
+  const handleSelectFromDetails = (id) => {
+    setSelectedTaskIds([id]);
+    setEditingTaskId(id);
   };
 
   const handleToggleCollapse = (groupId) => {
@@ -382,8 +392,24 @@ const App = ({ auth, sbProject, theme, onThemeChange, isCloudAvailable, isCloudA
     cancelDelete();
   };
 
-  // ── Export with optional history ──────────────────────────────────────
-  const handleExportRequest = () => {
+  // ── Export ────────────────────────────────────────────────────────────
+  const handlePdfExport = () => {
+    setShowExportDialog(false);
+    setPrintRequest(prev => prev + 1);
+  };
+
+  // Stable: PrintPlan prints once per mount and depends on it
+  const handlePrinted = useCallback(() => setPrintRequest(0), []);
+
+  const handleCsvExport = () => {
+    setShowExportDialog(false);
+    const csv = buildCsv({ tasks, teams, t, language: i18n.language });
+    downloadExport(projectTitle, 'csv', csv, 'text/csv;charset=utf-8');
+  };
+
+  // JSON can carry the history, which is asked for first
+  const handleJsonExport = () => {
+    setShowExportDialog(false);
     if (history.length > 0) {
       setPendingHistoryAction('export');
     } else {
@@ -475,7 +501,7 @@ const App = ({ auth, sbProject, theme, onThemeChange, isCloudAvailable, isCloudA
         fileHandle={fileHandle} saveStatus={saveStatus} projectId={projectId}
         onHome={() => navigate('/')}
         onMyTasks={() => navigate('/tasks')}
-        onExport={handleExportRequest} onInfo={() => setShowInfoModal(true)} onHistory={() => {
+        onExport={() => setShowExportDialog(true)} onInfo={() => setShowInfoModal(true)} onHistory={() => {
           if (storageType === 'cloud' && sbProject) {
             sbProject.loadHistory(projectId).then(h => { setHistory(h || []); setShowHistoryModal(true); }).catch(() => setShowHistoryModal(true));
           } else {
@@ -545,6 +571,7 @@ const App = ({ auth, sbProject, theme, onThemeChange, isCloudAvailable, isCloudA
 
               <TaskGrid
                 groups={groups}
+                tasks={tasks}
                 viewStartDate={viewStartDate} dragState={dragState} dragStartedRef={dragStartedRef}
                 dragPreview={dragPreview} hoverTarget={hoverTarget} getEffectiveTasks={getEffectiveTasks}
                 containerWidth={containerWidth} selectedTaskIds={selectedTaskIds} weeksShown={visibleWeeks}
@@ -588,7 +615,7 @@ const App = ({ auth, sbProject, theme, onThemeChange, isCloudAvailable, isCloudA
             <div className="fixed inset-0 z-50 flex flex-col" role="dialog" aria-modal="true">
               <div className="absolute inset-0 bg-black/40" onClick={() => setEditingTaskId(null)} />
               <div className="absolute inset-x-0 bottom-0 top-16 flex flex-col animate-in slide-in-from-bottom-4 duration-200">
-                <TaskDetailsPanel task={selectedTask} teams={teams} onUpdate={handleDetailsUpdate}
+                <TaskDetailsPanel task={selectedTask} tasks={tasks} teams={teams} onSelectTask={handleSelectFromDetails} onUpdate={handleDetailsUpdate}
                   onDelete={requestDeleteTask} onClose={() => setEditingTaskId(null)}
                   showColorPicker={showColorPicker} onToggleColorPicker={setShowColorPicker} colorPickerRef={colorPickerRef}
                   width={undefined} canEdit={canEdit} />
@@ -603,7 +630,7 @@ const App = ({ auth, sbProject, theme, onThemeChange, isCloudAvailable, isCloudA
               >
                 <GripVertical size={14} className="text-slate-300 dark:text-slate-600 hover:text-blue-400 transition-colors" />
               </div>
-              <TaskDetailsPanel task={selectedTask} teams={teams} onUpdate={handleDetailsUpdate}
+              <TaskDetailsPanel task={selectedTask} tasks={tasks} teams={teams} onSelectTask={handleSelectFromDetails} onUpdate={handleDetailsUpdate}
                 onDelete={requestDeleteTask} onClose={() => setEditingTaskId(null)}
                 showColorPicker={showColorPicker} onToggleColorPicker={setShowColorPicker} colorPickerRef={colorPickerRef}
                 width={detailsPanelWidth} canEdit={canEdit} />
@@ -616,9 +643,14 @@ const App = ({ auth, sbProject, theme, onThemeChange, isCloudAvailable, isCloudA
         cloudOwnerId={cloudOwnerId} isConverting={isConverting} onSignOut={handleSignOut}
         info={{ show: showInfoModal, onClose: () => setShowInfoModal(false) }}
         historyLog={{ show: showHistoryModal, onClose: () => setShowHistoryModal(false) }}
+        exportChoice={{ show: showExportDialog, onClose: () => setShowExportDialog(false), hasTasks: tasks.length > 0, onPdf: handlePdfExport, onCsv: handleCsvExport, onJson: handleJsonExport }}
         includeHistory={{ show: !!pendingHistoryAction, onClose: () => setPendingHistoryAction(null), onConfirm: handleHistoryDialogConfirm }}
         account={{ show: showAuthModal, onClose: () => setShowAuthModal(false) }}
         share={{ show: showShareModal, onClose: () => setShowShareModal(false) }} />
+
+      {printRequest > 0 && (
+        <PrintPlan key={printRequest} title={projectTitle} tasks={tasks} teams={teams} onDone={handlePrinted} />
+      )}
     </div>
   );
 };

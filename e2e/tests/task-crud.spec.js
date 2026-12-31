@@ -32,7 +32,8 @@ test('should_create_multiple_tasks_when_added_sequentially', async ({ page }) =>
   await expect(taskElements).toHaveCount(3);
 
   for (const title of titles) {
-    await expect(page.locator(`text="${title}"`)).toBeVisible();
+    // Scoped: the predecessor picker of the details panel lists the other titles too
+    await expect(page.getByTestId('calendar-grid').getByText(title)).toBeVisible();
   }
 });
 

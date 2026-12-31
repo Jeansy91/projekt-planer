@@ -7,5 +7,7 @@ export const createTask = (fields) => ({
   todos: [],
   dueDate: null,
   done: false,
+  milestone: false,
+  dependsOn: [],
   ...fields,
 });

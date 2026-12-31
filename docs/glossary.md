@@ -7,8 +7,15 @@ An interactive project planner with a Gantt chart and swimlane view. Users place
 ### Domain
 
 **Task**:
-A scheduled unit of work with a title, start date, duration in weeks, optional notes, color, and assignment to a Team and Lane.
+A scheduled unit of work with a title, start date, duration in weeks, optional notes, color, and assignment to a Team and Lane. It may be a **Milestone** and may have **Dependencies**.
 _Avoid_: Item, card, ticket.
+
+**Milestone**:
+A Task with `milestone: true`. It marks a point, so it occupies exactly one week (`duration` 1) and cannot be resized. It keeps title, notes, Team, Lane, Due date, Todos and done state like any Task.
+
+**Dependency**:
+A finish-to-start link, stored as `dependsOn` on the successor Task: the ids of its predecessors in the same Project. It is in **conflict** when the successor starts before the last week of the predecessor has ended. The app shows conflicts, it never moves Tasks by itself. Ids of deleted Tasks may remain and are ignored when reading, so that Undo of the delete restores the link; only opening or importing a Project removes unknown ids.
+_Avoid_: Link, relation, blocker.
 
 **Todo**:
 A subtask of a Task or Personal task with title, status (`open`, `in_progress`, `done`) and optional due date. A Task with Todos is done exactly when all of them are done.

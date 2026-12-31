@@ -9,4 +9,5 @@ export { AuthModal } from './auth';
 export { ShareProjectModal } from './share';
 export { default as PasswordConfirmModal } from './PasswordConfirmModal';
 export { default as HistoryModal } from './HistoryModal';
+export { default as ExportDialog } from './ExportDialog';
 export { default as IncludeHistoryDialog } from './IncludeHistoryDialog';

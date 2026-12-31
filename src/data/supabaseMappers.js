@@ -14,6 +14,8 @@ export const fromDbTask = (row) => ({
   todos: row.todos || [],
   dueDate: row.due_date ?? null,
   done: Boolean(row.done),
+  milestone: Boolean(row.milestone),
+  dependsOn: row.depends_on || [],
 });
 
 /** Map a local Task to its row, without `project_id`. */
@@ -30,6 +32,8 @@ export const toDbTask = (task) => ({
   todos: task.todos || [],
   due_date: task.dueDate || null,
   done: Boolean(task.done),
+  milestone: Boolean(task.milestone),
+  depends_on: task.dependsOn || [],
 });
 
 // Postgres leaves large unchanged values out of a change event. Dropping those
@@ -38,6 +42,7 @@ export const fromDbTaskChange = (row) => {
   const task = fromDbTask(row);
   if (!('notes' in row)) delete task.notes;
   if (!('todos' in row)) delete task.todos;
+  if (!('depends_on' in row)) delete task.dependsOn;
   return task;
 };
 

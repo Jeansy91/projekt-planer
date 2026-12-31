@@ -15,7 +15,7 @@ vi.mock('./components/TaskGrid', () => ({ default: () => null }));
 vi.mock('./components/TaskDetailsPanel', () => ({ default: () => null }));
 vi.mock('./components/dialogs', () => Object.fromEntries(
   ['DeleteConfirmDialog', 'AddTeamModal', 'TeamDetailModal', 'TaskOverviewModal', 'InfoModal',
-    'HistoryModal', 'IncludeHistoryDialog', 'AuthModal', 'ShareProjectModal'].map(name => [name, () => null])));
+    'HistoryModal', 'ExportDialog', 'IncludeHistoryDialog', 'AuthModal', 'ShareProjectModal'].map(name => [name, () => null])));
 
 const renderApp = (uploadProject) => {
   Object.assign(store, {
@@ -190,11 +190,11 @@ describe('App convert to cloud', () => {
     ]);
     const tasks = store.setTasks.mock.calls[0][0]([
       { id: 'a', title: 'A', teamId: 't1', laneId: 'l1' },
-      { id: 'kept', teamId: null, laneId: null },
+      { id: 'kept', teamId: null, laneId: null, dependsOn: ['a', 'gone'] },
     ]);
     expect(tasks).toEqual([
       { id: 'A', title: 'A', teamId: 'T1', laneId: 'L1' },
-      { id: 'kept', teamId: null, laneId: null },
+      { id: 'kept', teamId: null, laneId: null, dependsOn: ['A', 'gone'] },
     ]);
     // The new ids are no edit of the user
     expect(store.suppressDetection.mock.invocationCallOrder[0]).toBeLessThan(store.setTeams.mock.invocationCallOrder[0]);

@@ -40,17 +40,17 @@ vi.mock('../data/supabase', () => ({
 const fullTask = {
   id: 'task', title: 'T', startDate: '2026-01-05T00:00:00.000Z', duration: 3, color: 'red',
   teamId: 'team', laneId: 'lane', notes: 'N', position: 4, todos: [{ id: 'todo' }],
-  dueDate: '2026-02-01', done: true, unknown: 'dropped',
+  dueDate: '2026-02-01', done: true, milestone: true, dependsOn: ['bare-task'], unknown: 'dropped',
 };
 const bareTask = { id: 'bare-task' };
 
 const fullRow = {
   title: 'T', start_date: '2026-01-05T00:00:00.000Z', duration: 3, color: 'red',
-  notes: 'N', position: 4, todos: [{ id: 'todo' }], due_date: '2026-02-01', done: true,
+  notes: 'N', position: 4, todos: [{ id: 'todo' }], due_date: '2026-02-01', done: true, milestone: true, depends_on: ['bare-task'],
 };
 const bareRow = {
   title: undefined, start_date: undefined, duration: undefined, color: undefined,
-  team_id: null, lane_id: null, notes: '', position: 0, todos: [], due_date: null, done: false,
+  team_id: null, lane_id: null, notes: '', position: 0, todos: [], due_date: null, done: false, milestone: false, depends_on: [],
 };
 
 const fullTeam = { id: 'team', name: 'A', color: 'red', icon: 'star', viewMode: 'list', collapsed: true, position: 9 };
@@ -134,7 +134,7 @@ describe('useSupabaseProject row payloads', () => {
         { id: 'uuid-4', team_id: 'uuid-1', name: undefined, position: 1 },
       ]],
       ['insert', 'tasks', [
-        { ...fullRow, id: 'uuid-5', project_id: 'project', team_id: 'uuid-1', lane_id: 'uuid-3' },
+        { ...fullRow, id: 'uuid-5', project_id: 'project', team_id: 'uuid-1', lane_id: 'uuid-3', depends_on: ['uuid-6'] },
         { ...bareRow, id: 'uuid-6', project_id: 'project' },
       ]],
     ]);

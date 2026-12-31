@@ -10,7 +10,7 @@ Projekt-Planer is an interactive project planner with a Gantt chart and a swimla
 - [Teams](teams.md): create, rename, reorder and collapse teams
 - [Zoom & density](zoom-density.md): visible time range and row height
 - [Undo / redo](undo-redo.md): history and activity log
-- [Import / export](import-export.md): JSON files and the File System mode
+- [Import / export](import-export.md): PDF, CSV and JSON export, JSON import and the File System mode
 - [Collaboration](collaboration.md): cloud projects, invitations and roles
 - [Settings](settings.md): profile, theme, security and account
 - [Shortcuts](shortcuts.md): keyboard shortcuts and mouse gestures

@@ -59,6 +59,7 @@ export const useCloudConversion = ({
       id: idMap.get(t.id) || t.id,
       teamId: idMap.get(t.teamId) || t.teamId,
       laneId: idMap.get(t.laneId) || t.laneId,
+      ...(t.dependsOn && { dependsOn: t.dependsOn.map(id => idMap.get(id) || id) }),
     })));
 
     setProjectId(project.id);

@@ -16,6 +16,7 @@ export const toItem = (task, { source, projectId = null, projectName = null, can
   todos: task.todos ?? [],
   dueDate: task.dueDate ?? null,
   done: Boolean(task.done),
+  milestone: Boolean(task.milestone),
   startDate: task.startDate ?? null,
   duration: task.duration ?? null,
   teamId: task.teamId ?? null,

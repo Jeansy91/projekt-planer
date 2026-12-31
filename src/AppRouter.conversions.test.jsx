@@ -30,7 +30,7 @@ vi.mock('./components/TaskGrid', () => ({ default: () => null }));
 vi.mock('./components/TaskDetailsPanel', () => ({ default: () => null }));
 vi.mock('./components/dialogs', () => Object.fromEntries(
   ['DeleteConfirmDialog', 'AddTeamModal', 'TeamDetailModal', 'TaskOverviewModal', 'InfoModal',
-    'HistoryModal', 'IncludeHistoryDialog', 'AuthModal', 'ShareProjectModal', 'NewProjectDialog'].map(name => [name, () => null])));
+    'HistoryModal', 'ExportDialog', 'IncludeHistoryDialog', 'AuthModal', 'ShareProjectModal', 'NewProjectDialog'].map(name => [name, () => null])));
 
 const Probe = () => {
   Object.assign(router, { navigate: useNavigate(), path: useLocation().pathname });

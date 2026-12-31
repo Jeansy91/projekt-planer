@@ -1,4 +1,4 @@
-import { ChevronRight } from 'lucide-react';
+import { ChevronRight, Diamond } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import TodoList from '../TodoList';
 import { effectiveDueDate, isTaskDone, nextOpenTodo, progress } from '../../utils/todoUtils';
@@ -27,7 +27,10 @@ const TaskRow = ({ item, color, isOpen, isSelected, onToggle, onSelect, onUpdate
           <ChevronRight size={16} strokeWidth={2.5} className={`transition-transform ${isOpen ? 'rotate-90' : ''}`} aria-hidden="true" />
         </button>
         <button type="button" data-testid="row-select" aria-current={isSelected || undefined} onClick={onSelect} className="flex-1 min-w-0 py-1 text-left rounded-lg">
-          <span className={`block text-sm font-semibold break-words ${finished ? 'line-through text-slate-500 dark:text-slate-400' : 'text-slate-800 dark:text-slate-100'}`}>{item.title}</span>
+          <span className={`block text-sm font-semibold break-words ${finished ? 'line-through text-slate-500 dark:text-slate-400' : 'text-slate-800 dark:text-slate-100'}`}>
+            {item.milestone && <Diamond size={12} className="inline mr-1 -mt-0.5 fill-current" role="img" aria-label={t('milestones.label')} />}
+            {item.title}
+          </span>
           <span className="flex flex-wrap items-center gap-x-2 text-xs text-slate-600 dark:text-slate-400">
             <span className="inline-flex items-center gap-1.5">
               <span className={`w-2 h-2 rounded-sm bg-${color}-500`} aria-hidden="true" />

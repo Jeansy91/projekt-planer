@@ -189,3 +189,20 @@ describe('applyChange with a repacked Staging row', () => {
     expect(row(result.tasks)).toEqual([['b', 4]]);
   });
 });
+
+describe('applyChange with milestones and predecessors', () => {
+  const before = state([task('a', { duration: 3 }), task('b')]);
+  const after = state([task('a', { duration: 1, milestone: true }), task('b', { dependsOn: ['a'] })]);
+
+  it('should_undo_and_redo_both_fields', () => {
+    expect(undo(after, before, after).tasks).toMatchObject([{ duration: 3 }, {}]);
+    expect(undo(after, before, after).tasks[0].milestone).toBeFalsy();
+    expect(redo(before, before, after).tasks).toMatchObject([{ duration: 1, milestone: true }, { dependsOn: ['a'] }]);
+  });
+
+  it('should_keep_a_redone_milestone_at_one_week_when_others_have_resized_the_task', () => {
+    const current = state([task('a', { duration: 5 }), task('b')]);
+
+    expect(redo(current, before, after).tasks[0]).toMatchObject({ milestone: true, duration: 1 });
+  });
+});

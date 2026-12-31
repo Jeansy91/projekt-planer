@@ -214,7 +214,8 @@ const computeMovedTasks = (allTasks, op) => {
 
   for (const init of op.initialStates) {
     const orig = allTasks.find(t => t.id === init.id);
-    if (!orig) continue;
+    // A milestone marks a point: it moves but is never resized
+    if (!orig || (orig.milestone && op.type !== 'move')) continue;
 
     if (op.type === 'move') {
       const startDate = blockHorizontal
@@ -235,7 +236,7 @@ const computeMovedTasks = (allTasks, op) => {
 
 // Apply resize-specific collision/clamp to a single source container.
 const applyResizeCollisions = (tasks, op) => {
-  const draggedId = op.taskIds[0];
+  const draggedId = op.taskIds.find(id => tasks.some(t => t.id === id && !t.milestone));
   if (op.sourceContainer.kind === 'gantt') return tasks;
 
   if (op.sourceContainer.kind === 'staging') return compactTeamStaging(tasks, op.sourceContainer.teamId);

@@ -2,6 +2,8 @@ import { useState, useCallback, useEffect, useRef } from 'react';
 import { ChevronRight, ChevronUp, ChevronDown, Trash2, GripVertical, Plus, GanttChart, Waves, Pencil } from 'lucide-react';
 import SwimlaneView from './SwimlaneView';
 import TaskBarContent from './TaskBarContent';
+import MilestoneMarker from './MilestoneMarker';
+import DependencyLines from './DependencyLines';
 import { useTranslation } from 'react-i18next';
 import { TASK_INSET, taskBarStyle, taskBarTextClass } from '../utils/constants';
 import { sortByPosition } from '../utils/taskFilters';
@@ -10,6 +12,7 @@ import { getTeamIcon } from './dialogs/TeamDetailModal';
 
 const TaskGrid = ({
   groups,
+  tasks,
   viewStartDate,
   dragState,
   dragStartedRef,
@@ -149,6 +152,10 @@ const TaskGrid = ({
 
   return (
     <div className="relative pt-2 select-none">
+      {/* Hidden while dragging: the rows show a preview then. First, to lie behind the bars */}
+      {!(dragState && dragStartedRef.current) && (
+        <DependencyLines tasks={tasks} viewStartDate={viewStartDate} weeksShown={weeksShown} innerWidth={totalContainerWidth} rowHeight={rowHeight} rowGap={rowGap} selectedTaskIds={selectedTaskIds} />
+      )}
       {groups.map((group, gIdx) => {
         const draggingIds = dragState?.taskIds || [];
         let groupTasks = sortByPosition(getEffectiveTasks({ kind: 'gantt', teamId: group.id ?? null }));
@@ -301,7 +308,7 @@ const TaskGrid = ({
 
                   return (
                     <div key={task.id} data-task-row={task.id} style={rowStyle}>
-                      {leftPx < 0 && (
+                      {leftPx < 0 && !task.milestone && (
                         <div className="absolute left-0 top-0 h-full flex items-center overflow-hidden pointer-events-none" style={{ zIndex: 5, width: `${previewBoxWidth}px`, minWidth: 0 }}>
                           <span
                             className={`${taskBarTextClass(task.color)} text-[11px] font-bold select-none`}
@@ -314,18 +321,23 @@ const TaskGrid = ({
                       <div
                         data-task-id={task.id}
                         aria-selected={isSelected}
-                        className={`absolute h-full rounded-lg task-bar hover:brightness-105 text-[11px] font-bold shadow-sm transition-shadow ${taskBarTextClass(task.color)} ${isSelected ? `${canEdit ? 'cursor-grabbing' : 'cursor-default'} outline-2 outline-offset-1 outline-slate-400` : canEdit ? 'cursor-grab' : 'cursor-default'}`}
+                        className={`absolute h-full rounded-lg text-[11px] font-bold ${task.milestone ? '' : `task-bar hover:brightness-105 shadow-sm transition-shadow ${taskBarTextClass(task.color)}`} ${isSelected ? `${canEdit ? 'cursor-grabbing' : 'cursor-default'} outline-2 outline-offset-1 outline-slate-400` : canEdit ? 'cursor-grab' : 'cursor-default'}`}
                         style={{ ...taskBarStyle(task.color), left: `${leftPx + TASK_INSET}px`, width: `${widthPx - TASK_INSET * 2}px`, top: 0, transition: dragState ? 'none' : 'all 0.2s cubic-bezier(0.4, 0, 0.2, 1)' }}
                         onMouseDown={(e) => onMouseDown(e, task, 'move')}
                         onTouchStart={(e) => onTouchStart?.(e, task, 'move')}
                         onClick={(e) => onTaskClick(e, task.id)}
                       >
-                        <div className="flex items-center w-full h-full relative rounded-lg px-2 overflow-hidden">
-                          <GripVertical size={12} className={`relative mr-1 shrink-0 ${canEdit ? 'opacity-30 dark:opacity-60' : 'opacity-0'}`} />
-                          {canEdit ? <div className="absolute left-0 w-2 h-full cursor-ew-resize hover:bg-white/20 z-10" onMouseDown={(e) => onResizeLeft(e, task)} onTouchStart={(e) => onResizeTouchLeft?.(e, task)} /> : null}
-                          <TaskBarContent task={task} title={leftPx < 0 ? '' : task.title} lineHeight={`${rowHeight}px`} />
-                          {canEdit ? <div className="absolute right-0 w-2 h-full cursor-ew-resize hover:bg-white/20 z-10" onMouseDown={(e) => onResizeRight(e, task)} onTouchStart={(e) => onResizeTouchRight?.(e, task)} /> : null}
-                        </div>
+                        {task.milestone ? (
+                          // A milestone whose week lies left of the grid has no title
+                          <MilestoneMarker task={task} width={widthPx - TASK_INSET * 2} rowHeight={rowHeight} showTitle={leftPx > -widthPx / 2} />
+                        ) : (
+                          <div className="flex items-center w-full h-full relative rounded-lg px-2 overflow-hidden">
+                            <GripVertical size={12} className={`relative mr-1 shrink-0 ${canEdit ? 'opacity-30 dark:opacity-60' : 'opacity-0'}`} />
+                            {canEdit ? <div className="absolute left-0 w-2 h-full cursor-ew-resize hover:bg-white/20 z-10" onMouseDown={(e) => onResizeLeft(e, task)} onTouchStart={(e) => onResizeTouchLeft?.(e, task)} /> : null}
+                            <TaskBarContent task={task} title={leftPx < 0 ? '' : task.title} lineHeight={`${rowHeight}px`} />
+                            {canEdit ? <div className="absolute right-0 w-2 h-full cursor-ew-resize hover:bg-white/20 z-10" onMouseDown={(e) => onResizeRight(e, task)} onTouchStart={(e) => onResizeTouchRight?.(e, task)} /> : null}
+                          </div>
+                        )}
                       </div>
                     </div>
                   );

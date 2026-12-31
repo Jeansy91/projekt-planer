@@ -16,6 +16,8 @@ Switch between **By due date** (Overdue, This week, Next week, Later, No due dat
 
 The due date of a task is the date you set. A project task without its own date is due on the last day (Sunday) of its bar in the schedule.
 
+A diamond in front of a title marks a [milestone](gantt.md#milestones).
+
 ## Planning a task
 
 Enter a title, choose **Personal** or a project you can edit, optionally pick a date and press Enter or **Add**. A project task gets a bar of one week, without team, in the week of the date (without a date: in the current week).

@@ -6,12 +6,15 @@ import DateInput from './DateInput';
 import TaskProgress from './TaskProgress';
 import TodoList from './TodoList';
 import DoneToggle from './DoneToggle';
+import TaskDependencies from './TaskDependencies';
 import { effectiveDueDate, progress } from '../utils/todoUtils';
 import { parseDateKey, dateLocale } from '../utils/dateUtils';
 
 const TaskDetailsPanel = ({
   task,
+  tasks,
   teams,
+  onSelectTask,
   onUpdate,
   onDelete,
   onClose,
@@ -104,6 +107,19 @@ const TaskDetailsPanel = ({
           </div>
         </div>
 
+        <label className="shrink-0 flex items-center gap-2 text-xs font-bold text-slate-600 dark:text-slate-300">
+          <input
+            type="checkbox"
+            role="switch"
+            data-testid="milestone-toggle"
+            checked={Boolean(task.milestone)}
+            onChange={(e) => onUpdate(task.id, e.target.checked ? { milestone: true, duration: 1 } : { milestone: false })}
+            disabled={!canEdit}
+            className="w-4 h-4 accent-blue-600"
+          />
+          {t('milestones.label')}
+        </label>
+
         <div className="shrink-0">
           <label className="text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase block mb-2 tracking-wider">{t('details.labels.team')}</label>
           <div className="text-[11px] font-bold text-slate-600 dark:text-slate-300 bg-slate-50 dark:bg-slate-700 p-2.5 rounded-lg border border-slate-100 dark:border-slate-600 flex items-center gap-2">
@@ -132,6 +148,8 @@ const TaskDetailsPanel = ({
             <DoneToggle done={Boolean(task.done)} onToggle={() => onUpdate(task.id, { done: !task.done })} canEdit={canEdit} />
           )}
         </div>
+
+        <TaskDependencies task={task} tasks={tasks} teams={teams} onUpdate={onUpdate} onSelect={onSelectTask} canEdit={canEdit} />
 
         <div className="flex-1 flex flex-col" data-testid="task-notes-wrapper">
           <label className="text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase block mb-2 tracking-wider">{t('details.labels.notes')}</label>

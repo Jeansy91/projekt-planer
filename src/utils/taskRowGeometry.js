@@ -25,3 +25,6 @@ export const taskBoxPx = ({ task, viewStartDate, weeksShown, innerWidth }) => {
 // Convenience: true when the box is entirely off-screen to the left or right.
 export const isTaskBoxOffScreen = ({ leftPx, widthPx }, innerWidth) =>
   leftPx > innerWidth || leftPx + widthPx < 0;
+
+/** Edge length of the diamond of a milestone, which has to fit its row and about its week. */
+export const milestoneSize = (rowHeight, weekWidth) => Math.max(10, Math.min(rowHeight - 6, weekWidth));

@@ -4,7 +4,7 @@ import { createTask } from './createTask';
 describe('createTask', () => {
   it('returns an id and the default values', () => {
     expect(createTask()).toStrictEqual({
-      id: expect.any(String), teamId: null, laneId: null, notes: '', todos: [], dueDate: null, done: false,
+      id: expect.any(String), teamId: null, laneId: null, notes: '', todos: [], dueDate: null, done: false, milestone: false, dependsOn: [],
     });
   });
 
