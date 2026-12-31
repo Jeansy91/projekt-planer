@@ -32,6 +32,8 @@ const readGateway = (env) => {
     databaseUrl: env.DATABASE_URL,
     // Without the folder, uploads of profile pictures are refused
     avatarsDir: env.AVATARS_DIR || null,
+    // The volume of the former storage service, to take its pictures over
+    oldStorageDir: env.OLD_STORAGE_DIR || null,
     // Invitation mails; without host and sender they are refused
     smtp: {
       host: env.SMTP_HOSTNAME,

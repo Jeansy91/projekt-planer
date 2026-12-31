@@ -52,10 +52,14 @@ services:
       SMTP_FROM: ${SMTP_FROM}
       PROJEKT_PLANER_URL: ${PROJEKT_PLANER_URL}
       AVATARS_DIR: /avatars
+      # Pictures of the former storage service are taken over from here
+      OLD_STORAGE_DIR: /old-storage
     volumes:
       # Profile pictures. AVATARS_DIR in .env can name a folder of its own on
       # the host instead, as an absolute path or starting with ./
       - ${AVATARS_DIR:-avatars}:/avatars
+      # Read only; stays empty on a new installation
+      - storage-data:/old-storage:ro
 
   db:
     image: supabase/postgres:17.12.0.002

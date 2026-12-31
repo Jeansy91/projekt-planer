@@ -46,6 +46,7 @@ describe('config', () => {
   });
 
   it('reads the folder of the profile pictures', () => {
+    expect(readConfig({ ...complete, OLD_STORAGE_DIR: '/old-storage' }).gateway.oldStorageDir).toBe('/old-storage');
     expect(readConfig(complete).gateway.avatarsDir).toBeNull();
     expect(readConfig({ ...complete, AVATARS_DIR: '/avatars' }).gateway.avatarsDir).toBe('/avatars');
   });

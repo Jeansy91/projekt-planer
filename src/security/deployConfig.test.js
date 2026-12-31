@@ -72,6 +72,8 @@ describe('self-hosted placeholder secret guard (CF-4)', () => {
     expect(compose).toContain('- ${AVATARS_DIR:-avatars}:/avatars\n');
     expect(read('Dockerfile')).toContain('mkdir /avatars && chown node:node /avatars');
     expect(read('docker/entrypoint.sh')).toContain('chown -R node:node "$AVATARS_DIR"');
+    // The pictures of earlier versions are only read
+    expect(compose).toContain('- storage-data:/old-storage:ro\n');
   });
 
   it('refuses the placeholders of the example file', () => {
