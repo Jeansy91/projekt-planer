@@ -25,6 +25,13 @@ begin
   if tg_table_name = 'project_members' then
     v_project := r.project_id;
     v_user := r.user_id;
+    -- A membership given to someone else, or to another project, ends the former
+    if tg_op = 'UPDATE' then
+      if old.user_id is distinct from new.user_id or old.project_id is distinct from new.project_id then
+        perform pg_catalog.pg_notify('live_changes', pg_catalog.json_build_object(
+          't', tg_table_name, 'o', 'DELETE', 'p', old.project_id, 'i', null, 'u', old.user_id)::text);
+      end if;
+    end if;
   elsif tg_table_name = 'projects' then
     v_project := r.id;
     v_id := r.id;

@@ -161,6 +161,9 @@ export const createHub = ({ database, jwtSecret, limits = LIMITS }) => {
     rooms.set(conn.projectId, room);
     room.members.add(conn);
     conn.joining = true;
+    // A batch being read does not know this connection. What still waits for
+    // the next one will reach it.
+    conn.missed = Boolean(room.flushing);
 
     const visible = await limited(() => readChanges(database, claims, conn.projectId));
     if (!visible) return close(conn, CLOSE.forbidden);
@@ -178,7 +181,13 @@ export const createHub = ({ database, jwtSecret, limits = LIMITS }) => {
   const renew = (conn, { token }) => {
     const claims = claimsOf(token);
     if (!claims || claims.sub !== conn.userId) return close(conn, CLOSE.unauthorized);
-    return expireWith(conn, claims);
+    expireWith(conn, claims);
+    // About once an hour, in case the event of a removal was missed
+    if (!conn.checking) {
+      conn.checking = true;
+      checkAccess(conn.projectId, conn.userId).finally(() => { conn.checking = false; });
+    }
+    return undefined;
   };
 
   const refreshProfile = async (conn) => {
@@ -356,7 +365,8 @@ export const createHub = ({ database, jwtSecret, limits = LIMITS }) => {
     }
     if (table === 'projects') {
       if (event === 'DELETE') {
-        [...room.members].forEach((conn) => close(conn, CLOSE.deleted));
+        // One still being checked may have no right to know that it existed
+        [...room.members].forEach((conn) => close(conn, conn.joining ? CLOSE.forbidden : CLOSE.deleted));
         return;
       }
       // A new owner: the former one may have lost access

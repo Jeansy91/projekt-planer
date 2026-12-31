@@ -111,6 +111,12 @@ describe('the triggers', () => {
       [P2, K2], [`tasks DELETE ${P1} ${K2}`, `tasks INSERT ${P2} ${K2}`]],
     ['a removed member', 'delete from public.project_members where project_id = $1 and user_id = $2', [P1, me('editor')],
       [`project_members DELETE ${P1} ${me('editor')}`]],
+    ['a membership given to someone else', 'update public.project_members set user_id = $1 where user_id = $2',
+      [me('stranger'), me('editor')],
+      [`project_members DELETE ${P1} ${me('editor')}`, `project_members UPDATE ${P1} ${me('stranger')}`]],
+    ['a membership moved to another project', 'update public.project_members set project_id = $1 where user_id = $2',
+      [P2, me('editor')],
+      [`project_members DELETE ${P1} ${me('editor')}`, `project_members UPDATE ${P2} ${me('editor')}`]],
   ])('announce %s', async (_name, sql, values, expected) => {
     expect(await announced(sql, values)).toEqual(expected.sort());
   });
@@ -246,6 +252,32 @@ describe('the end of access', () => {
     expect(await removed.closed).toBe(4003);
   });
 
+  it.each([
+    ['given to someone else', 'update public.project_members set user_id = $1 where user_id = $2', () => [me('stranger'), me('editor')]],
+    ['moved to another project', 'update public.project_members set project_id = $1 where user_id = $2', () => [P2, me('editor')]],
+  ])('closes when the membership is %s', async (_name, sql, values) => {
+    const client = await join('editor');
+    await admin.query(sql, values());
+    expect(await client.closed).toBe(4003);
+  });
+
+  it('checks the access again with a new token, in case an event was missed', async () => {
+    const client = await join('editor');
+    const staying = await join('viewer');
+    await admin.query('alter table public.project_members disable trigger project_members_live');
+    try {
+      await admin.query('delete from public.project_members where user_id = $1', [me('editor')]);
+    } finally {
+      await admin.query('alter table public.project_members enable trigger project_members_live');
+    }
+    await pause();
+    expect(client.code).toBeNull();
+    staying.send({ type: 'token', token: tokenOf('viewer') });
+    client.send({ type: 'token', token: tokenOf('editor') });
+    expect(await client.closed).toBe(4003);
+    expect(staying.code).toBeNull();
+  });
+
   it('keeps the connection over a new role and a transfer of the project', async () => {
     const [owner, editor] = [await join('owner'), await join('editor')];
     await admin.query("update public.project_members set role = 'viewer' where user_id = $1", [me('editor')]);
@@ -282,6 +314,60 @@ describe('the end of access', () => {
     const client = await join('editor');
     client.send({ type: 'token', token });
     expect(await client.closed).toBe(4001);
+  });
+});
+
+describe('while something is being read', () => {
+  // A notification of another connection, as the lock is held by a transaction
+  const notify = async (change) => {
+    const other = await createAdmin();
+    await other.query('select pg_notify($1, $2)', [CHANNEL, JSON.stringify(change)]);
+    await other.end();
+  };
+  const locked = async (table, work) => {
+    await admin.query('begin');
+    await admin.query(`lock table public.${table} in access exclusive mode`);
+    try {
+      await work();
+    } finally {
+      await admin.query('rollback');
+    }
+  };
+  const waitingForLock = async () => {
+    const watcher = await createAdmin();
+    await until(async () => expect((await watcher.query(
+      "select 1 from pg_stat_activity where usename = 'authenticator' and wait_event_type = 'Lock'")).rows).toHaveLength(1));
+    await watcher.end();
+  };
+
+  it('a deleted project is no news to a connection still being checked', async () => {
+    const client = await open();
+    await locked('projects', async () => {
+      client.send({ type: 'auth', token: tokenOf('stranger'), projectId: P1 });
+      await waitingForLock();
+      await notify({ t: 'projects', o: 'DELETE', p: P1, i: P1 });
+      expect(await client.closed).toBe(4003);
+    });
+  });
+
+  it('a connection that joins during a batch is told to load again', async () => {
+    const first = await join('owner');
+    let second;
+    await locked('tasks', async () => {
+      await notify({ t: 'tasks', o: 'UPDATE', p: P1, i: K1 });
+      await waitingForLock();
+      second = await join('editor');
+    });
+    await until(() => expect(first.changes()).toEqual([`UPDATE tasks ${K1}`]));
+    await until(() => expect(second.of('resync')).toHaveLength(1));
+  });
+
+  it('a change still waiting when a connection joins reaches it', async () => {
+    const target = await start({ limits: { ...LIMITS, batchMs: 1000 } });
+    await join('owner', P1, target);
+    await notify({ t: 'tasks', o: 'UPDATE', p: P1, i: K1 });
+    const second = await join('editor', P1, target);
+    await until(() => expect(second.changes()).toEqual([`UPDATE tasks ${K1}`]));
   });
 });
 

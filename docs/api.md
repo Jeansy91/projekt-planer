@@ -101,7 +101,7 @@ A body is held until its transaction has ended. A request refused with `busy` or
 | 4004 | The project was deleted |
 | 4008 | No token in time |
 
-A change is announced by a trigger with `pg_notify` (ids only). The server collects the changes of a project for 20 ms and reads them once per user, so a row changed several times arrives once, in its latest state. A row is never followed by an older state of it. The server listens on a connection of its own; after that was lost, everyone is told to `resync`.
+A change is announced by a trigger with `pg_notify` (ids only). The server collects the changes of a project for 20 ms and reads them once per user, so a row changed several times arrives once, in its latest state. A row is never followed by an older state of it. A renewed token also has the access checked again. The server listens on a connection of its own; after that was lost, everyone is told to `resync`.
 
 The app reconnects after 1, 2, 4 … 30 s, each shortened by a random part, after a stop of the server within 1 to 5 s. It sends a `ping` every 25 s and gives up a connection that does not answer within 10 s. After 4003 and 4004 it tries again only when the user returns to the tab.
 
