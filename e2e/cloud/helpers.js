@@ -38,6 +38,12 @@ export const createCloudProject = async (page, title) => {
   await expect(page.locator('[data-testid="add-team-btn"]')).toBeVisible({ timeout: 15000 });
   await page.click('[data-testid="project-title"]');
   await page.fill('[data-testid="project-title-input"]', title);
+  // The title is saved 500 ms after the last input; until then others see the default one
+  const saved = page.waitForResponse((response) => response.ok()
+    && response.request().method() === 'PATCH'
+    && response.url().includes('/rest/v1/projects')
+    && response.request().postData()?.includes(title));
   await page.keyboard.press('Enter');
+  await saved;
   await expect(page.locator('[data-testid="project-title"]')).toHaveText(title);
 };
