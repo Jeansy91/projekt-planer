@@ -1,5 +1,5 @@
 #!/bin/sh
-# Runs DB migrations + security tests against a throw-away local Postgres cluster.
+# Runs DB migrations + security tests + data API tests against a throw-away local Postgres cluster.
 # Env: PG_BIN (default /usr/lib/postgresql/16/bin), SKIP_MIGRATIONS="name1.sql name2.sql" to omit migrations.
 set -eu
 
@@ -46,10 +46,16 @@ for DB in app_test app_test_storage; do
     pgrun "$P -d $DB -f '$f'" >/dev/null || { echo "migration failed: $f" >&2; exit 1; }
   done
   echo "migrations applied"
+  # A fresh copy for the tests of the data API below
+  if [ "$DB" = app_test ]; then
+    pgrun "$P -d postgres -c 'create database app_test_api template app_test'"
+  fi
 
   for f in "$ROOT"/supabase/tests/*_test.sql; do
     echo "== $(basename "$f")"
     pgrun "$P -d $DB -f '$f'" 2>&1 || status=1
   done
 done
+echo "#### data API"
+API_TEST_HOST=$TMP API_TEST_PORT=$PORT "$ROOT/node_modules/.bin/vitest" run --root "$ROOT" --config vitest.db.config.js || status=1
 exit $status

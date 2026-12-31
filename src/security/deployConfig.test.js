@@ -61,7 +61,7 @@ describe('self-hosted placeholder secret guard (CF-4)', () => {
   // Without them there are no invitation mails and the reminders have no link
   it('gives the server the database, the mail settings and the URL of the app', () => {
     const app = compose.slice(compose.indexOf('\n  app:'), compose.indexOf('\n  db:'));
-    for (const name of ['DATABASE_URL', 'SMTP_HOSTNAME', 'SMTP_PORT', 'SMTP_USERNAME', 'SMTP_PASSWORD', 'SMTP_FROM', 'PROJEKT_PLANER_URL']) {
+    for (const name of ['DATABASE_URL', 'API_DATABASE_URL', 'JWT_SECRET', 'SMTP_HOSTNAME', 'SMTP_PORT', 'SMTP_USERNAME', 'SMTP_PASSWORD', 'SMTP_FROM', 'PROJEKT_PLANER_URL']) {
       expect(app).toMatch(new RegExp(`^ {6}${name}: \\S`, 'm'));
     }
   });
@@ -80,6 +80,14 @@ describe('self-hosted placeholder secret guard (CF-4)', () => {
     const example = Object.fromEntries(read('.env.self-hosted.example').match(/^[A-Z_]+=.*$/gm).map((line) => line.split('=')));
     const upstreams = Object.fromEntries([...compose.matchAll(/([A-Z]+_UPSTREAM): (\S+)/g)].map(([, name, url]) => [name, url]));
     expect(() => readConfig({ ...upstreams, ...example })).toThrow('ANON_KEY is empty or still the placeholder');
+    const keys = { ANON_KEY: 'a', SERVICE_ROLE_KEY: 's', DATABASE_URL: 'd', API_DATABASE_URL: 'd' };
+    expect(() => readConfig({ ...upstreams, ...example, ...keys })).toThrow('JWT_SECRET is the placeholder');
+  });
+
+  // Only a role without rights of its own lets the policies decide every query
+  it('connects the data API as authenticator', () => {
+    expect(compose).toContain('API_DATABASE_URL: postgresql://authenticator:${POSTGRES_PASSWORD}@db:5432/postgres\n');
+    expect(compose).toContain('JWT_SECRET: ${JWT_SECRET}\n');
   });
 });
 

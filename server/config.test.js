@@ -9,7 +9,8 @@ const upstreams = {
   REALTIME_UPSTREAM: 'http://realtime:4000',
 };
 const keys = { ANON_KEY: 'eyJ.a.b', SERVICE_ROLE_KEY: 'eyJ.c.d' };
-const complete = { ...upstreams, ...keys, DATABASE_URL: 'postgresql://db' };
+const dataApi = { API_DATABASE_URL: 'postgresql://authenticator@db', JWT_SECRET: 's'.repeat(40) };
+const complete = { ...upstreams, ...keys, ...dataApi, DATABASE_URL: 'postgresql://db' };
 
 describe('config', () => {
   it('only serves the app without upstream variables, whatever the keys say', () => {
@@ -23,7 +24,8 @@ describe('config', () => {
 
   it('reads all upstreams', () => {
     const { gateway } = readConfig(complete);
-    expect(gateway.upstreams.rest.href).toBe('http://rest:3000/');
+    expect(gateway.upstreams.realtime.href).toBe('http://realtime:4000/');
+    expect(gateway).toMatchObject({ apiDatabaseUrl: dataApi.API_DATABASE_URL, jwtSecret: dataApi.JWT_SECRET });
   });
 
   it('names the missing upstream variables', () => {
@@ -37,6 +39,20 @@ describe('config', () => {
 
   it('needs the database for the account functions and reminders', () => {
     expect(() => readConfig({ ...upstreams, ...keys })).toThrow('DATABASE_URL is not set');
+  });
+
+  it.each([
+    [{}, 'Missing API_DATABASE_URL, JWT_SECRET'],
+    [{ API_DATABASE_URL: dataApi.API_DATABASE_URL }, 'Missing JWT_SECRET'],
+    [{ JWT_SECRET: dataApi.JWT_SECRET }, 'Missing API_DATABASE_URL'],
+  ])('refuses to start with the compose file of an older release: %o', (env, message) => {
+    const old = { ...upstreams, ...keys, DATABASE_URL: 'postgresql://db', REST_UPSTREAM: 'http://rest:3000' };
+    expect(() => readConfig({ ...old, ...env })).toThrow(message);
+    expect(() => readConfig({ ...old, ...env })).toThrow('docker-compose.self-hosted.yml');
+  });
+
+  it.each(['change-me', 'x'.repeat(31)])('refuses the JWT secret %s', (secret) => {
+    expect(() => readConfig({ ...complete, JWT_SECRET: secret })).toThrow('scripts/generate-supabase-secrets.sh');
   });
 
   it.each(['FUNCTIONS_UPSTREAM', 'STORAGE_UPSTREAM'])('ignores %s of a removed service', (name) => {

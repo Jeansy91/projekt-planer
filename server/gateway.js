@@ -12,7 +12,7 @@ const splitUrl = (url) => {
 // Neither the path nor the headers are logged: both can carry tokens
 const logFailure = (upstream, status, code) => console.error(`[server] ${upstream} upstream failed: ${status} ${code}`);
 
-export const createGateway = ({ upstreams, anonKey, serviceRoleKey, functions, timeoutMs = 60_000 }) => {
+export const createGateway = ({ upstreams, anonKey, serviceRoleKey, functions, api, timeoutMs = 60_000 }) => {
   const keys = [anonKey, serviceRoleKey].map((key) => Buffer.from(key));
   const isApiKey = (value) => {
     const given = Buffer.from(value ?? '');
@@ -36,6 +36,7 @@ export const createGateway = ({ upstreams, anonKey, serviceRoleKey, functions, t
     if (route?.cors && req.method === 'OPTIONS') send(res, 204, preflightHeaders(req));
     else if (!route) fail(404, 'Not Found');
     else if (route.functions) functions(req, res);
+    else if (route.api) api(req, res);
     else if (route.status) fail(route.status, 'Forbidden');
     else if (route.needsKey && !isApiKey(req.headers.apikey)) fail(401, 'Invalid API key');
     else {

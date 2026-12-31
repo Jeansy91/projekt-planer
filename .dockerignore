@@ -11,7 +11,9 @@ e2e
 docs
 scripts
 server/**/*.test.js
+server/**/*.dbtest.js
 server/testServers.js
+server/api/testDatabase.js
 server/functions/testServices.js
 *.md
 .env

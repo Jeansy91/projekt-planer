@@ -2,6 +2,9 @@ import { fileURLToPath } from 'node:url';
 
 const UPSTREAMS = ['auth', 'rest', 'realtime'];
 
+// HS256 wants at least 256 bits
+const MIN_JWT_SECRET_LENGTH = 32;
+
 const readGateway = (env) => {
   const variables = UPSTREAMS.map((name) => `${name.toUpperCase()}_UPSTREAM`);
   const missing = variables.filter((variable) => !env[variable]);
@@ -19,6 +22,16 @@ const readGateway = (env) => {
   if (!env.DATABASE_URL) {
     throw new Error('DATABASE_URL is not set: the account functions and the reminders need the database.');
   }
+  const unset = ['API_DATABASE_URL', 'JWT_SECRET'].filter((variable) => !env[variable]);
+  if (unset.length) {
+    throw new Error(`Missing ${unset.join(', ')}: the data API needs ${unset.length > 1 ? 'them' : 'it'}.\n`
+      + 'Update docker-compose.self-hosted.yml to the file of this release, see docs/deployment.md.');
+  }
+  // With a guessable secret anyone could sign tokens of any user
+  if (env.JWT_SECRET === 'change-me' || env.JWT_SECRET.length < MIN_JWT_SECRET_LENGTH) {
+    throw new Error(`JWT_SECRET is the placeholder 'change-me' or shorter than ${MIN_JWT_SECRET_LENGTH} characters.\n`
+      + 'Run scripts/generate-supabase-secrets.sh and restart.');
+  }
 
   const upstreams = Object.fromEntries(UPSTREAMS.map((name, i) => {
     const url = new URL(env[variables[i]]);
@@ -30,6 +43,9 @@ const readGateway = (env) => {
     anonKey: env.ANON_KEY,
     serviceRoleKey: env.SERVICE_ROLE_KEY,
     databaseUrl: env.DATABASE_URL,
+    // The data API logs in as authenticator, see api/database.js
+    apiDatabaseUrl: env.API_DATABASE_URL,
+    jwtSecret: env.JWT_SECRET,
     // Without the folder, uploads of profile pictures are refused
     avatarsDir: env.AVATARS_DIR || null,
     // The volume of the former storage service, to take its pictures over

@@ -35,6 +35,9 @@ jobs:
       - name: Unit tests
         run: yarn test
 
+      - name: Database tests
+        run: yarn test:db
+
       - name: Production build
         run: yarn build
 
