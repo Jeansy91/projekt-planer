@@ -1,13 +1,24 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
-import { getProject } from '../data/api';
-import { supabase } from '../data/supabase';
+import { createLiveConnection, liveUrl } from '../data/liveConnection';
+import { supabase, supabaseUrl } from '../data/supabase';
 import { fromDbTaskChange, fromDbTeam, fromDbLane } from '../data/supabaseMappers';
 
-// Transport layer for the Supabase Realtime channel. Owns subscribe / reconnect /
-// presence / health-check. Knows nothing about Pending flushes, Fingerprints, or
-// state shape — it only forwards typed events to its consumer via callbacks.
+// The changes of others and the active users of one project, over the live
+// connection of the app server. Knows nothing about Pending flushes,
+// Fingerprints, or state shape — it only forwards typed events to its consumer
+// via callbacks.
 //
 // See docs/glossary.md → "Realtime channel".
+
+const getToken = async () => {
+  let { data, error } = await supabase.auth.getSession();
+  if (error) {
+    console.warn('[RealtimeChannel] Session refresh failed, forcing refresh:', error.message);
+    ({ data } = await supabase.auth.refreshSession());
+  }
+  return data?.session?.access_token ?? null;
+};
+
 export const useRealtimeChannel = ({
   projectId,
   user,
@@ -19,10 +30,10 @@ export const useRealtimeChannel = ({
   onReconnect,
   onResumeFromIdle,
 }) => {
-  const channelRef = useRef(null);
-  const channelCounterRef = useRef(0);
+  const connectionRef = useRef(null);
   const [activeUsers, setActiveUsers] = useState([]);
 
+  const userRef = useRef(user);
   const profileRef = useRef(profile);
   const onTaskChangeRef = useRef(onTaskChange);
   const onTeamChangeRef = useRef(onTeamChange);
@@ -30,6 +41,7 @@ export const useRealtimeChannel = ({
   const onProjectChangeRef = useRef(onProjectChange);
   const onReconnectRef = useRef(onReconnect);
   const onResumeFromIdleRef = useRef(onResumeFromIdle);
+  useEffect(() => { userRef.current = user; }, [user]);
   useEffect(() => { profileRef.current = profile; }, [profile]);
   useEffect(() => { onTaskChangeRef.current = onTaskChange; }, [onTaskChange]);
   useEffect(() => { onTeamChangeRef.current = onTeamChange; }, [onTeamChange]);
@@ -38,215 +50,118 @@ export const useRealtimeChannel = ({
   useEffect(() => { onReconnectRef.current = onReconnect; }, [onReconnect]);
   useEffect(() => { onResumeFromIdleRef.current = onResumeFromIdle; }, [onResumeFromIdle]);
 
-  // Ensure auth session is fresh (JWT may have expired during idle)
-  const refreshSession = useCallback(async () => {
-    if (!supabase) return;
-    try {
-      const { error } = await supabase.auth.getSession();
-      if (error) {
-        console.warn('[RealtimeChannel] Session refresh failed, forcing refresh:', error.message);
-        await supabase.auth.refreshSession();
-      }
-    } catch (err) {
-      console.warn('[RealtimeChannel] Session refresh error:', err.message);
-    }
-  }, []);
+  const userId = user?.id;
 
-  const removeChannel = useCallback(() => {
-    if (channelRef.current) {
-      supabase.removeChannel(channelRef.current);
-      channelRef.current = null;
-      setActiveUsers([]);
-    }
-  }, []);
-
-  // Local user's presence payload. Used for initial track() and merged-self fallback
-  // so the local user is always shown as active while the tab is open.
+  // The local user is by definition active while the tab is open, also before
+  // the server has sent the list
   const buildSelfPresence = useCallback(() => {
-    if (!user) return null;
+    const self = userRef.current;
+    if (!self) return null;
     return {
-      userId: user.id,
-      displayName: profileRef.current?.display_name || user.user_metadata?.display_name || user.email?.split('@')[0] || '?',
-      email: user.email || '',
+      userId: self.id,
+      displayName: profileRef.current?.display_name || self.user_metadata?.display_name || self.email?.split('@')[0] || '?',
+      email: self.email || '',
       avatarUrl: profileRef.current?.avatar_url || null,
     };
-  }, [user]);
+  }, []);
 
-  const createChannel = useCallback(() => {
-    if (!supabase || !user || !projectId) return null;
+  // One entry per user, the own one included
+  const withSelf = useCallback((users) => {
+    const byId = new Map(users.map((u) => [u.userId, u]));
+    const self = buildSelfPresence();
+    if (self && !byId.has(self.userId)) byId.set(self.userId, self);
+    return [...byId.values()];
+  }, [buildSelfPresence]);
 
-    channelCounterRef.current += 1;
-    const channelName = `project:${projectId}:${channelCounterRef.current}`;
-
-    const channel = supabase
-      .channel(channelName)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'tasks', filter: `project_id=eq.${projectId}` }, (payload) => {
-        const task = payload.new ? fromDbTaskChange(payload.new) : null;
-        const oldId = payload.old?.id;
-        onTaskChangeRef.current?.({ eventType: payload.eventType, task, oldId });
-      })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'teams', filter: `project_id=eq.${projectId}` }, (payload) => {
-        const team = payload.new ? fromDbTeam(payload.new) : null;
-        const oldId = payload.old?.id;
-        onTeamChangeRef.current?.({ eventType: payload.eventType, team, oldId });
-      })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'lanes' }, (payload) => {
-        const lane = payload.new ? fromDbLane(payload.new) : null;
-        const oldId = payload.old?.id;
-        onLaneChangeRef.current?.({ eventType: payload.eventType, lane, oldId });
-      })
-      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'projects', filter: `id=eq.${projectId}` }, (payload) => {
-        onProjectChangeRef.current?.({ project: payload.new });
-      })
-      .on('presence', { event: 'sync' }, () => {
-        const state = channel.presenceState();
-        const users = Object.values(state).flat().map(p => ({
-          userId: p.userId,
-          displayName: p.displayName,
-          email: p.email,
-          avatarUrl: p.avatarUrl || null,
-        }));
-        // Deduplicate by userId AND ensure self is always present — the local user
-        // is by definition active while the tab is open, even before the first
-        // presence sync or if the channel temporarily drops their entry.
-        const map = new Map(users.map(u => [u.userId, u]));
-        const self = buildSelfPresence();
-        if (self && !map.has(self.userId)) map.set(self.userId, self);
-        setActiveUsers([...map.values()]);
-      })
-      .subscribe(async (status) => {
-        if (status === 'SUBSCRIBED') {
-          const self = buildSelfPresence();
-          if (self) {
-            setActiveUsers(prev => prev.some(u => u.userId === self.userId) ? prev : [...prev, self]);
-            await channel.track(self);
-          }
+  useEffect(() => {
+    if (!supabase || !userId || !projectId) return;
+    // Whether changes may have passed while there was no connection
+    let missed = false;
+    const connection = createLiveConnection({
+      url: liveUrl(supabaseUrl),
+      projectId,
+      getToken,
+      refreshToken: () => supabase.auth.refreshSession(),
+      onReady: () => {
+        setActiveUsers(withSelf);
+        if (missed) onReconnectRef.current?.();
+        missed = false;
+      },
+      onDown: () => {
+        missed = true;
+        setActiveUsers([]);
+      },
+      onResync: () => onReconnectRef.current?.(),
+      onPresence: (users) => setActiveUsers(withSelf(users)),
+      onChange: ({ table, event: eventType, row, id: oldId }) => {
+        if (table === 'tasks') {
+          onTaskChangeRef.current?.({ eventType, task: row ? fromDbTaskChange(row) : null, oldId });
+        } else if (table === 'teams') {
+          onTeamChangeRef.current?.({ eventType, team: row ? fromDbTeam(row) : null, oldId });
+        } else if (table === 'lanes') {
+          onLaneChangeRef.current?.({ eventType, lane: row ? fromDbLane(row) : null, oldId });
+        } else if (table === 'projects' && eventType === 'UPDATE') {
+          onProjectChangeRef.current?.({ project: row });
         }
-        if (status === 'CHANNEL_ERROR') {
-          console.warn('[RealtimeChannel] Channel error, scheduling reconnect');
-          setTimeout(() => reconnect(), 1000);
-        }
-      });
-
-    return channel;
-  }, [projectId, user, buildSelfPresence]);
-
-  const reconnect = useCallback(async () => {
-    await refreshSession();
-    removeChannel();
-    const ch = createChannel();
-    if (ch) {
-      channelRef.current = ch;
-      onReconnectRef.current?.();
-    }
-  }, [refreshSession, removeChannel, createChannel]);
-
-  // Initial subscription
-  useEffect(() => {
-    const channel = createChannel();
-    if (!channel) return;
-    channelRef.current = channel;
-    return removeChannel;
-  }, [createChannel, removeChannel]);
-
-  // Periodic health check — catches silent WebSocket death during idle.
-  // Sends a lightweight DB query every 30s. If it fails, the connection is dead.
-  // Also re-tracks presence so other clients keep seeing this user as active even
-  // when the browser is on a secondary monitor and never fires a focus event.
-  useEffect(() => {
-    if (!supabase || !user || !projectId) return;
-
-    const interval = setInterval(async () => {
-      const ch = channelRef.current;
-      if (ch && ch.state !== 'joined' && ch.state !== 'joining') {
-        reconnect();
-        return;
-      }
-
-      try {
-        const { error } = await getProject(projectId);
-        if (error) {
-          console.warn('[RealtimeChannel] Health check query failed:', error.message);
-          reconnect();
-          return;
-        }
-      } catch (err) {
-        console.warn('[RealtimeChannel] Health check network error:', err.message);
-        reconnect();
-        return;
-      }
-
-      const self = buildSelfPresence();
-      if (self && ch && ch.state === 'joined') {
-        try { await ch.track(self); } catch { /* next tick will retry */ }
-      }
-    }, 30_000);
-
-    return () => clearInterval(interval);
-  }, [projectId, user, reconnect, buildSelfPresence]);
-
-  // React to network reconnection — fires even when no focus/visibility event does.
-  useEffect(() => {
-    if (!supabase || !user || !projectId) return;
-    const handleOnline = () => {
-      const ch = channelRef.current;
-      if (!ch || ch.state !== 'joined') reconnect();
-      else onResumeFromIdleRef.current?.({ trigger: 'online' });
-    };
-    window.addEventListener('online', handleOnline);
-    return () => window.removeEventListener('online', handleOnline);
-  }, [projectId, user, reconnect]);
-
-  // Reconnect on user interaction when channel is unhealthy (throttled)
-  useEffect(() => {
-    if (!supabase || !user || !projectId) return;
-
-    let lastCheck = 0;
-    const checkChannel = () => {
-      const now = Date.now();
-      if (now - lastCheck < 5000) return;
-      lastCheck = now;
-
-      const ch = channelRef.current;
-      if (!ch) return;
-      if (ch.state === 'joined' || ch.state === 'joining') return;
-      reconnect();
-    };
-
-    window.addEventListener('mousemove', checkChannel);
-    window.addEventListener('mousedown', checkChannel);
-    window.addEventListener('keydown', checkChannel);
+      },
+    });
+    connectionRef.current = connection;
+    const { data: auth } = supabase.auth.onAuthStateChange((_event, session) => {
+      connection.sendToken(session?.access_token);
+    });
     return () => {
-      window.removeEventListener('mousemove', checkChannel);
-      window.removeEventListener('mousedown', checkChannel);
-      window.removeEventListener('keydown', checkChannel);
+      auth.subscription.unsubscribe();
+      connection.close();
+      connectionRef.current = null;
+      setActiveUsers([]);
     };
-  }, [projectId, user, reconnect]);
+  }, [projectId, userId, withSelf]);
 
-  // Resync when tab becomes visible again
+  // The server reads name and picture from the database, it only has to know when
   useEffect(() => {
-    if (!supabase || !user || !projectId) return;
+    connectionRef.current?.send({ type: 'profile' });
+  }, [profile?.display_name, profile?.avatar_url]);
+
+  // Back again: a full Resync, or a new connection first. Window focus, a tab
+  // that becomes visible and the network coming back.
+  useEffect(() => {
+    if (!supabase || !userId || !projectId) return;
+    const resume = (trigger) => {
+      const connection = connectionRef.current;
+      if (!connection) return;
+      if (connection.state !== 'ready') connection.reconnect();
+      else {
+        connection.probe();
+        onResumeFromIdleRef.current?.({ trigger });
+      }
+    };
+    const handleOnline = () => resume('online');
+    const handleFocus = () => resume('focus');
     const handleVisibility = () => {
-      if (document.visibilityState !== 'visible') return;
-      const ch = channelRef.current;
-      if (!ch || ch.state !== 'joined') reconnect();
-      else onResumeFromIdleRef.current?.({ trigger: 'visibility' });
+      if (document.visibilityState === 'visible') resume('visibility');
     };
-    document.addEventListener('visibilitychange', handleVisibility);
-    return () => document.removeEventListener('visibilitychange', handleVisibility);
-  }, [projectId, user, reconnect]);
 
-  // Full resync when window regains focus
-  useEffect(() => {
-    if (!supabase || !user || !projectId) return;
-    const handleFocus = () => {
-      const ch = channelRef.current;
-      if (!ch || ch.state !== 'joined') reconnect();
-      else onResumeFromIdleRef.current?.({ trigger: 'focus' });
+    // Interaction does not wait for the next attempt (throttled). Not after a
+    // refusal, which every movement of the mouse would repeat.
+    let lastCheck = 0;
+    const handleInteraction = () => {
+      if (Date.now() - lastCheck < 5000) return;
+      lastCheck = Date.now();
+      if (connectionRef.current?.state === 'waiting') connectionRef.current.reconnect();
     };
+
+    window.addEventListener('online', handleOnline);
     window.addEventListener('focus', handleFocus);
-    return () => window.removeEventListener('focus', handleFocus);
-  }, [projectId, user, reconnect]);
+    document.addEventListener('visibilitychange', handleVisibility);
+    const interactions = ['mousemove', 'mousedown', 'keydown'];
+    interactions.forEach((type) => window.addEventListener(type, handleInteraction));
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('focus', handleFocus);
+      document.removeEventListener('visibilitychange', handleVisibility);
+      interactions.forEach((type) => window.removeEventListener(type, handleInteraction));
+    };
+  }, [projectId, userId]);
 
   return { activeUsers };
 };
