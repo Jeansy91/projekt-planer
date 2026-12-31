@@ -32,6 +32,9 @@ project=
 new_image=
 started=
 in_place=
+# How to call Compose in the hints: a bare `docker compose` would pick
+# docker-compose.yml, the app without its backend
+compose="docker compose"
 
 say() { printf '\n== %s\n' "$*"; }
 die() { printf 'Error: %s\n' "$*" >&2; exit 1; }
@@ -52,13 +55,14 @@ finish() {
     cat >&2 <<EOF
 
 Your data is moved and compared, but the stack did not start completely. Nothing
-is lost. Next step: look at  docker compose logs, fix the cause and run
-  docker compose up -d
+is lost. Next step: look at  $compose logs  fix the cause and run
+  $compose up -d
 EOF
   elif [ "$status" != 0 ]; then
     cat >&2 <<EOF
 
 The move stopped while $step. Your old database (volume db-data) is unchanged.
+The stack may be stopped now.
 Next step: fix what the error above says and run  sh scripts/move-database.sh  again.
 To go back to the previous release instead, take its docker-compose.self-hosted.yml
 and docker/ folder (git checkout <previous tag> -- docker-compose.self-hosted.yml docker),
@@ -79,6 +83,7 @@ docker info >/dev/null 2>&1 || die "Docker is not running, or you are not allowe
 if [ -z "${COMPOSE_FILE:-}" ] && ! grep -q '^COMPOSE_FILE=' .env; then
   COMPOSE_FILE=docker-compose.self-hosted.yml
   export COMPOSE_FILE
+  compose="docker compose -f docker-compose.self-hosted.yml"
 fi
 
 # Holds the passwords: never print it
@@ -136,13 +141,13 @@ old_state=$(in_volume "$old_volume:/old:ro" 'cksum < /old/global/pg_control')
 if docker volume inspect "$new_volume" >/dev/null 2>&1; then
   moved=$(in_volume "$new_volume:/var/lib/postgresql:ro" "cat $NEW_DATA/moved-from 2>/dev/null || true")
   if [ "$moved" = "$old_state" ]; then
-    echo "This database has been moved already. Start the stack with  docker compose up -d"
+    echo "This database has been moved already. Start the stack with  $compose up -d"
     exit 0
   fi
   other=$(in_volume "$new_volume:/var/lib/postgresql:ro" \
     "find /var/lib/postgresql -path $STAGING -prune -o ! -type d -print | head -n 1")
   [ -z "$other" ] || die "The volume $new_volume is not empty. It may hold a database with changes of its own.
-If you are sure it can go: docker compose down, then docker volume rm $new_volume"
+If you are sure it can go: $compose down, then docker volume rm $new_volume"
 fi
 
 password=$(sed -n 's/^POSTGRES_PASSWORD=//p' .env)
