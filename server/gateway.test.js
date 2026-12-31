@@ -10,7 +10,7 @@ import { close, createUpstream, listen, send } from './testServers.js';
 
 const ANON = 'anon-key';
 const SERVICE = 'service-key';
-const NAMES = ['auth', 'rest', 'realtime'];
+const NAMES = ['auth', 'realtime'];
 const SANDBOX = "default-src 'none'; media-src 'self'; style-src 'unsafe-inline'; sandbox";
 
 let root;
@@ -52,16 +52,19 @@ describe('routes', () => {
   it.each([
     ['/auth/v1/verify?token=a%20b&redirect_to=https%3A%2F%2Fapp.example', {}, 'auth', '/verify?token=a%20b&redirect_to=https%3A%2F%2Fapp.example'],
     ['/auth/v1/token?grant_type=password', withKey, 'auth', '/token?grant_type=password'],
-    ['/rest/v1/tasks?select=*&id=eq.1', withKey, 'rest', '/tasks?select=*&id=eq.1'],
-    ['/rest/v1/rpc/reminder_summary', { apikey: SERVICE }, 'rest', '/rpc/reminder_summary'],
+    ['/auth/v1/admin/users', { apikey: SERVICE }, 'auth', '/admin/users'],
   ])('forwards %s', async (path, headers, name, forwarded) => {
     expect((await send(port, path, { headers })).body).toBe('upstream');
     expect(received()).toEqual([[name, forwarded]]);
   });
 
   it.each([
-    ['/rest/v1/', 403],
-    ['/rest/v1/?apikey=x', 403],
+    // The former data API: a tab of an older app version must see an error
+    ['/rest/v1/', 410],
+    ['/rest/v1/tasks?select=*', 410],
+    ['/rest/v1/rpc/invite_member', 410],
+    ['/api/', 404],
+    ['/api/v2/projects', 404],
     ['/realtime/v1/websocket?apikey=anon-key', 404],
     ['/realtime/v1/api/tenants', 404],
     ['/realtime/v1/', 404],
@@ -92,6 +95,17 @@ describe('routes', () => {
     expect(received()).toEqual([]);
   });
 
+  it.each(['/api/v1/unknown', '/api/v1/'])('answers %s itself, sandboxed and never cached', async (path) => {
+    const r = await send(port, path, { headers: withKey });
+    expect(r.status).toBe(404);
+    expect(r.headers['content-security-policy']).toBe(SANDBOX);
+    expect(r.headers['cache-control']).toBe('no-store');
+    expect(r.headers['x-content-type-options']).toBe('nosniff');
+    expect(r.headers['x-frame-options']).toBe('DENY');
+    expect(r.headers['access-control-allow-origin']).toBe('*');
+    expect(received()).toEqual([]);
+  });
+
   it('serves the app for everything that does not literally start with a prefix', async () => {
     for (const path of ['//rest/v1/tasks', '/x/../rest/v1/tasks', '/REST/v1/tasks', '/rest/v1', '/%72est/v1/tasks', '/project/1']) {
       expect((await send(port, path, { headers: withKey })).body).toBe('<html>app</html>');
@@ -103,7 +117,7 @@ describe('routes', () => {
 describe('API key', () => {
   it.each([{}, { apikey: 'wrong' }, { apikey: `${ANON}x` }, { authorization: `Bearer ${ANON}` }])(
     'is required: %o', async (headers) => {
-      for (const path of ['/rest/v1/tasks', '/auth/v1/user', '/auth/v1/verify/x']) {
+      for (const path of ['/auth/v1/token', '/auth/v1/user', '/auth/v1/verify/x']) {
         const r = await send(port, path, { headers });
         expect(r.status).toBe(401);
         expect(JSON.parse(r.body)).toEqual({ message: 'Invalid API key' });
@@ -113,19 +127,19 @@ describe('API key', () => {
     });
 
   it('becomes the Authorization header if there is none', async () => {
-    await send(port, '/rest/v1/tasks', { headers: withKey });
-    await send(port, '/rest/v1/tasks', { headers: { ...withKey, authorization: 'Bearer user-token' } });
+    await send(port, '/auth/v1/user', { headers: withKey });
+    await send(port, '/auth/v1/user', { headers: { ...withKey, authorization: 'Bearer user-token' } });
     await send(port, '/auth/v1/verify', { headers: withKey });
-    expect(upstream.rest.requests.map((req) => req.headers.authorization)).toEqual([`Bearer ${ANON}`, 'Bearer user-token']);
-    expect(upstream.auth.requests[0].headers.authorization).toBeUndefined();
+    expect(upstream.auth.requests.map((req) => req.headers.authorization))
+      .toEqual([`Bearer ${ANON}`, 'Bearer user-token', undefined]);
   });
 });
 
 describe('forwarded headers', () => {
   it('names the upstream as host and tells who asked', async () => {
-    await send(port, '/rest/v1/tasks', { headers: { ...withKey, host: 'planner.example', connection: 'x-private', 'x-private': '1' } });
-    const { headers } = upstream.rest.requests[0];
-    expect(headers.host).toBe(upstream.rest.url.host);
+    await send(port, '/auth/v1/user', { headers: { ...withKey, host: 'planner.example', connection: 'x-private', 'x-private': '1' } });
+    const { headers } = upstream.auth.requests[0];
+    expect(headers.host).toBe(upstream.auth.url.host);
     expect(headers['x-forwarded-host']).toBe('planner.example');
     expect(headers['x-forwarded-proto']).toBe('http');
     expect(headers['x-forwarded-for']).toBe('127.0.0.1');
@@ -133,19 +147,19 @@ describe('forwarded headers', () => {
   });
 
   it('keeps what a proxy in front has set', async () => {
-    await send(port, '/rest/v1/tasks', { headers: { ...withKey, 'x-forwarded-proto': 'https', 'x-forwarded-for': '10.0.0.1' } });
-    const { headers } = upstream.rest.requests[0];
+    await send(port, '/auth/v1/user', { headers: { ...withKey, 'x-forwarded-proto': 'https', 'x-forwarded-for': '10.0.0.1' } });
+    const { headers } = upstream.auth.requests[0];
     expect(headers['x-forwarded-proto']).toBe('https');
     expect(headers['x-forwarded-for']).toBe('10.0.0.1, 127.0.0.1');
   });
 
   it('frames the body even if Connection names Content-Length', async () => {
     const body = 'GET /admin HTTP/1.1\r\n\r\n';
-    await send(port, '/rest/v1/tasks', {
+    await send(port, '/auth/v1/user', {
       method: 'DELETE', body, headers: { ...withKey, connection: 'content-length', 'content-length': String(body.length) },
     });
-    await send(port, '/rest/v1/tasks', { method: 'DELETE', body, headers: { ...withKey, 'transfer-encoding': 'chunked' } });
-    await vi.waitFor(() => expect(upstream.rest.requests.map((req) => req.body)).toEqual([body, body]));
+    await send(port, '/auth/v1/user', { method: 'DELETE', body, headers: { ...withKey, 'transfer-encoding': 'chunked' } });
+    await vi.waitFor(() => expect(upstream.auth.requests.map((req) => req.body)).toEqual([body, body]));
   });
 });
 
@@ -157,16 +171,6 @@ describe('responses of an upstream', () => {
     };
   };
 
-  it.each([['rest', '/rest/v1/tasks']])(
-    'are sandboxed: %s', async (name, path) => {
-      answer(name, { 'content-type': 'image/svg+xml', 'content-security-policy': "script-src 'unsafe-inline'" },
-        '<svg onload="alert(1)"/>');
-      const r = await send(port, path, { headers: withKey });
-      expect(r.headers['content-security-policy']).toBe(SANDBOX);
-      expect(r.headers['x-content-type-options']).toBe('nosniff');
-      expect(r.body).toBe('<svg onload="alert(1)"/>');
-    });
-
   it('from auth are not sniffed', async () => {
     answer('auth', { 'content-type': 'text/html' });
     const r = await send(port, '/auth/v1/verify');
@@ -175,13 +179,13 @@ describe('responses of an upstream', () => {
   });
 
   it('get one set of CORS headers that keeps the exposed ones', async () => {
-    answer('rest', {
+    answer('auth', {
       'access-control-allow-origin': 'https://other.example',
       'access-control-allow-credentials': 'true',
       'access-control-expose-headers': 'Content-Range',
       'content-range': '0-1/2',
     });
-    const { headers } = await send(port, '/rest/v1/tasks', { headers: withKey });
+    const { headers } = await send(port, '/auth/v1/user', { headers: withKey });
     expect(headers['access-control-allow-origin']).toBe('*');
     expect(headers['access-control-allow-credentials']).toBeUndefined();
     expect(headers['access-control-expose-headers']).toBe('Content-Range');
@@ -230,7 +234,7 @@ describe('functions', () => {
 describe('CORS preflight', () => {
   const headers = { origin: 'https://other.example', 'access-control-request-method': 'PATCH', 'access-control-request-headers': 'apikey, x-client-info' };
 
-  it.each(['/auth/v1/token', '/rest/v1/tasks'])('is answered for %s', async (path) => {
+  it.each(['/auth/v1/token', '/api/v1/tasks/x', '/rest/v1/tasks'])('is answered for %s', async (path) => {
     const r = await send(port, path, { method: 'OPTIONS', headers });
     expect(r.status).toBe(204);
     expect(r.headers['access-control-allow-origin']).toBe('*');
@@ -280,12 +284,12 @@ describe('proxying', () => {
 
   it('answers 502 if the upstream is unreachable, without logging secrets', async () => {
     const log = vi.spyOn(console, 'error').mockImplementation(() => {});
-    close(upstream.rest.server);
-    const r = await send(port, '/rest/v1/tasks?token=secret-query', { method: 'POST', body: 'x'.repeat(100000), headers: withKey });
+    close(upstream.auth.server);
+    const r = await send(port, '/auth/v1/token?token=secret-query', { method: 'POST', body: 'x'.repeat(100000), headers: withKey });
     expect(r.status).toBe(502);
     expect(JSON.parse(r.body)).toEqual({ message: 'Bad Gateway' });
     expect(r.headers['access-control-allow-origin']).toBe('*');
-    expect(log.mock.calls.join()).toContain('rest upstream failed');
+    expect(log.mock.calls.join()).toContain('auth upstream failed');
     expect(log.mock.calls.join()).not.toMatch(/secret-query|anon-key/);
   });
 
@@ -299,8 +303,8 @@ describe('proxying', () => {
   });
 
   it('serves a request that offers another protocol', async () => {
-    await send(port, '/rest/v1/tasks', { headers: { ...withKey, connection: 'Upgrade', upgrade: 'h2c' } });
-    expect(received()).toEqual([['rest', '/tasks']]);
+    await send(port, '/auth/v1/user', { headers: { ...withKey, connection: 'Upgrade', upgrade: 'h2c' } });
+    expect(received()).toEqual([['auth', '/user']]);
   });
 });
 

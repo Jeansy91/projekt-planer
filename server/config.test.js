@@ -5,7 +5,6 @@ import { readConfig } from './config.js';
 
 const upstreams = {
   AUTH_UPSTREAM: 'http://auth:9999',
-  REST_UPSTREAM: 'http://rest:3000',
   REALTIME_UPSTREAM: 'http://realtime:4000',
 };
 const keys = { ANON_KEY: 'eyJ.a.b', SERVICE_ROLE_KEY: 'eyJ.c.d' };
@@ -29,7 +28,7 @@ describe('config', () => {
   });
 
   it('names the missing upstream variables', () => {
-    expect(() => readConfig({ AUTH_UPSTREAM: 'http://auth:9999', REST_UPSTREAM: 'http://rest:3000', ...keys }))
+    expect(() => readConfig({ AUTH_UPSTREAM: 'http://auth:9999', ...keys }))
       .toThrow('Missing REALTIME_UPSTREAM');
   });
 
@@ -55,10 +54,10 @@ describe('config', () => {
     expect(() => readConfig({ ...complete, JWT_SECRET: secret })).toThrow('scripts/generate-supabase-secrets.sh');
   });
 
-  it.each(['FUNCTIONS_UPSTREAM', 'STORAGE_UPSTREAM'])('ignores %s of a removed service', (name) => {
+  it.each(['FUNCTIONS_UPSTREAM', 'STORAGE_UPSTREAM', 'REST_UPSTREAM'])('ignores %s of a removed service', (name) => {
     expect(readConfig({ [name]: 'http://gone:9000' }).gateway).toBeNull();
     expect(Object.keys(readConfig({ ...complete, [name]: 'x' }).gateway.upstreams))
-      .toEqual(['auth', 'rest', 'realtime']);
+      .toEqual(['auth', 'realtime']);
   });
 
   it('reads the folder of the profile pictures', () => {

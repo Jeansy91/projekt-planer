@@ -1,7 +1,7 @@
 import { timingSafeEqual } from 'node:crypto';
 import { ALLOW_ORIGIN, preflightHeaders, withCors } from './cors.js';
 import { forwardedHeaders, proxyRequest, proxyUpgrade, rejectUpgrade } from './proxy.js';
-import { SANDBOX_CSP, send, sendJson } from './responses.js';
+import { send, sendJson } from './responses.js';
 import { findRoute, isAmbiguousPath, isGatewayPath, REALTIME_PATH } from './routes.js';
 
 const splitUrl = (url) => {
@@ -37,7 +37,7 @@ export const createGateway = ({ upstreams, anonKey, serviceRoleKey, functions, a
     else if (!route) fail(404, 'Not Found');
     else if (route.functions) functions(req, res);
     else if (route.api) api(req, res);
-    else if (route.status) fail(route.status, 'Forbidden');
+    else if (route.status) fail(route.status, route.message);
     else if (route.needsKey && !isApiKey(req.headers.apikey)) fail(401, 'Invalid API key');
     else {
       const headers = forwardedHeaders(req);
@@ -49,7 +49,6 @@ export const createGateway = ({ upstreams, anonKey, serviceRoleKey, functions, a
         timeoutMs,
         responseHeaders: (upstreamHeaders) => ({
           ...(route.cors ? withCors(upstreamHeaders) : upstreamHeaders),
-          ...(route.sandbox && { 'content-security-policy': SANDBOX_CSP }),
           'x-content-type-options': 'nosniff',
         }),
         onError: (status, code) => {

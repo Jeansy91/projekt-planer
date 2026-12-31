@@ -5,7 +5,7 @@ import { SECURITY_HEADERS } from './responses.js';
 const HOP_BY_HOP = ['connection', 'keep-alive', 'proxy-authenticate', 'proxy-authorization', 'proxy-connection',
   'te', 'trailer', 'transfer-encoding', 'upgrade'];
 
-// PostgREST and Auth can answer with headers far beyond Node's default of 16 KB
+// An upstream can answer with headers far beyond Node's default of 16 KB
 const MAX_HEADER_SIZE = 160 * 1024;
 
 const endToEndHeaders = (headers) => {

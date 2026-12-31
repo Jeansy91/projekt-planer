@@ -1,6 +1,6 @@
 import { fileURLToPath } from 'node:url';
 
-const UPSTREAMS = ['auth', 'rest', 'realtime'];
+const UPSTREAMS = ['auth', 'realtime'];
 
 // HS256 wants at least 256 bits
 const MIN_JWT_SECRET_LENGTH = 32;

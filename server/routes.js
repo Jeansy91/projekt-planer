@@ -18,11 +18,9 @@ export const findRoute = (path) => {
   if (path.startsWith('/auth/v1/')) return { upstream: 'auth', path: below(path, '/auth/v1/'), cors: true, needsKey: true };
   // Served by this server (api/), which checks the session itself and needs no key
   if (path.startsWith('/api/v1/')) return { api: true, cors: true };
-  // The root is the OpenAPI description of the whole schema
-  if (path === '/rest/v1/') return { status: 403, cors: true };
-  if (path.startsWith('/rest/v1/')) {
-    return { upstream: 'rest', path: below(path, '/rest/v1/'), cors: true, needsKey: true, sandbox: true };
-  }
+  // The former data API. A tab of an older app version that still calls it has
+  // to see an error: every other answer would pretend that its changes are saved.
+  if (path.startsWith('/rest/v1/')) return { status: 410, message: 'This app version is outdated. Reload the page.', cors: true };
   // Served by this server (functions/), which checks the session itself and needs no key
   if (path.startsWith('/functions/v1/')) return { functions: true };
   return null;

@@ -52,7 +52,7 @@ describe('self-hosted placeholder secret guard (CF-4)', () => {
 
   // The guard of the server (server/config.js) only applies with all of these set
   it('gives the server every upstream and both keys', () => {
-    for (const name of ['AUTH', 'REST', 'REALTIME']) {
+    for (const name of ['AUTH', 'REALTIME']) {
       expect(compose).toContain(`${name}_UPSTREAM: http://`);
     }
     expect(compose).toContain('ANON_KEY: ${ANON_KEY}\n      SERVICE_ROLE_KEY: ${SERVICE_ROLE_KEY}');
