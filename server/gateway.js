@@ -30,7 +30,7 @@ export const createGateway = ({ upstreams, anonKey, serviceRoleKey, functions, a
       return true;
     }
     const route = findRoute(path);
-    const corsHeaders = route?.cors ? ALLOW_ORIGIN : {};
+    const corsHeaders = { ...(route?.cors && ALLOW_ORIGIN), ...route?.headers };
     const fail = (status, message) => sendJson(res, status, message, corsHeaders);
 
     if (route?.cors && req.method === 'OPTIONS') send(res, 204, preflightHeaders(req));

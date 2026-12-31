@@ -8,6 +8,8 @@ Every request carries the access token of Supabase Auth: `Authorization: Bearer 
 
 The server checks the token (HS256 with `JWT_SECRET`, `exp`, `nbf`, `iat`, role `authenticated`) and runs the request in one transaction as the database role `authenticated` with the claims of the token. **The Row Level Security policies decide what each query may see or change**, see [Security](security.md#data-api).
 
+The former `/rest/v1/` answers 410 with `Clear-Site-Data: "cache"`.
+
 ## Formats
 
 Rows have the columns and formats of the database, as JSON built by Postgres. Bodies are JSON objects; an unknown field is refused with 400. No answer is cut after a number of rows.

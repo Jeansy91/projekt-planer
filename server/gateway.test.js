@@ -95,6 +95,12 @@ describe('routes', () => {
     expect(received()).toEqual([]);
   });
 
+  // Without it the browser may load the old page from its cache again
+  it('tells the browser of an old app version to drop its cache', async () => {
+    const r = await send(port, '/rest/v1/projects', { headers: withKey });
+    expect(r.headers['clear-site-data']).toBe('"cache"');
+  });
+
   it.each(['/api/v1/unknown', '/api/v1/'])('answers %s itself, sandboxed and never cached', async (path) => {
     const r = await send(port, path, { headers: withKey });
     expect(r.status).toBe(404);

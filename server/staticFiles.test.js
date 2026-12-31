@@ -57,6 +57,17 @@ describe('static files', () => {
     }
   });
 
+  // A cached page of the previous release would call an API that is gone
+  it('lets the browser ask again for everything but the hashed assets', async () => {
+    for (const path of ['/', '/project/abc', '/manifest.webmanifest']) {
+      const r = await send(port, path);
+      expect(r.headers['cache-control']).toBe('no-cache');
+      const again = await send(port, path, { headers: { 'if-none-match': r.headers.etag } });
+      expect(again).toMatchObject({ status: 304, headers: { 'cache-control': 'no-cache' } });
+    }
+    expect((await send(port, '/assets/app.js')).headers['cache-control']).toBeUndefined();
+  });
+
   it('never leaves the web root', async () => {
     for (const path of ['/../secret.txt', '/..%2fsecret.txt', '/%2e%2e/secret.txt', '/assets/../../secret.txt', '/..%5csecret.txt']) {
       expect((await send(port, path)).body).toBe(INDEX);

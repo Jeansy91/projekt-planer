@@ -20,7 +20,10 @@ export const findRoute = (path) => {
   if (path.startsWith('/api/v1/')) return { api: true, cors: true };
   // The former data API. A tab of an older app version that still calls it has
   // to see an error: every other answer would pretend that its changes are saved.
-  if (path.startsWith('/rest/v1/')) return { status: 410, message: 'This app version is outdated. Reload the page.', cors: true };
+  // The browser may also still hold the old page, which it has to fetch again.
+  if (path.startsWith('/rest/v1/')) {
+    return { status: 410, message: 'This app version is outdated. Reload the page.', headers: { 'clear-site-data': '"cache"' }, cors: true };
+  }
   // Served by this server (functions/), which checks the session itself and needs no key
   if (path.startsWith('/functions/v1/')) return { functions: true };
   return null;

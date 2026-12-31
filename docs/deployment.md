@@ -119,7 +119,7 @@ The app now reads and writes the data itself and the `rest` service is gone. The
 
 The new compose file passes `API_DATABASE_URL` and `JWT_SECRET` to the app. With an older file the new image does not start and logs `Missing API_DATABASE_URL, JWT_SECRET`. `JWT_SECRET` needs at least 32 characters, as PostgREST did. A `REST_UPSTREAM` that is still set does no harm.
 
-A browser tab that was opened before the upgrade still calls `/rest/v1` and gets 410. Within 30 seconds it shows the cloud as unavailable and locks the project; changes it could not send show "not saved". Reload the page. Changes made in such a tab after the server was replaced are lost by the reload, so copy them by hand first.
+A browser tab that was opened before the upgrade still calls `/rest/v1` and gets 410, which also tells the browser to drop its HTTP cache, so that it does not load the old page again (over HTTPS or on `localhost`; elsewhere reload with Ctrl+F5). Within 30 seconds it shows the cloud as unavailable and locks the project; changes it could not send show "not saved". Reload the page. Changes made in such a tab after the server was replaced are lost by the reload, so copy them by hand first.
 
 This also works from earlier versions; follow their steps below as well. Other clients of `/rest/v1` have to stop using it.
 
