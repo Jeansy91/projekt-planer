@@ -34,17 +34,16 @@ The image is tagged with `latest`, the commit SHA and the version without the `v
 
 ## E2E
 
-`e2e.yml` has three jobs:
+`e2e.yml` has two jobs:
 
-- **local**: `yarn test:e2e` against the dev server. No Supabase.
-- **cloud**: starts a local Supabase with `yarn supabase start -x studio,imgproxy` (migrations applied, analytics off), passes its URL and publishable key to the dev server and runs `yarn test:e2e:cloud`. The job summary reports the start time and the memory and CPU use of every Supabase container.
-- **self-hosted**: builds the image, creates `.env` with `scripts/generate-supabase-secrets.sh`, starts `docker-compose.self-hosted.yml` and runs `yarn test:e2e:cloud` against it.
+- **local**: `yarn test:e2e` against the dev server. No backend.
+- **cloud**: builds the image, creates `.env` with `scripts/generate-supabase-secrets.sh`, starts `docker-compose.self-hosted.yml` and runs `yarn test:e2e:cloud` against it, then once more through the Vite dev server, which calls the API from another origin. The job summary reports the start time and the memory and CPU use of every container. The branch rules of `main` require this job as `e2e / cloud`, so keep its name.
 
-On failure, all jobs upload `test-results/`, and the cloud and self-hosted jobs print the logs of their containers.
+On failure, both jobs upload `test-results/`, and `cloud` prints the logs of the containers.
 
 ## Dependencies
 
-Dependabot (`.github/dependabot.yml`) checks the npm packages, the Docker base images and the GitHub Actions every Monday. The Supabase CLI is an npm dev dependency, so its updates arrive the same way and reach the Docker image through `yarn.lock`.
+Dependabot (`.github/dependabot.yml`) checks the npm packages (the entry for `/` includes the workspace `server/`), the Docker base images, the images of the compose file and the GitHub Actions every Monday.
 
 ## Security
 

@@ -13,3 +13,4 @@ Short records of decisions that shape the code, with the alternatives that were 
 | [0007](0007-dependencies-on-the-successor.md) | Dependencies live on the successor; conflicts are shown, not resolved |
 | [0008](0008-push-reminders-from-the-app-container.md) | Push reminders are triggered by the app container |
 | [0009](0009-own-server-replaces-nginx-and-kong.md) | An own server in the app container replaces NGINX and Kong |
+| [0010](0010-functions-and-reminders-in-the-server.md) | Account functions and reminders run in the app server; no hosted Supabase |

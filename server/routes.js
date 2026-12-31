@@ -22,7 +22,7 @@ export const findRoute = (path) => {
   }
   // No key: avatars are public
   if (path.startsWith('/storage/v1/')) return { upstream: 'storage', path: below(path, '/storage/v1/'), cors: true, sandbox: true };
-  // No key and no CORS: the functions check both themselves
-  if (path.startsWith('/functions/v1/')) return { upstream: 'functions', path: below(path, '/functions/v1/'), sandbox: true };
+  // Served by this server (functions/), which checks the session itself and needs no key
+  if (path.startsWith('/functions/v1/')) return { functions: true };
   return null;
 };

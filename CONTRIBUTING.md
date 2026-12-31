@@ -18,7 +18,7 @@ yarn install
 yarn dev
 ```
 
-For accounts, sharing and realtime you need a local Supabase (Docker required). [docs/development.md](docs/development.md) describes the setup.
+For accounts, sharing and realtime you need the self-hosted stack (Docker required). [docs/development.md](docs/development.md) describes the setup.
 
 Run the tests before you open a pull request:
 
@@ -26,7 +26,7 @@ Run the tests before you open a pull request:
 yarn lint             # ESLint, warnings do not fail
 yarn test             # unit tests (Vitest)
 yarn test:e2e         # E2E tests with local projects, the dev server must be running
-yarn test:e2e:cloud   # E2E tests against a local Supabase
+yarn test:e2e:cloud   # E2E tests against the self-hosted stack
 ```
 
 ## Code guidelines
@@ -37,7 +37,8 @@ yarn test:e2e:cloud   # E2E tests against a local Supabase
 - Components: one per file in `src/components/`. Dialogs: one per file in `src/components/dialogs/`, re-exported from `index.js`.
 - Hooks: one per file in `src/hooks/`, named after the concern they own. State is composed through `useProjectStore`.
 - Utils: pure functions in `src/utils/`, grouped by domain. Unit tests sit next to them as `*.test.js`.
-- Data: access to Supabase, Edge Functions, localStorage and IndexedDB in `src/data/`. Unit tests sit next to them as `*.test.js`.
+- Data: access to Supabase, the account functions, localStorage and IndexedDB in `src/data/`. Unit tests sit next to them as `*.test.js`.
+- Server code lives in `server/`, with its own `package.json`; runtime packages of the server go there.
 - When a file outgrows its purpose, split it.
 
 ### Minimal code

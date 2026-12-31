@@ -1,8 +1,20 @@
 import { readConfig } from './config.js';
+import { createDatabase } from './db.js';
+import { schedule } from './reminders/schedule.js';
+import { sendReminders } from './reminders/sendReminders.js';
 import { createServer } from './server.js';
 
+// A query still running must not hold up the stop of the container
+const SHUTDOWN_MS = 2000;
+
+let stop = async () => {};
 // The server is PID 1 in the container, where signals have no default action
-for (const signal of ['SIGTERM', 'SIGINT']) process.on(signal, () => process.exit(0));
+for (const signal of ['SIGTERM', 'SIGINT']) {
+  process.on(signal, async () => {
+    await stop();
+    process.exit(0);
+  });
+}
 
 let config;
 try {
@@ -12,7 +24,8 @@ try {
   process.exit(1);
 }
 
-const server = createServer(config);
+const db = config.gateway && createDatabase(config.gateway.databaseUrl);
+const server = createServer(config, db);
 // Longer than the idle time of common reverse proxies, so they do not reuse a closed connection
 server.keepAliveTimeout = 75_000;
 server.listen(config.port, () => {
@@ -23,4 +36,15 @@ server.listen(config.port, () => {
     process.setuid('node');
   }
   console.log(`[server] Listening on port ${config.port}${config.gateway ? ', with the Supabase API' : ''}`);
+
+  const stopReminders = db && schedule(async () => {
+    const result = await sendReminders({ db, appUrl: config.gateway.appUrl });
+    if (Object.values(result).some(Boolean)) console.log('[reminders]', JSON.stringify(result));
+  });
+  stop = async () => {
+    stopReminders?.();
+    server.close();
+    server.closeAllConnections();
+    await Promise.race([db?.end(), new Promise((resolve) => setTimeout(resolve, SHUTDOWN_MS))]);
+  };
 });

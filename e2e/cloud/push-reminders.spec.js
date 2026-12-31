@@ -4,8 +4,8 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { PASSWORD, uniqueEmail } from './helpers';
 
-// Backend of the push reminders against the local Supabase. Nothing is sent to
-// a push service.
+// Backend of the push reminders against the self-hosted stack. Nothing is sent
+// to a push service.
 const url = process.env.SUPABASE_PROJECT_URL;
 const key = process.env.SUPABASE_PUBLISHABLE_KEY;
 const dbUrl = process.env.SUPABASE_DB_URL || 'postgresql://postgres:postgres@127.0.0.1:54322/postgres';
@@ -47,9 +47,8 @@ test('a signed-in user registers a device for reminders', async ({ request }) =>
   expect(rows).toEqual([{ endpoint }]);
 
   const response = await request.post(`${url}/functions/v1/send-reminders`, { headers: { apikey: key } });
-  expect(response.status()).toBe(401);
-  // The answer of the function, not of the gateway
-  expect(await response.json()).toEqual({ error: 'Unauthorized' });
+  // The reminders run on a timer in the server, there is no route to trigger them
+  expect(response.status()).toBe(404);
 
   const summary = JSON.parse(await asServiceRole(`select public.reminder_summary('${signUp.user.id}', '2030-01-01')`));
   expect(summary).toEqual({ items: [], upcoming_count: 0, overdue_count: 0, newly_overdue: false });
