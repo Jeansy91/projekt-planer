@@ -1,6 +1,6 @@
 # Own server replaces NGINX and Kong
 
-> Partly superseded by [ADR 0010](0010-functions-and-reminders-in-the-server.md): the server now has packages, answers `/functions/v1` itself, and hosted Supabase and older compose files are no longer supported.
+> Partly superseded by [ADR 0010](0010-functions-and-reminders-in-the-server.md): the server now has packages, answers `/functions/v1` itself, and hosted Supabase and older compose files are no longer supported. [ADR 0011](0011-profile-pictures-in-a-folder.md) removes `/storage/v1`.
 
 Projekt-Planer is moving away from Supabase, one service at a time. The first step puts a small Node server (`server/`) into the app container. It serves the app, as NGINX did, and in the self-hosted stack it forwards `/auth/v1`, `/rest/v1`, `/realtime/v1`, `/storage/v1` and `/functions/v1` to the Supabase services, as the Kong gateway did. The other services are unchanged.
 

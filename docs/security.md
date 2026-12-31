@@ -48,7 +48,7 @@ The application supports TOTP-based multi-factor authentication (Google Authenti
 
 | Secret                      | Where Stored                  | Who Has Access                | Rotation                                                   |
 |-----------------------------|-------------------------------|-------------------------------|------------------------------------------------------------|
-| `SERVICE_ROLE_KEY`          | `.env` of the stack           | App server, Storage           | New `JWT_SECRET` and keys, then restart the stack          |
+| `SERVICE_ROLE_KEY`          | `.env` of the stack           | App server                    | New `JWT_SECRET` and keys, then restart the stack          |
 | `ANON_KEY` (publishable)    | `.env`, env-config.js (public)| Client and services           | With `JWT_SECRET`                                          |
 | SMTP credentials            | `.env`                        | App server, Auth              | On SMTP provider rotation                                  |
 | VAPID private key           | Table `push_config` (generated)| App server                   | Set `vapid_keys` to NULL; browsers have to subscribe again |
@@ -60,9 +60,10 @@ The application supports TOTP-based multi-factor authentication (Google Authenti
 
 In the self-hosted stack the app server (`server/`) is the public entry point of the Supabase services:
 
-- Only the paths the app needs are forwarded. Auth and REST require the anon or service role key, except `/auth/v1/verify` (links in mails); Storage and the account functions check access themselves. The OpenAPI description at `/rest/v1/` is blocked.
+- Only the paths the app needs are forwarded. Auth and REST require the anon or service role key, except `/auth/v1/verify` (links in mails); the account functions and profile pictures check access themselves. The OpenAPI description at `/rest/v1/` is blocked.
 - Paths with encoded slashes, dot segments or double slashes are rejected.
-- App and API share one origin. Responses from REST, Storage and the functions carry a sandbox Content-Security-Policy, so that an uploaded HTML or SVG file cannot run script or read the session.
+- App and API share one origin. Responses from REST, the functions and the profile pictures carry a sandbox Content-Security-Policy, so that an uploaded SVG file cannot run script or read the session.
+- Profile pictures: upload and delete need a session, and the user comes from it, never from the request. The type is read from the content (PNG, JPEG, GIF, WebP, AVIF, SVG), up to 10 MB. Files get random names; a request reaches the file system only if it matches that pattern. They are public to whoever knows the address. There is no quota beyond one picture per user.
 - The account functions take request bodies of up to 100 kB and answer unexpected errors with `Internal error`. Their log lines have tokens, addresses and URLs removed.
 - Keys, `Authorization` headers and query strings are not logged.
 

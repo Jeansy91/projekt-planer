@@ -8,18 +8,19 @@ export const getInitials = (name) => {
 const getSupabaseProjectUrl = () =>
   globalThis.window?.__ENV?.SUPABASE_PROJECT_URL || import.meta.env?.SUPABASE_PROJECT_URL || '';
 
-// Only render avatars from this project's public "avatars" storage bucket.
-// profiles.avatar_url and presence payloads are user-controlled, so arbitrary
-// URLs would act as tracking pixels. Returns the URL or null.
+// The server names every picture like this (server/avatars/store.js)
+const UUID = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
+const PICTURE = new RegExp(`^/avatars/v1/${UUID}/${UUID}\\.(png|jpg|gif|webp|avif|svg|bmp|ico)$`);
+
+// Only render pictures our own server stores. profiles.avatar_url and presence
+// payloads are user-controlled, so arbitrary URLs would act as tracking pixels.
+// They hold a path, which is resolved against the API. Returns the URL or null.
 export const safeAvatarUrl = (url, projectUrl = getSupabaseProjectUrl()) => {
-  if (!url || typeof url !== 'string' || !projectUrl) return null;
+  if (typeof url !== 'string' || !PICTURE.test(url) || !projectUrl) return null;
   try {
     const base = new URL(projectUrl);
-    const u = new URL(url);
     if (base.protocol !== 'https:' && base.protocol !== 'http:') return null;
-    if (u.origin !== base.origin || u.username || u.password) return null;
-    const prefix = `${base.pathname.replace(/\/+$/, '')}/storage/v1/object/public/avatars/`;
-    return u.pathname.startsWith(prefix) ? url : null;
+    return `${base.origin}${base.pathname.replace(/\/+$/, '')}${url}`;
   } catch {
     return null;
   }

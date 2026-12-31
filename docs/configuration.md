@@ -24,6 +24,8 @@ In the Docker image, the server (`server/`) puts them into `env-config.js`. The 
 | `SMTP_HOSTNAME`, `SMTP_FROM` | Mail server and sender of invitation mails, both required for them |
 | `SMTP_PORT` | Default `465`, which uses TLS from the start |
 | `SMTP_USERNAME`, `SMTP_PASSWORD` | Leave out for servers without authentication |
+| `AVATARS_DIR` | Folder for the profile pictures, `/avatars` in the compose file. Without it uploads are refused |
+| `OLD_STORAGE_DIR` | Data of the former storage service, to take its pictures over at start. Only read |
 
 ## Docker Compose
 
@@ -32,15 +34,15 @@ In the Docker image, the server (`server/`) puts them into `env-config.js`. The 
 | `PROJEKT_PLANER_VERSION` | `latest` | Image tag of `ghcr.io/jeansy91/projekt-planer` |
 | `PROJEKT_PLANER_PORT` | `8080` | Host port of the app |
 
-The server also reads these variables, which `docker-compose.self-hosted.yml` sets. Set all four upstreams or none; without them the server only serves the app.
+The server also reads these variables, which `docker-compose.self-hosted.yml` sets. Set all three upstreams or none; without them the server only serves the app.
 
 | Variable | Effect |
 |---|---|
-| `AUTH_UPSTREAM`, `REST_UPSTREAM`, `REALTIME_UPSTREAM`, `STORAGE_UPSTREAM` | `http://` address of the Supabase service that the server forwards to |
+| `AUTH_UPSTREAM`, `REST_UPSTREAM`, `REALTIME_UPSTREAM` | `http://` address of the Supabase service that the server forwards to |
 | `ANON_KEY`, `SERVICE_ROLE_KEY` | The API keys the server accepts. Required with the upstreams; `change-me` is refused |
 | `PORT`, `WEB_ROOT` | Port and folder of the app, for tests. Default `80` and `public/` next to `server/` |
 
-`docker-compose.self-hosted.yml` reads its own set of variables, described in [`.env.self-hosted.example`](../.env.self-hosted.example) and in [Deployment](deployment.md#self-hosted-supabase).
+`docker-compose.self-hosted.yml` reads its own set of variables, described in [`.env.self-hosted.example`](../.env.self-hosted.example) and in [Deployment](deployment.md#self-hosted-supabase). There, `AVATARS_DIR` names the folder on the host (default: the volume `avatars`).
 
 ## Playwright
 

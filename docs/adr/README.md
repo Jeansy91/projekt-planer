@@ -14,3 +14,4 @@ Short records of decisions that shape the code, with the alternatives that were 
 | [0008](0008-push-reminders-from-the-app-container.md) | Push reminders are triggered by the app container |
 | [0009](0009-own-server-replaces-nginx-and-kong.md) | An own server in the app container replaces NGINX and Kong |
 | [0010](0010-functions-and-reminders-in-the-server.md) | Account functions and reminders run in the app server; no hosted Supabase |
+| [0011](0011-profile-pictures-in-a-folder.md) | Profile pictures are files in a folder of the app server, without Supabase Storage |

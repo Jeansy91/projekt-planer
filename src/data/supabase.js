@@ -1,6 +1,6 @@
 import { createClient } from '@supabase/supabase-js';
 
-const supabaseUrl = window.__ENV?.SUPABASE_PROJECT_URL || import.meta.env.SUPABASE_PROJECT_URL;
+export const supabaseUrl = window.__ENV?.SUPABASE_PROJECT_URL || import.meta.env.SUPABASE_PROJECT_URL;
 const supabaseKey = window.__ENV?.SUPABASE_PUBLISHABLE_KEY || import.meta.env.SUPABASE_PUBLISHABLE_KEY;
 
 // No-op lock — avoids Navigator Lock API hangs on reload and the

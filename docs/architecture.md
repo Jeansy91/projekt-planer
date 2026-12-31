@@ -1,6 +1,6 @@
 # Architecture
 
-Projekt-Planer is a single-page application built with React and Vite. Without configuration it works entirely in the browser. With the self-hosted stack it adds accounts, cloud projects and real-time collaboration. Supabase services provide auth, database, realtime and storage. A small server in front of them serves the app, forwards to the services, handles the operations that need more than the rights of the user and sends the push reminders.
+Projekt-Planer is a single-page application built with React and Vite. Without configuration it works entirely in the browser. With the self-hosted stack it adds accounts, cloud projects and real-time collaboration. Supabase services provide auth, database and realtime. A small server in front of them serves the app, forwards to the services, stores the profile pictures, handles the operations that need more than the rights of the user and sends the push reminders.
 
 ## Layers
 
@@ -13,7 +13,7 @@ Projekt-Planer is a single-page application built with React and Vite. Without c
 | Auth | Supabase Auth | Email and password, JWT, TOTP MFA |
 | Database | Supabase Postgres | Cloud projects, Row Level Security |
 | Realtime | Supabase Realtime | Live updates between collaborators |
-| Storage | Supabase Storage | Avatars (bucket `avatars`) |
+| Profile pictures | `server/avatars/`, a folder on a Docker volume | Upload, delete and public delivery below `/avatars/v1/` ([ADR 0011](adr/0011-profile-pictures-in-a-folder.md)) |
 | Account functions | Hono in `server/` | Change email or password, delete account, MFA enrollment, invitations, push key |
 | Hosting | Own Node server in Docker | Static files, SPA fallback, runtime config, API paths, reminders ([ADR 0009](adr/0009-own-server-replaces-nginx-and-kong.md), [ADR 0010](adr/0010-functions-and-reminders-in-the-server.md)) |
 
@@ -72,7 +72,8 @@ server/                   App server, a Yarn workspace with its own packages
   server.js, gateway.js   Static files and forwarding to the Supabase services
   functions/              Routes under /functions/v1
   reminders/              Timer, delivery and Web Push
-  db.js, gotrue.js, storage.js, mail.js   Database, Auth, Storage and SMTP
+  avatars/                Profile pictures: routes, folder, take-over from Supabase Storage
+  db.js, gotrue.js, mail.js   Database, Auth and SMTP
 ```
 
 ## Backend
@@ -80,7 +81,7 @@ server/                   App server, a Yarn workspace with its own packages
 - **Auth:** email and password with optional TOTP MFA. Sensitive account operations require AAL2 for users with MFA, enforced in the account functions.
 - **Database:** Row Level Security on every table. Helper functions (`is_project_member`, `is_project_editor`, `get_project_owner`) avoid circular policy dependencies. Details in [Database](database.md).
 - **Realtime:** enabled for `projects`, `teams`, `lanes`, `tasks` and `project_members`.
-- **Storage:** public bucket `avatars`, each user writes only below their own user ID.
+- **Profile pictures:** one file per user in a folder of the server, publicly readable; `profiles.avatar_url` holds its path. Only the server writes them, for the user of the session.
 - **Account functions:** described in [Account functions](functions.md).
 
 ## Runtime configuration

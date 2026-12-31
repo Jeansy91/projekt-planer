@@ -32,5 +32,12 @@ else
   echo "[entrypoint] No DATABASE_URL set, skipping migrations."
 fi
 
+# The server writes the profile pictures as the user node. A folder of the host,
+# or one restored from a backup, can belong to someone else
+if [ -n "$AVATARS_DIR" ]; then
+  mkdir -p "$AVATARS_DIR"
+  chown -R node:node "$AVATARS_DIR"
+fi
+
 # Serves the app and, in the self-hosted stack, the Supabase API (server/)
 exec node /app/server/index.js

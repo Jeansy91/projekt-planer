@@ -1,3 +1,4 @@
+// The storage service is gone, but its URLs must not be answered with the app
 const PREFIXES = ['/auth/v1/', '/rest/v1/', '/realtime/v1/', '/storage/v1/', '/functions/v1/'];
 
 export const REALTIME_PATH = '/realtime/v1/websocket';
@@ -20,8 +21,6 @@ export const findRoute = (path) => {
   if (path.startsWith('/rest/v1/')) {
     return { upstream: 'rest', path: below(path, '/rest/v1/'), cors: true, needsKey: true, sandbox: true };
   }
-  // No key: avatars are public
-  if (path.startsWith('/storage/v1/')) return { upstream: 'storage', path: below(path, '/storage/v1/'), cors: true, sandbox: true };
   // Served by this server (functions/), which checks the session itself and needs no key
   if (path.startsWith('/functions/v1/')) return { functions: true };
   return null;

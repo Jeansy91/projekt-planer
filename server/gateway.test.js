@@ -10,7 +10,7 @@ import { close, createUpstream, listen, send } from './testServers.js';
 
 const ANON = 'anon-key';
 const SERVICE = 'service-key';
-const NAMES = ['auth', 'rest', 'realtime', 'storage'];
+const NAMES = ['auth', 'rest', 'realtime'];
 const SANDBOX = "default-src 'none'; media-src 'self'; style-src 'unsafe-inline'; sandbox";
 
 let root;
@@ -54,7 +54,6 @@ describe('routes', () => {
     ['/auth/v1/token?grant_type=password', withKey, 'auth', '/token?grant_type=password'],
     ['/rest/v1/tasks?select=*&id=eq.1', withKey, 'rest', '/tasks?select=*&id=eq.1'],
     ['/rest/v1/rpc/reminder_summary', { apikey: SERVICE }, 'rest', '/rpc/reminder_summary'],
-    ['/storage/v1/object/public/avatars/u/avatar.png?t=1', {}, 'storage', '/object/public/avatars/u/avatar.png?t=1'],
   ])('forwards %s', async (path, headers, name, forwarded) => {
     expect((await send(port, path, { headers })).body).toBe('upstream');
     expect(received()).toEqual([[name, forwarded]]);
@@ -66,6 +65,8 @@ describe('routes', () => {
     ['/realtime/v1/websocket?apikey=anon-key', 404],
     ['/realtime/v1/api/tenants', 404],
     ['/realtime/v1/', 404],
+    // The URLs of the removed storage service must not be answered with the app
+    ['/storage/v1/object/public/avatars/u/avatar.png', 404],
   ])('does not forward %s', async (path, status) => {
     const r = await send(port, path, { headers: { apikey: SERVICE } });
     expect(r.status).toBe(status);
@@ -114,9 +115,9 @@ describe('API key', () => {
   it('becomes the Authorization header if there is none', async () => {
     await send(port, '/rest/v1/tasks', { headers: withKey });
     await send(port, '/rest/v1/tasks', { headers: { ...withKey, authorization: 'Bearer user-token' } });
-    await send(port, '/storage/v1/object/x', { headers: withKey });
+    await send(port, '/auth/v1/verify', { headers: withKey });
     expect(upstream.rest.requests.map((req) => req.headers.authorization)).toEqual([`Bearer ${ANON}`, 'Bearer user-token']);
-    expect(upstream.storage.requests[0].headers.authorization).toBeUndefined();
+    expect(upstream.auth.requests[0].headers.authorization).toBeUndefined();
   });
 });
 
@@ -156,7 +157,7 @@ describe('responses of an upstream', () => {
     };
   };
 
-  it.each([['rest', '/rest/v1/tasks'], ['storage', '/storage/v1/object/public/avatars/u/evil.svg']])(
+  it.each([['rest', '/rest/v1/tasks']])(
     'are sandboxed: %s', async (name, path) => {
       answer(name, { 'content-type': 'image/svg+xml', 'content-security-policy': "script-src 'unsafe-inline'" },
         '<svg onload="alert(1)"/>');
@@ -229,7 +230,7 @@ describe('functions', () => {
 describe('CORS preflight', () => {
   const headers = { origin: 'https://other.example', 'access-control-request-method': 'PATCH', 'access-control-request-headers': 'apikey, x-client-info' };
 
-  it.each(['/auth/v1/token', '/rest/v1/tasks', '/storage/v1/object/avatars/x'])('is answered for %s', async (path) => {
+  it.each(['/auth/v1/token', '/rest/v1/tasks'])('is answered for %s', async (path) => {
     const r = await send(port, path, { method: 'OPTIONS', headers });
     expect(r.status).toBe(204);
     expect(r.headers['access-control-allow-origin']).toBe('*');
@@ -244,8 +245,8 @@ describe('proxying', () => {
   const open = (path, options = {}) => request({ host: '127.0.0.1', port, path, agent: false, ...options });
 
   it('streams both directions without waiting for the end', async () => {
-    upstream.storage.handler = (req, res) => req.pipe(res);
-    const req = open('/storage/v1/echo', { method: 'POST' });
+    upstream.auth.handler = (req, res) => req.pipe(res);
+    const req = open('/auth/v1/echo', { method: 'POST', headers: withKey });
     req.write('first');
     const [res] = await once(req, 'response');
     expect(String((await once(res, 'data'))[0])).toBe('first');
@@ -255,12 +256,12 @@ describe('proxying', () => {
 
   it('aborts the upstream request when the client leaves', async () => {
     const aborted = new Promise((resolve) => {
-      upstream.storage.handler = (req, res) => {
+      upstream.auth.handler = (req, res) => {
         res.on('close', resolve);
         res.write('started');
       };
     });
-    const req = open('/storage/v1/slow');
+    const req = open('/auth/v1/slow', { headers: withKey });
     req.end();
     const [res] = await once(req, 'response');
     await once(res, 'data');
@@ -269,11 +270,11 @@ describe('proxying', () => {
   });
 
   it('cuts the response off when the upstream dies in the middle', async () => {
-    upstream.storage.handler = (req, res) => {
+    upstream.auth.handler = (req, res) => {
       res.writeHead(200, { 'content-length': 100 });
       res.write('part', () => req.socket.destroy());
     };
-    await expect(send(port, '/storage/v1/object/x')).rejects.toThrow();
+    await expect(send(port, '/auth/v1/verify')).rejects.toThrow();
     expect((await send(port, '/healthz')).status).toBe(200);
   });
 
@@ -290,10 +291,10 @@ describe('proxying', () => {
 
   it('answers 504 if the upstream takes too long', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
-    upstream.storage.handler = () => {};
+    upstream.auth.handler = () => {};
     const urls = Object.fromEntries(NAMES.map((name) => [name, upstream[name].url]));
     const impatient = await startServer(urls, 50);
-    expect((await send(impatient.port, '/storage/v1/x')).status).toBe(504);
+    expect((await send(impatient.port, '/auth/v1/verify')).status).toBe(504);
     close(impatient.instance);
   });
 

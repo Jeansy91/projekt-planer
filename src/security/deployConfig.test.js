@@ -52,7 +52,7 @@ describe('self-hosted placeholder secret guard (CF-4)', () => {
 
   // The guard of the server (server/config.js) only applies with all of these set
   it('gives the server every upstream and both keys', () => {
-    for (const name of ['AUTH', 'REST', 'REALTIME', 'STORAGE']) {
+    for (const name of ['AUTH', 'REST', 'REALTIME']) {
       expect(compose).toContain(`${name}_UPSTREAM: http://`);
     }
     expect(compose).toContain('ANON_KEY: ${ANON_KEY}\n      SERVICE_ROLE_KEY: ${SERVICE_ROLE_KEY}');
@@ -64,6 +64,16 @@ describe('self-hosted placeholder secret guard (CF-4)', () => {
     for (const name of ['DATABASE_URL', 'SMTP_HOSTNAME', 'SMTP_PORT', 'SMTP_USERNAME', 'SMTP_PASSWORD', 'SMTP_FROM', 'PROJEKT_PLANER_URL']) {
       expect(app).toMatch(new RegExp(`^ {6}${name}: \\S`, 'm'));
     }
+  });
+
+  // Outside of a volume the pictures would be lost with the container
+  it('keeps the profile pictures on a volume that the server can write', () => {
+    expect(compose).toContain('AVATARS_DIR: /avatars\n');
+    expect(compose).toContain('- ${AVATARS_DIR:-avatars}:/avatars\n');
+    expect(read('Dockerfile')).toContain('mkdir /avatars && chown node:node /avatars');
+    expect(read('docker/entrypoint.sh')).toContain('chown -R node:node "$AVATARS_DIR"');
+    // The pictures of earlier versions are only read
+    expect(compose).toContain('- storage-data:/old-storage:ro\n');
   });
 
   it('refuses the placeholders of the example file', () => {

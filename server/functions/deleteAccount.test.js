@@ -6,7 +6,7 @@ let removed;
 let signIns;
 let validPassword;
 let deleteResult;
-let listResult;
+let removeResult;
 
 beforeEach(() => {
   deleted = [];
@@ -14,7 +14,7 @@ beforeEach(() => {
   signIns = [];
   validPassword = 'secret';
   deleteResult = () => json({});
-  listResult = () => json([{ name: 'a.png' }]);
+  removeResult = () => {};
   vi.spyOn(console, 'error').mockImplementation(() => {});
   stubServices({
     'GET /user': () => json({ id: ME, email: 'me@x.de' }),
@@ -24,18 +24,15 @@ beforeEach(() => {
       return body.password === validPassword ? json({}) : json({ msg: 'bad' }, 400);
     },
     [`DELETE /admin/users/${ME}`]: () => { deleted.push(ME); return deleteResult(); },
-    'POST /object/list/avatars': ({ body }) => {
-      expect(body).toEqual({ prefix: ME });
-      return listResult();
-    },
-    'DELETE /object/avatars': ({ body }) => { removed.push(body.prefixes); return json([]); },
   });
 });
 
 afterEach(() => vi.unstubAllGlobals());
 
+const avatars = { remove: async (userId) => { removeResult(); removed.push(userId); } };
+
 const call = (body, raw = false) =>
-  post(createApp(), 'delete-account', { body: raw ? body : JSON.stringify(body) });
+  post(createApp({ avatars }), 'delete-account', { body: raw ? body : JSON.stringify(body) });
 
 describe('delete-account', () => {
   it('invalid JSON gives 400 and no deletion', async () => {
@@ -69,13 +66,19 @@ describe('delete-account', () => {
     expect(await res.json()).toEqual({ success: true });
     expect(signIns).toEqual([{ email: 'me@x.de', password: 'secret' }]);
     expect(deleted).toEqual([ME]);
-    expect(removed).toEqual([[`${ME}/a.png`]]);
+    expect(removed).toEqual([ME]);
   });
 
-  it('should delete the account even if the storage service fails', async () => {
-    listResult = () => json({}, 500);
+  it('should delete the account even if the picture cannot be removed', async () => {
+    removeResult = () => { throw new Error('read-only file system'); };
     expect((await call({ password: 'secret' })).status).toBe(200);
     expect(deleted).toEqual([ME]);
+    expect(removed).toEqual([]);
+  });
+
+  it('should keep the picture of an account that could not be deleted', async () => {
+    deleteResult = () => json({ msg: 'db down' }, 500);
+    expect((await call({ password: 'secret' })).status).toBe(500);
     expect(removed).toEqual([]);
   });
 

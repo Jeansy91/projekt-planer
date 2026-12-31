@@ -114,8 +114,8 @@ Audit log for task and team changes. Written by the client SDK with debouncing. 
 | personal_tasks                        | ALL                      | Owner only                            |
 | push_subscriptions                    | SELECT / DELETE          | Owner only (writes through the RPC)   |
 | push_config                           | –                        | No user                               |
-| storage.objects (avatars)             | SELECT                   | Everyone (public bucket)              |
-| storage.objects (avatars)             | INSERT/UPDATE/DELETE     | Own folder only (`auth.uid()` prefix) |
+
+`profiles.avatar_url` holds the path of the profile picture, `/avatars/v1/<user id>/<file>`; the files are not in the database. Installations that used Supabase Storage still have its `storage` tables, bucket and policies. The app no longer writes them and reads them only to take over old pictures.
 
 ## Helper Functions & Triggers
 
@@ -142,7 +142,7 @@ Audit log for task and team changes. Written by the client SDK with debouncing. 
 | `20260314000001_check_email_exists.sql`          | 2026-03-14 | `check_email_exists()` function; updates `handle_new_user()` for display_name from user_metadata  |
 | `20260315000001_role_management.sql`             | 2026-03-15 | `update_member_role()`, `transfer_ownership()` RPCs; admin update policy for project_members      |
 | `20260315000002_user_settings.sql`               | 2026-03-15 | Tables `user_project_settings` and `user_settings` with RLS and triggers                          |
-| `20260316000001_avatar_and_account_deletion.sql` | 2026-03-16 | `avatar_url` column, avatars storage bucket, storage RLS policies                                 |
+| `20260316000001_avatar_and_account_deletion.sql` | 2026-03-16 | `avatar_url` column; avatars bucket and storage policies, only where Supabase Storage exists  |
 | `20260316000002_enforce_mfa_aal2.sql`            | 2026-03-16 | `aal_check()` function; rebuilds all RLS policies with AAL2 check                                 |
 | `20260316000003_remove_aal_from_rls.sql`         | 2026-03-16 | Removes AAL2 check from RLS (AAL2 enforced at client and function level)                     |
 | `20260323000001_project_history.sql`             | 2026-03-23 | `project_history` table, indexes, RLS, history triggers, `trim_project_history()`                 |

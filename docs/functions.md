@@ -17,7 +17,7 @@ All functions accept `POST` and the `OPTIONS` preflight for CORS and answer with
 
 `checkAal` demands AAL2 from users with a verified factor: 403 `MFA verification required`, 401 `Invalid token`, and 503 `MFA check failed` if the factors cannot be read.
 
-Users, passwords and factors are handled by Auth (GoTrue), which the server calls at `AUTH_UPSTREAM`. Projects, members and profiles are read from the database, avatars are removed through Storage.
+Users, passwords and factors are handled by Auth (GoTrue), which the server calls at `AUTH_UPSTREAM`. Projects, members and profiles are read from the database, avatars are files of the server.
 
 ## change-email
 
@@ -76,8 +76,8 @@ Users, passwords and factors are handled by Auth (GoTrue), which the server call
 
 1.  Validate Bearer token
 2.  Check AAL2
-3.  Delete avatar files from `avatars` storage bucket
-4.  Delete auth user via Admin API (cascades to profiles, owned projects, memberships)
+3.  Delete auth user via Admin API (cascades to profiles, owned projects, memberships)
+4.  Delete the folder of the profile picture; a failure is only logged
 
 ### Response
 
@@ -123,6 +123,18 @@ The function calls Auth with the service role key as `apikey` and the token of t
     { "success": true, "emailSent": true }    // Email sent
     { "success": false, "error": "Email service not configured" }  // 500
     { "error": "Internal error" }                                  // 500, mail server failed
+
+## Profile pictures
+
+Not a function, but the other route of the server that acts for a user. `profiles.avatar_url` holds the path, which the app resolves against the API URL.
+
+| Request | Does |
+|---|---|
+| `POST /avatars/v1/` | Body is the file itself. Replaces the picture of the signed-in user: `{ "url": "/avatars/v1/<user id>/<id>.png" }` |
+| `DELETE /avatars/v1/` | Removes the picture of the signed-in user: `{ "success": true }` |
+| `GET /avatars/v1/<user id>/<id>.<ext>` | Public, cached for a year; every upload gets a new name |
+
+`POST` and `DELETE` need the Bearer token. Errors are `{ "error": ... }`: 401, 413 `file_too_large` (over 10 MB), 415 `unsupported_type` (not PNG, JPEG, GIF, WebP, AVIF or SVG by content), 503 `avatars_disabled` (no `AVATARS_DIR`).
 
 ## Push reminders
 

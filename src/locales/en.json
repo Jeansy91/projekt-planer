@@ -339,6 +339,8 @@
       "avatar": "Profile Picture",
       "uploadAvatar": "Upload picture",
       "removeAvatar": "Remove picture",
+      "avatarUnsupportedType": "This file type is not supported. Use PNG, JPEG, GIF, WebP, AVIF or SVG.",
+      "avatarTooLarge": "The picture is larger than 10 MB.",
       "save": "Save",
       "saved": "Saved!"
     },

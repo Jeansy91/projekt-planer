@@ -1,6 +1,6 @@
 import { fileURLToPath } from 'node:url';
 
-const UPSTREAMS = ['auth', 'rest', 'realtime', 'storage'];
+const UPSTREAMS = ['auth', 'rest', 'realtime'];
 
 const readGateway = (env) => {
   const variables = UPSTREAMS.map((name) => `${name.toUpperCase()}_UPSTREAM`);
@@ -30,6 +30,10 @@ const readGateway = (env) => {
     anonKey: env.ANON_KEY,
     serviceRoleKey: env.SERVICE_ROLE_KEY,
     databaseUrl: env.DATABASE_URL,
+    // Without the folder, uploads of profile pictures are refused
+    avatarsDir: env.AVATARS_DIR || null,
+    // The volume of the former storage service, to take its pictures over
+    oldStorageDir: env.OLD_STORAGE_DIR || null,
     // Invitation mails; without host and sender they are refused
     smtp: {
       host: env.SMTP_HOSTNAME,

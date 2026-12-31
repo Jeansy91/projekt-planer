@@ -1,8 +1,11 @@
+import { importAvatars } from './avatars/import.js';
+import { createAvatarStore } from './avatars/store.js';
 import { readConfig } from './config.js';
 import { createDatabase } from './db.js';
 import { schedule } from './reminders/schedule.js';
 import { sendReminders } from './reminders/sendReminders.js';
 import { createServer } from './server.js';
+import { logError } from './log.js';
 
 // A query still running must not hold up the stop of the container
 const SHUTDOWN_MS = 2000;
@@ -25,7 +28,9 @@ try {
 }
 
 const db = config.gateway && createDatabase(config.gateway.databaseUrl);
-const server = createServer(config, db);
+const avatars = config.gateway?.avatarsDir ? createAvatarStore(config.gateway.avatarsDir) : null;
+avatars?.clearTemp();
+const server = createServer(config, db, avatars);
 // Longer than the idle time of common reverse proxies, so they do not reuse a closed connection
 server.keepAliveTimeout = 75_000;
 server.listen(config.port, () => {
@@ -36,6 +41,15 @@ server.listen(config.port, () => {
     process.setuid('node');
   }
   console.log(`[server] Listening on port ${config.port}${config.gateway ? ', with the Supabase API' : ''}`);
+
+  // After root is dropped, so that the server owns the copies
+  if (avatars && config.gateway.oldStorageDir) {
+    importAvatars({ db, store: avatars, oldDir: config.gateway.oldStorageDir })
+      .then((result) => {
+        if (result.imported || result.failed) console.log('[avatars] taken over:', JSON.stringify(result));
+      })
+      .catch((error) => logError('[avatars] import failed:', error));
+  }
 
   const stopReminders = db && schedule(async () => {
     const result = await sendReminders({ db, appUrl: config.gateway.appUrl });

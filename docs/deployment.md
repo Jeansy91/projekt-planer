@@ -1,6 +1,6 @@
 # Deployment
 
-Every release publishes a Docker image to `ghcr.io/jeansy91/projekt-planer`. The image serves the app with its own small Node server. In the self-hosted stack it also applies the migrations, handles accounts and invitations and sends the push reminders.
+Every release publishes a Docker image to `ghcr.io/jeansy91/projekt-planer`. The image serves the app with its own small Node server. In the self-hosted stack it also applies the migrations, handles accounts and invitations, stores the profile pictures and sends the push reminders.
 
 ## Image
 
@@ -46,12 +46,11 @@ docker compose up -d
 
 | Service | Image | Purpose |
 |---|---|---|
-| `app` | `ghcr.io/jeansy91/projekt-planer` | The app and its API on one URL and port; applies the migrations, runs the account functions and sends the push reminders |
+| `app` | `ghcr.io/jeansy91/projekt-planer` | The app and its API on one URL and port; applies the migrations, runs the account functions, stores the profile pictures and sends the push reminders |
 | `db` | Supabase Postgres | Database |
 | `auth` | GoTrue | Sign-up, login, MFA, mails |
 | `rest` | PostgREST | Data API |
 | `realtime` | Supabase Realtime | Live updates between collaborators |
-| `storage` | Supabase Storage | Avatars, stored in a Docker volume |
 
 Studio, imgproxy, the connection pooler and the logging stack are left out. The database init scripts come from the official Supabase Docker setup, see [`docker/supabase/README.md`](../docker/supabase/README.md).
 
@@ -83,7 +82,7 @@ For a quick test on one machine, keep the default `http://localhost:8080`.
 docker compose -f docker-compose.self-hosted.yml up -d
 ```
 
-On the first start, Postgres initialises, Auth and Storage create their schemas, then the app applies the Projekt-Planer migrations. The app is available once `docker compose -f docker-compose.self-hosted.yml ps` shows all services as healthy.
+On the first start, Postgres initialises, Auth creates its schema, then the app applies the Projekt-Planer migrations. The app is available once `docker compose -f docker-compose.self-hosted.yml ps` shows all services as healthy.
 
 #### 3. Reverse proxy and TLS
 
@@ -110,6 +109,26 @@ location / {
 
 with `map $http_upgrade $connection_upgrade { default upgrade; '' close; }` in the `http` block.
 
+#### Upgrade to profile pictures without Supabase Storage
+
+The app now keeps the profile pictures itself and the `storage` service is gone. This also works directly from v4.
+
+1. Back up the database (see below).
+2. Take the new compose file (`git pull`), and set `PROJEKT_PLANER_VERSION` to the release that contains it, or newer, if it pins a version.
+3. Run `docker compose -f docker-compose.self-hosted.yml pull app`, then `docker compose -f docker-compose.self-hosted.yml up -d --remove-orphans`.
+
+At start the app copies the pictures from the old volume `storage-data`, which it mounts read-only, and logs `[avatars] taken over: {"imported":…,"failed":…}`. A picture that fails is logged with the user id and tried again at the next start; that user sees their initials until they upload a new one. Pictures may now be up to 10 MB (before 50 MB).
+
+With an older compose file the new image starts, but shows no pictures and refuses uploads until you take the new file. Nothing is lost.
+
+The old volume can be emptied once the pictures show and the log names no failures. The compose file still mounts it, so remove it while the stack is down; an empty one is created again:
+
+```bash
+docker compose -f docker-compose.self-hosted.yml down
+docker volume rm projekt-planer_storage-data
+docker compose -f docker-compose.self-hosted.yml up -d
+```
+
 #### Upgrade from v4 to v5
 
 v5 moves the Edge Functions and the reminders into the app container. The `functions` service is gone. The database and the files stay as they are.
@@ -130,9 +149,9 @@ The new compose file passes the mail settings to the app. With the old file a v5
 
 #### Upgrade from a setup with the Kong gateway
 
-Setups from before 4.9 also have to do this. The app container serves the Supabase API itself, and the `gateway` service is gone. Before step 4 above, remove `SUPABASE_API_PORT` from `.env` and choose one of the two URL setups:
+Setups from before 4.9 also have to do this, also when they skip v5.0. The app container serves the Supabase API itself, and the `gateway` service is gone. Before step 4 of the upgrade from v4, remove `SUPABASE_API_PORT` from `.env` and choose one of the two URL setups:
 
-- **One URL:** remove `SUPABASE_PUBLIC_URL` from `.env` and the API host from your reverse proxy. Profile pictures are stored with the address of the old API host and have to be uploaded again.
+- **One URL:** remove `SUPABASE_PUBLIC_URL` from `.env` and the API host from your reverse proxy. Profile pictures are taken over whatever host they were uploaded under.
 - **Keep the API host name:** leave `SUPABASE_PUBLIC_URL` in `.env` and point the API host name at the app port. If the browser reaches the API directly on port `8000`, without a reverse proxy, add `"8000:80"` to the `ports` of `app`.
 
 Either way, links in mails sent before the upgrade use the old address. Requests that only Kong served, such as the S3 protocol of Storage or the OAuth and SSO endpoints of Auth, are no longer available.
@@ -141,7 +160,15 @@ Either way, links in mails sent before the upgrade use the old address. Requests
 
 - Update the app: `docker compose -f docker-compose.self-hosted.yml pull app && docker compose -f docker-compose.self-hosted.yml up -d`. New migrations run on start.
 - Dependabot proposes updates of the Supabase images. They are never merged automatically; compare `docker/supabase/` with the official setup before merging.
-- Data lives in the Docker volumes `db-data` and `storage-data`. Back up the database with `docker compose -f docker-compose.self-hosted.yml exec db pg_dump -U postgres postgres > backup.sql`.
+- Data lives in the volume `db-data` and in the folder of the profile pictures (volume `avatars`, or `AVATARS_DIR`). Back up both:
+
+```bash
+docker compose -f docker-compose.self-hosted.yml exec -T db pg_dump -U postgres postgres > backup.sql
+docker compose -f docker-compose.self-hosted.yml exec -T app tar -C /avatars -cf - . > avatars.tar
+```
+
+- Restore the pictures with `docker compose -f docker-compose.self-hosted.yml exec -T app tar -C /avatars -xf - < avatars.tar`.
+- A folder in `AVATARS_DIR` should hold nothing else: the container gives its content to the user `node` at start.
 
 ## Container start
 
@@ -163,7 +190,7 @@ Only data stored in the database can be pushed. A run that sent or failed someth
 - serves the built app and answers every unknown path with `index.html`, so React Router handles routes such as `/project/<id>`
 - generates `/env-config.js` from `SUPABASE_PROJECT_URL` and `SUPABASE_PUBLISHABLE_KEY`
 - answers `/healthz` with `ok`
-- if the four `*_UPSTREAM` variables are set, as in `docker-compose.self-hosted.yml`: forwards the Supabase API paths ([Security](security.md#self-hosted-api)), answers the [account functions](functions.md) and sends the reminders
+- if the three `*_UPSTREAM` variables are set, as in `docker-compose.self-hosted.yml`: forwards the Supabase API paths ([Security](security.md#self-hosted-api)), answers the [account functions](functions.md), stores the [profile pictures](functions.md#profile-pictures) and sends the reminders
 
 It listens on port 80 only and runs as the user `node` once the port is bound. Terminate TLS in a reverse proxy in front of it (Traefik, Caddy, NGINX). It writes no access log.
 
@@ -173,6 +200,6 @@ It listens on port 80 only and runs as the user `node` once the port is bound. T
 - TLS terminated in a reverse proxy
 - `PROJEKT_PLANER_URL` is the public URL
 - SMTP tested with an invitation to an unregistered address
-- Database and `storage-data` backed up
+- Database and profile pictures backed up
 - No `[reminders]` or `[server]` errors in the app log
 - AGPL-3.0: if you change the code and run it for others, link your modified source (the footer links to this repository by default, see `SOURCE_CODE_URL` in `src/utils/constants.js`)
