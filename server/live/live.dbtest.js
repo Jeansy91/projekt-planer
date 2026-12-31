@@ -2,10 +2,13 @@
 // reaches the WebSocket of each user.
 import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } from 'vitest';
 import { once } from 'node:events';
-import { connect } from 'node:net';
-import { IDS, USERS, createAdmin, seed, startApp, tokenOf } from '../api/testDatabase.js';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { connect, createServer } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join as joinPath } from 'node:path';
+import { IDS, USERS, connectionString, createAdmin, seed, startApp, tokenOf } from '../api/testDatabase.js';
 import { LIMITS } from './hub.js';
-import { APPLICATION_NAME, CHANNEL } from './listener.js';
+import { APPLICATION_NAME, CHANNEL, createListener } from './listener.js';
 
 const { P1, P2, T1, T2, T3, L1, K1, K2, NEW } = IDS;
 const MEMBERS = ['owner', 'admin', 'editor', 'viewer'];
@@ -336,6 +339,41 @@ describe('the database going away', () => {
     await listening();
     await admin.query("update public.tasks set title = 'heard' where id = $1", [K1]);
     await until(() => expect(client.of('change').at(-1)?.row.title).toBe('heard'));
+  });
+
+  // A cut network or a host that froze closes no connection
+  it('is noticed by the listener also when nothing says so', async () => {
+    // The folder of the socket of the test database and its port
+    const query = new URLSearchParams(connectionString('authenticator').split('?')[1]);
+    const [host, port] = [query.get('host'), query.get('port')];
+    const folder = mkdtempSync(joinPath(tmpdir(), 'pg-'));
+    let silent = false;
+    const sockets = [];
+    const proxy = createServer((client) => {
+      const server = connect(joinPath(host, `.s.PGSQL.${port}`));
+      sockets.push(client, server);
+      client.on('data', (data) => { if (!silent) server.write(data); });
+      server.on('data', (data) => { if (!silent) client.write(data); });
+      for (const socket of [client, server]) socket.on('error', () => {});
+    });
+    proxy.listen(joinPath(folder, `.s.PGSQL.${port}`));
+    const onListening = vi.fn();
+    const listener = createListener({
+      connectionString: `postgresql://authenticator@/app_test_api?host=${encodeURIComponent(folder)}&port=${port}`,
+      onListening, onNotification: () => {}, heartbeatMs: 100, timeoutMs: 300,
+    });
+    try {
+      await until(() => expect(onListening).toHaveBeenCalledTimes(1));
+      silent = true;
+      await pause(800);
+      silent = false;
+      await until(() => expect(onListening).toHaveBeenCalledTimes(2));
+    } finally {
+      listener.stop();
+      sockets.forEach((socket) => socket.destroy());
+      proxy.close();
+      rmSync(folder, { recursive: true, force: true });
+    }
   });
 
   it('closes a connection whose changes cannot be read', async () => {
