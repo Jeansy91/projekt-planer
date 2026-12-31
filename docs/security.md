@@ -89,7 +89,8 @@ The [live connection](api.md#live-updates) holds no access rules of its own eith
 - The token travels in the first message, never in the address, and is checked like that of a request. A connection sends nothing before the token is checked and the project is visible under the policies; without a token it is closed after 5 s.
 - The browser adds nothing on its own to a WebSocket (no cookie is read), so a foreign page cannot use the session of a user (no cross-site WebSocket hijacking). The origin is therefore not checked, as for the data API.
 - The database announces ids only. Rows are read for each subscriber with their claims, so the policies decide. Deletes carry the id and go only to connections of that project whose user still sees it.
-- Removing a member or deleting the project closes the connection at once. It also ends when the token expires without a new one.
+- Removing a member or deleting the project closes the connection at once. It also ends when the token expires without a new one, and the access is checked again with each new one.
+- `LISTEN` and `NOTIFY` know no permissions in Postgres: any database login can listen to the announced ids and can send false events. A false event can make the server read, close connections of a project it names as deleted, or report a row as gone; row contents always come through RLS. Database logins are therefore for the services of the stack only.
 - Name and picture of an active user come from the database, the email from the token. A client cannot claim them.
 - Messages, their number, connections per user and in total are limited, and a client that stops reading or answering is dropped, see [Limits](api.md#live-limits).
 

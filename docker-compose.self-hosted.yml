@@ -39,8 +39,9 @@ services:
       SUPABASE_PROJECT_URL: ${SUPABASE_PUBLIC_URL:-${PROJEKT_PLANER_URL}}
       SUPABASE_PUBLISHABLE_KEY: ${ANON_KEY}
       DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD}@db:5432/postgres
-      # The data API and the live updates. authenticator has no rights of its own: each request takes the
-      # role of its token, so the row level security policies decide
+      # The data API and the live updates. authenticator has no rights of its own:
+      # each request takes the role of its token, so the row level security
+      # policies decide
       API_DATABASE_URL: postgresql://authenticator:${POSTGRES_PASSWORD}@db:5432/postgres
       JWT_SECRET: ${JWT_SECRET}
       AUTH_UPSTREAM: http://auth:9999
