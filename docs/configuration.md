@@ -34,14 +34,14 @@ In the Docker image, the server (`server/`) puts them into `env-config.js`. The 
 | `PROJEKT_PLANER_VERSION` | `latest` | Image tag of `ghcr.io/jeansy91/projekt-planer` |
 | `PROJEKT_PLANER_PORT` | `8080` | Host port of the app |
 
-The server also reads these variables, which `docker-compose.self-hosted.yml` sets. Set both upstreams or none; without them the server only serves the app.
+The server also reads these variables, which `docker-compose.self-hosted.yml` sets. Without `AUTH_UPSTREAM` the server only serves the app.
 
 | Variable | Effect |
 |---|---|
-| `AUTH_UPSTREAM`, `REALTIME_UPSTREAM` | `http://` address of the Supabase service that the server forwards to |
-| `ANON_KEY`, `SERVICE_ROLE_KEY` | The API keys the server accepts. Required with the upstreams; `change-me` is refused |
-| `API_DATABASE_URL` | Connection of the [data API](api.md), logging in as `authenticator`. Required with the upstreams |
-| `JWT_SECRET` | Secret that signs the access tokens. Required with the upstreams, at least 32 characters |
+| `AUTH_UPSTREAM` | `http://` address of Supabase Auth, which the server forwards to |
+| `ANON_KEY`, `SERVICE_ROLE_KEY` | The API keys the server accepts. Required with `AUTH_UPSTREAM`; `change-me` is refused |
+| `API_DATABASE_URL` | Connection of the [data API](api.md), logging in as `authenticator`; also used by the live updates. Required with `AUTH_UPSTREAM` |
+| `JWT_SECRET` | Secret that signs the access tokens. Required with `AUTH_UPSTREAM`, at least 32 characters |
 | `PORT`, `WEB_ROOT` | Port and folder of the app, for tests. Default `80` and `public/` next to `server/` |
 
 `docker-compose.self-hosted.yml` reads its own set of variables, described in [`.env.self-hosted.example`](../.env.self-hosted.example) and in [Deployment](deployment.md#self-hosted-supabase). There, `AVATARS_DIR` names the folder on the host (default: the volume `avatars`).

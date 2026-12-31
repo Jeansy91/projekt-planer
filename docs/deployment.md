@@ -24,7 +24,7 @@ With local projects only:
 docker run -d -p 8080:80 ghcr.io/jeansy91/projekt-planer:latest
 ```
 
-Accounts, sharing and realtime need the [self-hosted stack](#self-hosted-supabase). Pin a version instead of `latest` (for example `ghcr.io/jeansy91/projekt-planer:<version>`); all versions are listed under [Releases](https://github.com/Jeansy91/projekt-planer/releases).
+Accounts, sharing and live updates need the [self-hosted stack](#self-hosted-supabase). Pin a version instead of `latest` (for example `ghcr.io/jeansy91/projekt-planer:<version>`); all versions are listed under [Releases](https://github.com/Jeansy91/projekt-planer/releases).
 
 ## Docker Compose
 
@@ -46,10 +46,9 @@ docker compose up -d
 
 | Service | Image | Purpose |
 |---|---|---|
-| `app` | `ghcr.io/jeansy91/projekt-planer` | The app and its API on one URL and port, including the [data API](api.md); applies the migrations, runs the account functions, stores the profile pictures and sends the push reminders |
+| `app` | `ghcr.io/jeansy91/projekt-planer` | The app and its API on one URL and port, including the [data API](api.md) and the live updates; applies the migrations, runs the account functions, stores the profile pictures and sends the push reminders |
 | `db` | Supabase Postgres | Database |
 | `auth` | GoTrue | Sign-up, login, MFA, mails |
-| `realtime` | Supabase Realtime | Live updates between collaborators |
 
 Studio, imgproxy, the connection pooler and the logging stack are left out. The database init scripts come from the official Supabase Docker setup, see [`docker/supabase/README.md`](../docker/supabase/README.md).
 
@@ -64,7 +63,7 @@ cp .env.self-hosted.example .env
 sh scripts/generate-supabase-secrets.sh
 ```
 
-The script needs `openssl` (on Windows, run it in Git Bash) and writes a database password, the JWT secret, the anon and service role keys and the Realtime keys into `.env`. It refuses to overwrite existing secrets, because new ones lock you out of an existing database. The app refuses to start while the anon key, the service role key or the JWT secret is still the placeholder `change-me`, or while the secret is shorter than 32 characters.
+The script needs `openssl` (on Windows, run it in Git Bash) and writes a database password, the JWT secret and the anon and service role keys into `.env`. It refuses to overwrite existing secrets, because new ones lock you out of an existing database. The app refuses to start while the anon key, the service role key or the JWT secret is still the placeholder `change-me`, or while the secret is shorter than 32 characters.
 
 Then edit `.env`:
 
@@ -87,7 +86,7 @@ On the first start, Postgres initialises, Auth creates its schema, then the app 
 
 In production the URL must be served over HTTPS. Put a reverse proxy (Caddy, Traefik, NGINX) in front of port `8080`, and bind the port to `127.0.0.1` if the proxy runs on the same host. The proxy must:
 
-- pass WebSocket upgrades on `/realtime/v1/websocket`
+- pass WebSocket upgrades on `/api/v1/live`, and keep such a connection open while it is idle for up to a minute
 - pass the `Host` header and set `X-Forwarded-Proto`
 - allow request bodies of up to 50 MB
 
@@ -107,6 +106,26 @@ location / {
 ```
 
 with `map $http_upgrade $connection_upgrade { default upgrade; '' close; }` in the `http` block.
+
+#### Upgrade to the own live updates (without Realtime)
+
+The app server now sends the changes of others itself and the `realtime` service is gone. A migration adds triggers to the database; no data changes.
+
+1. Back up the database (see below).
+2. Take the new compose file (`git pull`), and set `PROJEKT_PLANER_VERSION` to the release that contains it, or newer, if it pins a version.
+3. If your reverse proxy passes WebSocket upgrades only on certain paths, add `/api/v1/live`.
+4. Run `docker compose -f docker-compose.self-hosted.yml pull app`, then `docker compose -f docker-compose.self-hosted.yml up -d --remove-orphans`. This also creates the database container anew, so expect a short interruption.
+5. Ask users to reload open tabs.
+
+Take both together: the older image does not start with the new file (`Missing REALTIME_UPSTREAM`). The new image also runs with the older file, the `realtime` container then has nothing to do.
+
+A tab that was opened before the upgrade is refused at `/realtime/v1` with 410. It keeps working and saving, but it loses the live connection and loads the whole project again every few seconds until it is reloaded.
+
+`SECRET_KEY_BASE` and `REALTIME_DB_ENC_KEY` in `.env` are no longer read. The schemas `realtime` and `_realtime` and the publication `supabase_realtime` stay in the database and do no harm. The replication slots of Realtime are temporary and end with its connection, so none is left behind to hold back the write-ahead log. To check, this lists no slot:
+
+```bash
+docker compose -f docker-compose.self-hosted.yml exec -T db psql -U postgres -c 'select slot_name, temporary, active from pg_replication_slots'
+```
 
 #### Upgrade to the own data API (without PostgREST)
 

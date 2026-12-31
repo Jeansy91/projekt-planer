@@ -1,8 +1,9 @@
 import { timingSafeEqual } from 'node:crypto';
 import { ALLOW_ORIGIN, preflightHeaders, withCors } from './cors.js';
-import { forwardedHeaders, proxyRequest, proxyUpgrade, rejectUpgrade } from './proxy.js';
+import { LIVE_PATH } from './live/index.js';
+import { forwardedHeaders, proxyRequest, rejectUpgrade } from './proxy.js';
 import { send, sendJson } from './responses.js';
-import { findRoute, isAmbiguousPath, isGatewayPath, REALTIME_PATH } from './routes.js';
+import { findRoute, isAmbiguousPath, isGatewayPath, REALTIME_PREFIX } from './routes.js';
 
 const splitUrl = (url) => {
   const start = url.indexOf('?');
@@ -12,7 +13,7 @@ const splitUrl = (url) => {
 // Neither the path nor the headers are logged: both can carry tokens
 const logFailure = (upstream, status, code) => console.error(`[server] ${upstream} upstream failed: ${status} ${code}`);
 
-export const createGateway = ({ upstreams, anonKey, serviceRoleKey, functions, api, timeoutMs = 60_000 }) => {
+export const createGateway = ({ upstreams, anonKey, serviceRoleKey, functions, api, live = null, timeoutMs = 60_000 }) => {
   const keys = [anonKey, serviceRoleKey].map((key) => Buffer.from(key));
   const isApiKey = (value) => {
     const given = Buffer.from(value ?? '');
@@ -60,24 +61,13 @@ export const createGateway = ({ upstreams, anonKey, serviceRoleKey, functions, a
     return true;
   };
 
+  // The only WebSocket is that of the live updates, which checks the token itself
   const handleUpgrade = (req, socket, head) => {
     socket.on('error', () => socket.destroy());
-    const [path, query] = splitUrl(req.url);
-    const apiKey = new URLSearchParams(query).get('apikey');
-    if (req.method !== 'GET' || path !== REALTIME_PATH) return rejectUpgrade(socket, 404, 'Not Found');
-    if (!isApiKey(apiKey)) return rejectUpgrade(socket, 401, 'Unauthorized');
-
-    proxyUpgrade(req, socket, head, {
-      upstream: upstreams.realtime,
-      // Realtime derives the tenant from the Host header, which names the upstream
-      path: `/socket/websocket${query}`,
-      headers: { ...forwardedHeaders(req), 'x-api-key': apiKey },
-      timeoutMs,
-      onError: (status, code) => {
-        logFailure('realtime', status, code);
-        rejectUpgrade(socket, status, status === 504 ? 'Gateway Timeout' : 'Bad Gateway');
-      },
-    });
+    const [path] = splitUrl(req.url);
+    if (path.startsWith(REALTIME_PREFIX)) return rejectUpgrade(socket, 410, 'Gone');
+    if (req.method !== 'GET' || path !== LIVE_PATH || !live) return rejectUpgrade(socket, 404, 'Not Found');
+    if (!live.handleUpgrade(req, socket, head)) rejectUpgrade(socket, 503, 'Service Unavailable');
   };
 
   return { handleRequest, handleUpgrade };

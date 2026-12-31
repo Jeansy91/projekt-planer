@@ -6,8 +6,7 @@ commit `a522111d516e`, licensed under the [Apache License 2.0](https://github.co
 
 | File | Purpose | Changes |
 |---|---|---|
-| `realtime-entrypoint.sh` | Generates the Erlang cookie for Realtime | none |
-| `db/*.sql` | Database init: role passwords, JWT expiry, Realtime schema, webhooks | none |
+| `db/*.sql` | Database init: role passwords, JWT expiry, webhooks | none |
 
 The official setup puts the Kong API gateway in front of these services. Here the app container does that, see [`server/`](../../server) and [ADR 0009](../../docs/adr/0009-own-server-replaces-nginx-and-kong.md).
 

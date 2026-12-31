@@ -18,7 +18,7 @@ yarn install
 yarn dev
 ```
 
-For accounts, sharing and realtime you need the self-hosted stack (Docker required). [docs/development.md](docs/development.md) describes the setup.
+For accounts, sharing and live updates you need the self-hosted stack (Docker required). [docs/development.md](docs/development.md) describes the setup.
 
 Run the tests before you open a pull request:
 

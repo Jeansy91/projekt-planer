@@ -10,7 +10,7 @@ import { close, createUpstream, listen, send } from './testServers.js';
 
 const ANON = 'anon-key';
 const SERVICE = 'service-key';
-const NAMES = ['auth', 'realtime'];
+const NAMES = ['auth'];
 const SANDBOX = "default-src 'none'; media-src 'self'; style-src 'unsafe-inline'; sandbox";
 
 let root;
@@ -18,12 +18,21 @@ let upstream;
 let server;
 let port;
 
+// Stands for the live updates: takes the upgrade, or has no room for it
+const live = { taken: [], full: false };
+live.handleUpgrade = (req, socket) => {
+  if (live.full) return false;
+  live.taken.push(req.url);
+  socket.end('HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n');
+  return true;
+};
+
 const startServer = async (upstreams, timeoutMs) => {
   const instance = createServer({
     webRoot: root,
     publicEnv: { SUPABASE_PROJECT_URL: 'https://app.example', SUPABASE_PUBLISHABLE_KEY: ANON },
     gateway: { upstreams, anonKey: ANON, serviceRoleKey: SERVICE, smtp: {}, timeoutMs },
-  });
+  }, null, null, null, live);
   return { instance, port: await listen(instance) };
 };
 
@@ -65,9 +74,10 @@ describe('routes', () => {
     ['/rest/v1/rpc/invite_member', 410],
     ['/api/', 404],
     ['/api/v2/projects', 404],
-    ['/realtime/v1/websocket?apikey=anon-key', 404],
-    ['/realtime/v1/api/tenants', 404],
-    ['/realtime/v1/', 404],
+    // The former live updates
+    ['/realtime/v1/websocket?apikey=anon-key', 410],
+    ['/realtime/v1/api/tenants', 410],
+    ['/realtime/v1/', 410],
     // The URLs of the removed storage service must not be answered with the app
     ['/storage/v1/object/public/avatars/u/avatar.png', 404],
   ])('does not forward %s', async (path, status) => {
@@ -321,57 +331,36 @@ describe('WebSocket', () => {
     return socket;
   };
   const text = async (socket) => String((await once(socket, 'data'))[0]);
-  const echo = () => {
-    upstream.realtime.server.on('upgrade', (req, socket) => {
-      upstream.realtime.requests.push(req);
-      socket.write('HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\nwelcome');
-      socket.on('data', (data) => socket.write(`echo ${data}`));
-      socket.on('end', () => socket.end());
-    });
-  };
+  beforeEach(() => Object.assign(live, { taken: [], full: false }));
 
-  it('is tunnelled to Realtime in both directions', async () => {
-    echo();
-    const socket = handshake(`/realtime/v1/websocket?apikey=${ANON}&vsn=1.0.0`);
-    let answer = await text(socket);
-    while (!answer.endsWith('welcome')) answer += await text(socket);
-    expect(answer).toContain('101 Switching Protocols');
-    socket.write('ping');
-    expect(await text(socket)).toBe('echo ping');
-
-    const [{ url, headers }] = upstream.realtime.requests;
-    expect(url).toBe(`/socket/websocket?apikey=${ANON}&vsn=1.0.0`);
-    expect(headers.host).toBe(upstream.realtime.url.host);
-    expect(headers['x-api-key']).toBe(ANON);
-    socket.end();
-    await once(socket, 'close');
+  it('of the live updates is handed to them', async () => {
+    expect(await text(handshake('/api/v1/live'))).toMatch(/^HTTP\/1.1 101 /);
+    expect(live.taken).toEqual(['/api/v1/live']);
   });
 
   it.each([
-    ['/realtime/v1/websocket', 401],
-    ['/realtime/v1/websocket?apikey=wrong', 401],
-    [`/realtime/v1/api?apikey=${ANON}`, 404],
-    [`/realtime/v1/websocket/../api?apikey=${ANON}`, 404],
-    [`/rest/v1/tasks?apikey=${ANON}`, 404],
-  ])('rejects %s', async (path, status) => {
-    echo();
+    // An old app version has to be refused, not left waiting
+    ['/realtime/v1/websocket?apikey=anon-key', 410],
+    ['/realtime/v1/websocket/../api', 410],
+    ['/api/v1/live/', 404],
+    ['/api/v1/projects', 404],
+    ['/auth/v1/token', 404],
+    ['/rest/v1/tasks', 404],
+    ['/', 404],
+  ])('is refused on %s', async (path, status) => {
     expect(await text(handshake(path))).toMatch(new RegExp(`^HTTP/1.1 ${status} `));
-    expect(upstream.realtime.requests).toEqual([]);
+    expect(live.taken).toEqual([]);
+    expect(received()).toEqual([]);
   });
 
-  it('passes on a refusal and survives an unreachable Realtime', async () => {
-    const path = `/realtime/v1/websocket?apikey=${ANON}`;
-    upstream.realtime.handler = (req, res) => res.writeHead(403).end();
-    expect(await text(handshake(path))).toMatch(/^HTTP\/1.1 403 /);
-    vi.spyOn(console, 'error').mockImplementation(() => {});
-    close(upstream.realtime.server);
-    expect(await text(handshake(path))).toMatch(/^HTTP\/1.1 502 /);
+  it('is refused with 503 if the server takes no further one', async () => {
+    live.full = true;
+    expect(await text(handshake('/api/v1/live'))).toMatch(/^HTTP\/1.1 503 /);
   });
 
   it('survives a client that resets the connection', async () => {
-    echo();
-    const socket = handshake(`/realtime/v1/websocket?apikey=${ANON}`);
-    await once(socket, 'data');
+    const socket = handshake('/api/v1/projects');
+    await once(socket, 'connect');
     socket.resetAndDestroy();
     expect((await send(port, '/healthz')).status).toBe(200);
   });

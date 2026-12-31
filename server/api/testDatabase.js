@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import pg from 'pg';
 import { createServer } from '../server.js';
 import { close, listen } from '../testServers.js';
+import { createLive } from '../live/index.js';
 import { createApiDatabase } from './database.js';
 
 const { API_TEST_HOST: host, API_TEST_PORT: port } = process.env;
@@ -95,14 +96,17 @@ export const startApp = async (options) => {
   writeFileSync(join(root, 'index.html'), '<html>app</html>');
   const database = createApiDatabase(options?.url ?? connectionString('authenticator'), options);
   const unused = new URL('http://127.0.0.1:1');
+  const live = options?.live && createLive({
+    database, connectionString: connectionString('authenticator'), jwtSecret: SECRET, ...options.live,
+  });
   const server = createServer({
     webRoot: root,
     publicEnv: {},
     gateway: {
-      upstreams: { auth: unused, realtime: unused }, anonKey: 'anon-key', serviceRoleKey: 'service-key',
+      upstreams: { auth: unused }, anonKey: 'anon-key', serviceRoleKey: 'service-key',
       jwtSecret: SECRET, smtp: {},
     },
-  }, null, null, database);
+  }, null, null, database, live || null);
   const at = await listen(server);
 
   const request = async (method, path, { token, body, raw, headers, signal } = {}) => {
@@ -116,9 +120,10 @@ export const startApp = async (options) => {
     return { status: response.status, headers: response.headers, text, body: text ? JSON.parse(text) : null };
   };
   const stop = async () => {
+    live?.stop();
     close(server);
     await database.end();
     rmSync(root, { recursive: true });
   };
-  return { database, request, stop, url: `http://127.0.0.1:${at}/api/v1` };
+  return { database, live, request, stop, url: `http://127.0.0.1:${at}/api/v1`, port: at };
 };

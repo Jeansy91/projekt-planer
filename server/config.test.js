@@ -5,14 +5,13 @@ import { readConfig } from './config.js';
 
 const upstreams = {
   AUTH_UPSTREAM: 'http://auth:9999',
-  REALTIME_UPSTREAM: 'http://realtime:4000',
 };
 const keys = { ANON_KEY: 'eyJ.a.b', SERVICE_ROLE_KEY: 'eyJ.c.d' };
 const dataApi = { API_DATABASE_URL: 'postgresql://authenticator@db', JWT_SECRET: 's'.repeat(40) };
 const complete = { ...upstreams, ...keys, ...dataApi, DATABASE_URL: 'postgresql://db' };
 
 describe('config', () => {
-  it('only serves the app without upstream variables, whatever the keys say', () => {
+  it('only serves the app without the address of Auth, whatever the keys say', () => {
     expect(readConfig({ ANON_KEY: 'change-me' })).toMatchObject({ port: 80, gateway: null });
   });
 
@@ -21,15 +20,10 @@ describe('config', () => {
     expect(publicEnv).toEqual({ SUPABASE_PROJECT_URL: '', SUPABASE_PUBLISHABLE_KEY: '' });
   });
 
-  it('reads all upstreams', () => {
+  it('reads the address of Auth and the data API', () => {
     const { gateway } = readConfig(complete);
-    expect(gateway.upstreams.realtime.href).toBe('http://realtime:4000/');
+    expect(gateway.upstreams.auth.href).toBe('http://auth:9999/');
     expect(gateway).toMatchObject({ apiDatabaseUrl: dataApi.API_DATABASE_URL, jwtSecret: dataApi.JWT_SECRET });
-  });
-
-  it('names the missing upstream variables', () => {
-    expect(() => readConfig({ AUTH_UPSTREAM: 'http://auth:9999', ...keys }))
-      .toThrow('Missing REALTIME_UPSTREAM');
   });
 
   it('rejects an upstream that is not plain HTTP', () => {
@@ -54,10 +48,10 @@ describe('config', () => {
     expect(() => readConfig({ ...complete, JWT_SECRET: secret })).toThrow('scripts/generate-supabase-secrets.sh');
   });
 
-  it.each(['FUNCTIONS_UPSTREAM', 'STORAGE_UPSTREAM', 'REST_UPSTREAM'])('ignores %s of a removed service', (name) => {
+  it.each(['FUNCTIONS_UPSTREAM', 'STORAGE_UPSTREAM', 'REST_UPSTREAM', 'REALTIME_UPSTREAM'])('ignores %s of a removed service', (name) => {
     expect(readConfig({ [name]: 'http://gone:9000' }).gateway).toBeNull();
     expect(Object.keys(readConfig({ ...complete, [name]: 'x' }).gateway.upstreams))
-      .toEqual(['auth', 'realtime']);
+      .toEqual(['auth']);
   });
 
   it('reads the folder of the profile pictures', () => {

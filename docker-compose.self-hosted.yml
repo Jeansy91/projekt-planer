@@ -4,10 +4,10 @@
 #   sh scripts/generate-supabase-secrets.sh     # writes fresh secrets into .env
 #   docker compose -f docker-compose.self-hosted.yml up -d
 #
-# Only the Supabase services Projekt-Planer uses are included: Postgres, Auth and
-# Realtime. The app container serves the app, the data API and the Supabase API
-# on the same URL and port, runs the account functions, stores the profile
-# pictures and sends the reminders.
+# Only the Supabase services Projekt-Planer uses are included: Postgres and Auth.
+# The app container serves the app, the data API with the live updates and the
+# Supabase API on the same URL and port, runs the account functions, stores the
+# profile pictures and sends the reminders.
 # Service definitions and the files in docker/supabase/ follow the official
 # Supabase Docker setup (Apache-2.0), see docker/supabase/README.md.
 # Full guide: docs/deployment.md#self-hosted-supabase
@@ -39,12 +39,12 @@ services:
       SUPABASE_PROJECT_URL: ${SUPABASE_PUBLIC_URL:-${PROJEKT_PLANER_URL}}
       SUPABASE_PUBLISHABLE_KEY: ${ANON_KEY}
       DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD}@db:5432/postgres
-      # The data API. authenticator has no rights of its own: each request takes the
-      # role of its token, so the row level security policies decide
+      # The data API and the live updates. authenticator has no rights of its own:
+      # each request takes the role of its token, so the row level security
+      # policies decide
       API_DATABASE_URL: postgresql://authenticator:${POSTGRES_PASSWORD}@db:5432/postgres
       JWT_SECRET: ${JWT_SECRET}
       AUTH_UPSTREAM: http://auth:9999
-      REALTIME_UPSTREAM: http://realtime-dev.supabase-realtime:4000
       ANON_KEY: ${ANON_KEY}
       SERVICE_ROLE_KEY: ${SERVICE_ROLE_KEY}
       # Invitation mails and the links in them and in the reminders
@@ -68,7 +68,6 @@ services:
     image: supabase/postgres:17.12.0.002
     restart: unless-stopped
     volumes:
-      - ./docker/supabase/db/realtime.sql:/docker-entrypoint-initdb.d/migrations/99-realtime.sql:Z
       - ./docker/supabase/db/webhooks.sql:/docker-entrypoint-initdb.d/init-scripts/98-webhooks.sql:Z
       - ./docker/supabase/db/roles.sql:/docker-entrypoint-initdb.d/init-scripts/99-roles.sql:Z
       - ./docker/supabase/db/jwt.sql:/docker-entrypoint-initdb.d/init-scripts/99-jwt.sql:Z
@@ -145,45 +144,6 @@ services:
       GOTRUE_MAILER_SUBJECTS_EMAIL_CHANGE: E-Mail-Adresse ändern
       GOTRUE_MFA_TOTP_ENROLL_ENABLED: "true"
       GOTRUE_MFA_TOTP_VERIFY_ENABLED: "true"
-
-  realtime:
-    # Realtime derives the tenant from the host name, so it has to keep this name
-    container_name: realtime-dev.supabase-realtime
-    image: supabase/realtime:v2.176.0
-    restart: unless-stopped
-    depends_on:
-      db:
-        condition: service_healthy
-    healthcheck:
-      test: ["CMD-SHELL", "curl -sSfL --head -o /dev/null -H \"Authorization: Bearer ${ANON_KEY}\" http://localhost:4000/api/tenants/realtime-dev/health"]
-      timeout: 5s
-      interval: 30s
-      retries: 3
-      start_period: 10s
-    environment:
-      PORT: 4000
-      DB_HOST: db
-      DB_PORT: 5432
-      DB_USER: supabase_admin
-      DB_PASSWORD: ${POSTGRES_PASSWORD}
-      DB_NAME: postgres
-      DB_AFTER_CONNECT_QUERY: SET search_path TO _realtime
-      DB_ENC_KEY: ${REALTIME_DB_ENC_KEY}
-      API_JWT_SECRET: ${JWT_SECRET}
-      SECRET_KEY_BASE: ${SECRET_KEY_BASE}
-      METRICS_JWT_SECRET: ${JWT_SECRET}
-      ERL_AFLAGS: -proto_dist inet_tcp
-      GEN_RPC_SOCKET_IP: 127.0.0.1
-      CLUSTER_STRATEGIES: ""
-      RLIMIT_NOFILE: "10000"
-      APP_NAME: realtime
-      SEED_SELF_HOST: "true"
-      RUN_JANITOR: "true"
-      DISABLE_HEALTHCHECK_LOGGING: "true"
-    volumes:
-      - ./docker/supabase/realtime-entrypoint.sh:/docker-entrypoint.sh:ro,z
-    entrypoint: ["/bin/sh", "/docker-entrypoint.sh"]
-    command: ["/app/bin/server"]
 
 volumes:
   db-data:

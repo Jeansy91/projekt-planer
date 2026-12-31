@@ -63,7 +63,7 @@ Every `SUPABASE_*` variable in `.env` and `.env.local` ends up in the browser bu
 | `yarn test` | Unit tests (Vitest), files `src/**/*.test.js(x)` and `server/**/*.test.js` |
 | `yarn test:db` | Migrations, database tests and the tests of the data API (`server/**/*.dbtest.js`) against a throw-away local Postgres |
 | `yarn test:e2e` | Playwright project `local`: local projects, no backend needed |
-| `yarn test:e2e:cloud` | Playwright project `cloud`: registration, login, sharing and realtime, needs the self-hosted stack |
+| `yarn test:e2e:cloud` | Playwright project `cloud`: registration, login, sharing and live updates, needs the self-hosted stack |
 | `yarn test:e2e:headed` | Like `test:e2e`, with a visible browser |
 
 The E2E tests expect the dev server on `http://localhost:5173` (override with `BASE_URL`). Install the browser once with `yarn playwright install --with-deps chromium`.

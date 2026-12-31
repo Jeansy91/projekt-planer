@@ -49,7 +49,7 @@ The application supports TOTP-based multi-factor authentication (Google Authenti
 | Secret                      | Where Stored                  | Who Has Access                | Rotation                                                   |
 |-----------------------------|-------------------------------|-------------------------------|------------------------------------------------------------|
 | `SERVICE_ROLE_KEY`          | `.env` of the stack           | App server                    | New `JWT_SECRET` and keys, then restart the stack          |
-| `JWT_SECRET`                | `.env` of the stack           | App server, Auth, Realtime, database | New keys as well, then restart the stack             |
+| `JWT_SECRET`                | `.env` of the stack           | App server, Auth, database    | New keys as well, then restart the stack                   |
 | `ANON_KEY` (publishable)    | `.env`, env-config.js (public)| Client and services           | With `JWT_SECRET`                                          |
 | SMTP credentials            | `.env`                        | App server, Auth              | On SMTP provider rotation                                  |
 | VAPID private key           | Table `push_config` (generated)| App server                   | Set `vapid_keys` to NULL; browsers have to subscribe again |
@@ -61,7 +61,7 @@ The application supports TOTP-based multi-factor authentication (Google Authenti
 
 In the self-hosted stack the app server (`server/`) is the public entry point of the Supabase services:
 
-- Only the paths the app needs are forwarded. Auth requires the anon or service role key, except `/auth/v1/verify` (links in mails); the data API, the account functions and profile pictures check access themselves. The former `/rest/v1/` answers 410.
+- Only the paths the app needs are forwarded. Auth requires the anon or service role key, except `/auth/v1/verify` (links in mails); the data API, the account functions and profile pictures check access themselves. The former `/rest/v1/` and `/realtime/v1/` answer 410.
 - Paths with encoded slashes, dot segments or double slashes are rejected.
 - App and API share one origin. Responses from the data API, the functions and the profile pictures carry a sandbox Content-Security-Policy, so that an uploaded SVG file cannot run script or read the session.
 - Profile pictures: upload and delete need a session, and the user comes from it, never from the request. The type is read from the content (PNG, JPEG, GIF, WebP, AVIF, SVG), up to 10 MB. Files get random names; a request reaches the file system only if it matches that pattern. They are public to whoever knows the address. There is no quota beyond one picture per user.
@@ -81,6 +81,18 @@ The [data API](api.md) holds no access rules of its own. The database does:
 - `POST /profiles` takes id and email from the token, not from the request.
 - Table and column names never come from a request; unknown fields are refused.
 - Failures of the server are logged without tokens, addresses, URLs and control characters; errors of a request (4xx) are not logged. Only messages of our own SQL functions reach the client.
+
+## Live updates
+
+The [live connection](api.md#live-updates) holds no access rules of its own either:
+
+- The token travels in the first message, never in the address, and is checked like that of a request. A connection sends nothing before the token is checked and the project is visible under the policies; without a token it is closed after 5 s.
+- The browser adds nothing on its own to a WebSocket (no cookie is read), so a foreign page cannot use the session of a user (no cross-site WebSocket hijacking). The origin is therefore not checked, as for the data API.
+- The database announces ids only. Rows are read for each subscriber with their claims, so the policies decide. Deletes carry the id and go only to connections of that project whose user still sees it.
+- Removing a member or deleting the project closes the connection at once. It also ends when the token expires without a new one, and the access is checked again with each new one.
+- `LISTEN` and `NOTIFY` know no permissions in Postgres: any database login can listen to the announced ids and can send false events. A false event can make the server read, close connections of a project it names as deleted, or report a row as gone; row contents always come through RLS. Database logins are therefore for the services of the stack only.
+- Name and picture of an active user come from the database, the email from the token. A client cannot claim them.
+- Messages, their number, connections per user and in total are limited, and a client that stops reading or answering is dropped, see [Limits](api.md#live-limits).
 
 ## OWASP Top 10 Checklist
 

@@ -70,39 +70,3 @@ export const rejectUpgrade = (socket, status, message) => {
   const headers = Object.entries({ ...SECURITY_HEADERS, connection: 'close', 'content-length': 0 });
   socket.end(responseHead(status, message, headers), () => socket.destroy());
 };
-
-export const proxyUpgrade = (req, socket, head, { upstream, path, headers, timeoutMs, onError }) => {
-  const outgoing = openRequest(upstream, {
-    method: req.method,
-    path,
-    headers: { ...headers, connection: 'Upgrade', upgrade: req.headers.upgrade },
-    timeoutMs,
-  });
-  const abort = () => outgoing.destroy();
-  socket.on('close', abort);
-
-  outgoing.on('upgrade', (incoming, upstreamSocket, upstreamHead) => {
-    socket.off('close', abort);
-    // An open WebSocket may stay silent for longer than a request may take
-    upstreamSocket.setTimeout(0);
-    upstreamSocket.on('error', () => upstreamSocket.destroy());
-    upstreamSocket.on('close', () => socket.end(() => socket.destroy()));
-    socket.on('close', () => upstreamSocket.destroy());
-    if (socket.destroyed) return upstreamSocket.destroy();
-
-    const rawHeaders = incoming.rawHeaders.flatMap((name, i) => (i % 2 ? [] : [[name, incoming.rawHeaders[i + 1]]]));
-    socket.write(responseHead(incoming.statusCode, incoming.statusMessage, rawHeaders));
-    if (upstreamHead.length) socket.write(upstreamHead);
-    if (head.length) upstreamSocket.write(head);
-    socket.pipe(upstreamSocket).pipe(socket);
-  });
-  outgoing.on('response', (incoming) => {
-    rejectUpgrade(socket, incoming.statusCode, incoming.statusMessage);
-    outgoing.destroy();
-  });
-  outgoing.on('error', (error) => {
-    if (socket.destroyed || socket.writableEnded) return;
-    onError(outgoing.timedOut ? 504 : 502, error.code);
-  });
-  outgoing.end();
-};
