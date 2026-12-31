@@ -42,7 +42,7 @@ Projekt-Planer is an interactive project planner with a Gantt chart and a swimla
 
 - **Frontend**: React, Vite, Tailwind CSS, BlockNote (rich-text notes), Lucide icons
 - **i18n**: react-i18next
-- **Backend (optional)**: a small Node server with an own data API, Supabase Auth, Postgres with Row Level Security and Realtime, all self-hosted
+- **Backend (optional)**: a small Node server with an own data API, Supabase Auth, Postgres with Row Level Security and live updates, all self-hosted
 - **Serving**: the same Node server in a Docker image
 - **Tests**: Vitest, Playwright
 
@@ -72,7 +72,7 @@ docker compose up -d
 
 ### Fully self-hosted, including Supabase
 
-[`docker-compose.self-hosted.yml`](docker-compose.self-hosted.yml) runs Projekt-Planer together with its own Supabase backend (Postgres, Auth and Realtime), all behind one URL and port:
+[`docker-compose.self-hosted.yml`](docker-compose.self-hosted.yml) runs Projekt-Planer together with its own Supabase backend (Postgres and Auth), all behind one URL and port:
 
 ```bash
 git clone https://github.com/Jeansy91/projekt-planer.git
@@ -98,7 +98,7 @@ yarn dev
 
 The app runs on `http://localhost:5173`.
 
-For accounts, sharing and realtime, run the self-hosted stack next to it, see [Development](docs/development.md#with-the-backend).
+For accounts, sharing and live updates, run the self-hosted stack next to it, see [Development](docs/development.md#with-the-backend).
 
 Run the tests:
 

@@ -154,6 +154,7 @@ Audit log for task and team changes. Written by the client SDK with debouncing. 
 | `20261223000001_task_planner.sql`                | 2026-12-23 | `todos`, `due_date`, `done` on tasks; table `personal_tasks` with owner-only RLS                  |
 | `20261231000002_push_reminders.sql`              | 2026-12-31 | Tables `push_config` and `push_subscriptions`, RPCs for Web Push reminders                        |
 | `20261231000003_milestones_dependencies.sql`     | 2026-12-31 | `milestone` and `depends_on` on tasks                                                             |
+| `20261231000004_live_updates.sql`                | 2026-12-31 | `notify_live_change()` and triggers that announce changes on the channel `live_changes`, ids only |
 
 ## Migration Workflow
 
