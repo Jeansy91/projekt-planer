@@ -1,0 +1,7 @@
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Public example from RFC 8291, Appendix A, used in the Web Push tests"
+regexTarget = "secret"
+regexes = ['''^BTBZMqHH6r4Tts7J_aSIgg$''']

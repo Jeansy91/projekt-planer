@@ -19,6 +19,12 @@ const selectAll = async (table, columns) => {
   }
 };
 
+const selectMemberships = async (userId) => {
+  const { data, error } = await supabase.from('project_members').select('project_id, role').eq('user_id', userId);
+  if (error) throw new Error(`project_members: ${error.message}`);
+  return data;
+};
+
 // A write blocked by RLS is not an error, it just matches no row
 const expectRow = async (query) => {
   const { data, error } = await query.select('id');
@@ -30,10 +36,7 @@ const expectRow = async (query) => {
 export const fetchCloudTasks = async (userId) => {
   const [dbProjects, memberships, dbTasks, dbPersonal] = await Promise.all([
     selectAll('projects', 'id, title, owner_id'),
-    supabase.from('project_members').select('project_id, role').eq('user_id', userId).then(({ data, error }) => {
-      if (error) throw new Error(`project_members: ${error.message}`);
-      return data;
-    }),
+    selectMemberships(userId),
     selectAll('tasks', 'id, project_id, title, start_date, duration, team_id, position, todos, due_date, done, milestone'),
     selectAll('personal_tasks', 'id, title, due_date, done, todos'),
   ]);

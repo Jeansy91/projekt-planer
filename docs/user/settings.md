@@ -27,6 +27,13 @@ The **Display** section contains:
 
 Choose the default row height: **Comfortable**, **Compact** or **Dense**. This is the starting value for new projects. See [Zoom & Density](zoom-density.md) for details.
 
+## Notifications
+
+- **Show the bell:** shows or hides the bell for upcoming dates. Stored per browser, on by default.
+- **Push on this device:** a daily notification for your account, switched on for each device separately.
+
+See [Notifications](notifications.md) for details and limits.
+
 ## Security
 
 ### Change email

@@ -1,12 +1,13 @@
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
-import { readdir, writeFile } from 'node:fs/promises';
+import { readdir, readFile, writeFile } from 'node:fs/promises';
 import { relative, resolve, sep } from 'node:path';
 import { defineConfig } from 'vite';
 
 const offlineAppShell = () => {
   let outDir;
   let base;
+  let pushHandlers;
 
   const listFiles = async (directory) => {
     const entries = await readdir(directory, { withFileTypes: true });
@@ -23,6 +24,7 @@ const offlineAppShell = () => {
     configResolved(config) {
       outDir = resolve(config.root, config.build.outDir);
       base = config.base;
+      pushHandlers = resolve(config.root, 'src/serviceWorker/pushHandlers.js');
     },
     async closeBundle() {
       const precacheUrls = (await listFiles(outDir))
@@ -78,7 +80,7 @@ self.addEventListener('fetch', (event) => {
   }
 });
 `;
-      await writeFile(resolve(outDir, 'sw.js'), worker);
+      await writeFile(resolve(outDir, 'sw.js'), `${worker}\n${await readFile(pushHandlers, 'utf8')}`);
     },
   };
 };

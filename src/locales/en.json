@@ -556,6 +556,30 @@
       "done": "Done"
     }
   },
+  "reminders": {
+    "label_one": "Notifications, {{count}} upcoming date",
+    "label_other": "Notifications, {{count}} upcoming dates",
+    "title": "Upcoming dates",
+    "empty": "Nothing overdue and nothing due until tomorrow.",
+    "loadError": "Not all dates could be loaded.",
+    "showAll": "Show all",
+    "groups": {
+      "today": "Today",
+      "tomorrow": "Tomorrow",
+      "overdue": "Overdue"
+    },
+    "settings": {
+      "title": "Notifications",
+      "bell": "Show the bell",
+      "bellDescription": "Shows overdue tasks and todos and those due today or tomorrow in this browser.",
+      "push": "Push on this device",
+      "pushDescription": "Once a day in the morning from 8:00, only for cloud projects and personal tasks of your account. Each device is switched on separately.",
+      "unsupported": "Push is not available in this browser.",
+      "needsInstall": "On iPhone and iPad: Share → Add to Home Screen, then open the app from there and switch it on here.",
+      "denied": "Notifications are blocked. Allow them in your browser settings.",
+      "error": "Push could not be switched on. Please try again."
+    }
+  },
   "myTasks": {
     "title": "My tasks",
     "personal": "Personal",

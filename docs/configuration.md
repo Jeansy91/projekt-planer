@@ -21,9 +21,10 @@ These variables are read only by `docker/entrypoint.sh`. Leave a variable empty 
 
 | Variable | Step |
 |---|---|
-| `DATABASE_URL` | Applies pending migrations from `supabase/migrations/`, tracked in `public._migrations` |
+| `DATABASE_URL` | Applies pending migrations from `supabase/migrations/`, tracked in `public._migrations`. Also triggers the daily push reminders |
+| `SUPABASE_INTERNAL_URL` | Supabase API URL as seen from the container, used to trigger the reminders. Defaults to `SUPABASE_PROJECT_URL` |
 | `SUPABASE_ACCESS_TOKEN`, `SUPABASE_PROJECT_REF` | Deploys the Edge Functions and sets their secrets through the Management API |
-| `PROJEKT_PLANER_URL` | Public URL of the instance. Set as the Supabase auth `site_url` and as the link target in invitation mails (takes precedence over the `Origin` header) |
+| `PROJEKT_PLANER_URL` | Public URL of the instance. Set as the Supabase auth `site_url` and as the link target in invitation mails (takes precedence over the `Origin` header). Also the contact in push requests, if it is an HTTPS URL |
 | `SMTP_HOSTNAME`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM` | Stored as Edge Function secrets for `invite-user` |
 | `FUNCTIONS_DIR` | Self-hosted Supabase: copies the Edge Functions into this folder, which the edge runtime serves |
 
@@ -44,6 +45,7 @@ These variables are read only by `docker/entrypoint.sh`. Leave a variable empty 
 | `SMTP_HOSTNAME`, `SMTP_PORT` | invite-user | SMTP server, port 465 uses TLS |
 | `SMTP_USERNAME`, `SMTP_PASSWORD` | invite-user | Optional, leave out for servers without authentication |
 | `SMTP_FROM` | invite-user | Sender address, required |
+| `PROJEKT_PLANER_URL` | send-reminders | VAPID contact of the push requests, used if it is an HTTPS URL |
 | `PROJEKT_PLANER_URL` | invite-user | App URL for the registration link. Takes precedence; the `Origin` header is only used as a fallback when this is unset, and only if it is a plain http(s) origin |
 
 Set them with `yarn supabase secrets set NAME=value --project-ref <ref>` or let the container entrypoint do it.

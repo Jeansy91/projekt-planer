@@ -11,3 +11,4 @@ Short records of decisions that shape the code, with the alternatives that were 
 | [0005](0005-start-dates-mean-a-calendar-monday.md) | A start date means a calendar Monday, not an instant |
 | [0006](0006-undo-reverts-only-the-own-change.md) | Undo reverts only the own change of a step |
 | [0007](0007-dependencies-on-the-successor.md) | Dependencies live on the successor; conflicts are shown, not resolved |
+| [0008](0008-push-reminders-from-the-app-container.md) | Push reminders are triggered by the app container |

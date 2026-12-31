@@ -103,4 +103,30 @@ else
   echo "[entrypoint] No SUPABASE_ACCESS_TOKEN/SUPABASE_PROJECT_REF set, skipping Edge Functions."
 fi
 
+# Push reminders: call send-reminders every 15 minutes (ADR-0008). The function
+# decides which devices are due.
+functions_url=${SUPABASE_INTERNAL_URL:-$SUPABASE_PROJECT_URL}
+if [ -n "$DATABASE_URL" ] && [ -n "$functions_url" ]; then
+  send_reminders() {
+    secret=$(psql "$DATABASE_URL" -tAc "SELECT trigger_secret FROM public.push_config" 2>/dev/null)
+    if [ -z "$secret" ]; then
+      echo "[reminders] Warning: cannot read the trigger secret"
+      return
+    fi
+    # The header is read from stdin so that the secret is not in the process list
+    printf 'x-reminder-secret: %s\n' "$secret" \
+      | curl -sS -f -o /dev/null --max-time 150 -H @- -d '' "${functions_url%/}/functions/v1/send-reminders" \
+      || echo "[reminders] Warning: send-reminders failed"
+  }
+  # A failure must not end the loop
+  (
+    set +e
+    sleep 60
+    while true; do
+      send_reminders
+      sleep 900
+    done
+  ) &
+fi
+
 exec nginx -g "daemon off;"
