@@ -1,4 +1,4 @@
-import { createHash, timingSafeEqual } from 'node:crypto';
+import { timingSafeEqual } from 'node:crypto';
 import { ALLOW_ORIGIN, preflightHeaders, withCors } from './cors.js';
 import { forwardedHeaders, proxyRequest, proxyUpgrade, rejectUpgrade } from './proxy.js';
 import { send, sendJson } from './responses.js';
@@ -11,8 +11,6 @@ const SANDBOX_CSP = "default-src 'none'; media-src 'self'; style-src 'unsafe-inl
 // The edge runtime gives up on an idle request after 150 s
 const TIMEOUTS_MS = { default: 60_000, functions: 160_000 };
 
-const digest = (value) => createHash('sha256').update(value).digest();
-
 const splitUrl = (url) => {
   const start = url.indexOf('?');
   return start < 0 ? [url, ''] : [url.slice(0, start), url.slice(start)];
@@ -22,8 +20,12 @@ const splitUrl = (url) => {
 const logFailure = (upstream, status, code) => console.error(`[server] ${upstream} upstream failed: ${status} ${code}`);
 
 export const createGateway = ({ upstreams, anonKey, serviceRoleKey, timeoutsMs = TIMEOUTS_MS }) => {
-  const keys = [anonKey, serviceRoleKey].map(digest);
-  const isApiKey = (value) => !!value && keys.some((key) => timingSafeEqual(key, digest(value)));
+  const keys = [anonKey, serviceRoleKey].map((key) => Buffer.from(key));
+  const isApiKey = (value) => {
+    const given = Buffer.from(value ?? '');
+    // The length of a key is no secret, and timingSafeEqual needs equal lengths
+    return keys.some((key) => key.length === given.length && timingSafeEqual(key, given));
+  };
 
   // Returns false if the request is not for an upstream
   const handleRequest = (req, res) => {
