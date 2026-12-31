@@ -1,4 +1,4 @@
-import { supabase } from './supabase';
+import * as api from './api';
 import { invokeFunction } from './invokeFunction';
 import { bytesToBase64Url } from '../utils/pushUtils';
 
@@ -9,17 +9,17 @@ export const fetchPushPublicKey = async () => {
 };
 
 export const savePushSubscription = async (subscription, language) => {
-  const { error } = await supabase.rpc('save_push_subscription', {
-    p_endpoint: subscription.endpoint,
-    p_p256dh: bytesToBase64Url(subscription.getKey('p256dh')),
-    p_auth: bytesToBase64Url(subscription.getKey('auth')),
-    p_time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-    p_language: language,
+  const { error } = await api.savePushSubscription({
+    endpoint: subscription.endpoint,
+    p256dh: bytesToBase64Url(subscription.getKey('p256dh')),
+    auth: bytesToBase64Url(subscription.getKey('auth')),
+    time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+    language,
   });
   if (error) throw new Error(error.message);
 };
 
 export const deletePushSubscription = async (endpoint) => {
-  const { error } = await supabase.from('push_subscriptions').delete().eq('endpoint', endpoint);
+  const { error } = await api.deletePushSubscription(endpoint);
   if (error) throw new Error(error.message);
 };

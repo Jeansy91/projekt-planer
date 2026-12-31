@@ -9,6 +9,7 @@ const env = vi.hoisted(() => ({ client: null }));
 
 vi.mock('../data/supabase', () => ({
   isSupabaseConfigured: true,
+  supabaseUrl: 'http://supabase.test',
   get supabase() { return env.client; },
 }));
 

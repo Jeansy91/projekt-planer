@@ -1,11 +1,12 @@
 import { useCallback } from 'react';
-import { supabase } from '../data/supabase';
+import * as api from '../data/api';
+import { isSupabaseConfigured } from '../data/supabase';
 import { fromDbTeams, fromDbTasks, toDbTask, toDbTeam, toDbLane } from '../data/supabaseMappers';
 import * as members from '../data/supabaseMembers';
 import { MAX_HISTORY, normalizeHistoryDates, remapHistoryIds } from '../utils/historyCore';
 import { toLocalMonday } from '../utils/dateUtils';
 
-// Throw on Supabase errors so callers (withRetry) can catch and retry
+// Throw on errors so callers (withRetry) can catch and retry
 const throwOnError = ({ data, error }, operation) => {
   if (error) throw new Error(`[Supabase] ${operation}: ${error.message}`);
   return data;
@@ -25,36 +26,28 @@ const toDbHistory = (e, projectId) => ({
 
 export const useSupabaseProject = (user) => {
   const loadProject = useCallback(async (projectId) => {
-    if (!supabase || !user) return null;
+    if (!isSupabaseConfigured || !user) return null;
 
-    const projectResult = await supabase.from('projects').select('*').eq('id', projectId).single();
+    const projectResult = await api.getProject(projectId);
     // No row (missing or hidden by RLS) or an id that is not a UUID: there is no such project
-    if (['PGRST116', '22P02'].includes(projectResult.error?.code)) return null;
+    if (['not_found', '22P02'].includes(projectResult.error?.code)) return null;
     const project = throwOnError(projectResult, 'loadProject');
 
-    const dbTeams = throwOnError(
-      await supabase.from('teams').select('*').eq('project_id', projectId), 'loadTeams');
-    const teamIds = (dbTeams || []).map(t => t.id);
+    const dbTeams = throwOnError(await api.getTeams(projectId), 'loadTeams');
 
     let dbLanes = [];
-    if (teamIds.length > 0) {
-      dbLanes = throwOnError(
-        await supabase.from('lanes').select('*').in('team_id', teamIds), 'loadLanes') || [];
+    if (dbTeams?.length > 0) {
+      dbLanes = throwOnError(await api.getLanes(projectId), 'loadLanes') || [];
     }
 
-    const dbTasks = throwOnError(
-      await supabase.from('tasks').select('*').eq('project_id', projectId), 'loadTasks');
+    const dbTasks = throwOnError(await api.getTasks(projectId), 'loadTasks');
 
     // Determine current user's role
     let role = 'viewer';
     if (project.owner_id === user.id) {
       role = 'owner';
     } else {
-      const membership = throwOnError(await supabase
-        .from('project_members')
-        .select('role')
-        .match({ project_id: projectId, user_id: user.id })
-        .maybeSingle(), 'loadMembership');
+      const membership = throwOnError(await api.getMembership(projectId), 'loadMembership');
       if (membership) role = membership.role;
     }
 
@@ -73,20 +66,14 @@ export const useSupabaseProject = (user) => {
   }, [user]);
 
   const listProjects = useCallback(async () => {
-    if (!supabase || !user) return [];
+    if (!isSupabaseConfigured || !user) return [];
 
     // RLS ensures we only see projects we own or are a member of
     // A failed read throws: an empty list would claim that there are no projects
-    const data = throwOnError(await supabase
-      .from('projects')
-      .select('id, title, updated_at, owner_id')
-      .order('updated_at', { ascending: false }), 'listProjects');
+    const data = throwOnError(await api.getProjects(), 'listProjects');
 
     // Fetch actual roles for shared projects
-    const memberships = throwOnError(await supabase
-      .from('project_members')
-      .select('project_id, role')
-      .eq('user_id', user.id), 'listMemberships');
+    const memberships = throwOnError(await api.getMemberships(), 'listMemberships');
     const roleMap = new Map((memberships || []).map(m => [m.project_id, m.role]));
 
     return (data || []).map(p => ({
@@ -97,57 +84,53 @@ export const useSupabaseProject = (user) => {
   }, [user]);
 
   const deleteProject = useCallback(async (projectId) => {
-    if (!supabase || !user) return false;
+    if (!isSupabaseConfigured || !user) return false;
     // A delete blocked by RLS is not an error, it just matches no row
-    const { data, error } = await supabase.from('projects').delete().eq('id', projectId).select('id');
+    const { data, error } = await api.deleteProject(projectId);
     if (error || !data.length) console.error('Delete project failed:', error?.message ?? 'no row was deleted');
     return !error && data.length > 0;
   }, [user]);
 
   const createProject = useCallback(async (title) => {
-    if (!supabase || !user) return null;
-    const { data, error } = await supabase
-      .from('projects')
-      .insert({ title, owner_id: user.id })
-      .select()
-      .single();
+    if (!isSupabaseConfigured || !user) return null;
+    const { data, error } = await api.createProject(title);
     if (error) { console.error('Create project error:', error); return null; }
     return data;
   }, [user]);
 
   // Granular operations for realtime sync — all throw on error for retry
   const upsertTask = useCallback(async (task, projectId) => {
-    if (!supabase) return;
-    throwOnError(await supabase.from('tasks').upsert({ ...toDbTask(task), project_id: projectId }), 'upsertTask');
+    if (!isSupabaseConfigured) return;
+    throwOnError(await api.saveTask({ ...toDbTask(task), project_id: projectId }), 'upsertTask');
   }, []);
 
   const removeTask = useCallback(async (taskId) => {
-    if (!supabase) return;
-    throwOnError(await supabase.from('tasks').delete().eq('id', taskId), 'removeTask');
+    if (!isSupabaseConfigured) return;
+    throwOnError(await api.deleteTask(taskId), 'removeTask');
   }, []);
 
   const upsertTeam = useCallback(async (team, projectId, position) => {
-    if (!supabase) return;
-    throwOnError(await supabase.from('teams').upsert({ ...toDbTeam(team), project_id: projectId, position }), 'upsertTeam');
+    if (!isSupabaseConfigured) return;
+    throwOnError(await api.saveTeam({ ...toDbTeam(team), project_id: projectId, position }), 'upsertTeam');
   }, []);
 
   const removeTeam = useCallback(async (teamId) => {
-    if (!supabase) return;
-    throwOnError(await supabase.from('teams').delete().eq('id', teamId), 'removeTeam');
+    if (!isSupabaseConfigured) return;
+    throwOnError(await api.deleteTeam(teamId), 'removeTeam');
   }, []);
 
   const upsertLane = useCallback(async (lane, teamId, position) => {
-    if (!supabase) return;
-    throwOnError(await supabase.from('lanes').upsert({ ...toDbLane(lane), team_id: teamId, position }), 'upsertLane');
+    if (!isSupabaseConfigured) return;
+    throwOnError(await api.saveLane({ ...toDbLane(lane), team_id: teamId, position }), 'upsertLane');
   }, []);
 
   const removeLane = useCallback(async (laneId) => {
-    if (!supabase) return;
-    throwOnError(await supabase.from('lanes').delete().eq('id', laneId), 'removeLane');
+    if (!isSupabaseConfigured) return;
+    throwOnError(await api.deleteLane(laneId), 'removeLane');
   }, []);
 
   const updateProjectSettings = useCallback(async (projectId, settings) => {
-    if (!supabase) return;
+    if (!isSupabaseConfigured) return;
     const mapped = {};
     if ('title' in settings) mapped.title = settings.title;
     if ('viewStartDate' in settings) mapped.view_start_date = settings.viewStartDate;
@@ -155,19 +138,15 @@ export const useSupabaseProject = (user) => {
     if ('density' in settings) mapped.density = settings.density;
     if ('unassignedGroupCollapsed' in settings) mapped.unassigned_group_collapsed = settings.unassignedGroupCollapsed;
     if (Object.keys(mapped).length > 0) {
-      throwOnError(await supabase.from('projects').update(mapped).eq('id', projectId), 'updateProjectSettings');
+      throwOnError(await api.updateProject(projectId, mapped), 'updateProjectSettings');
     }
   }, []);
 
   // ── User-specific settings ──────────────────────────────────────────
 
   const loadUserProjectSettings = useCallback(async (projectId) => {
-    if (!supabase || !user) return null;
-    const { data } = await supabase
-      .from('user_project_settings')
-      .select('*')
-      .match({ user_id: user.id, project_id: projectId })
-      .maybeSingle();
+    if (!isSupabaseConfigured || !user) return null;
+    const { data } = await api.getProjectSettings(projectId);
     if (!data) return null;
     return {
       viewStartDate: toLocalMonday(data.view_start_date),
@@ -178,35 +157,31 @@ export const useSupabaseProject = (user) => {
   }, [user]);
 
   const saveUserProjectSettings = useCallback(async (projectId, settings) => {
-    if (!supabase || !user) return;
-    const mapped = { user_id: user.id, project_id: projectId };
+    if (!isSupabaseConfigured || !user) return;
+    const mapped = {};
     if ('viewStartDate' in settings) mapped.view_start_date = settings.viewStartDate;
     if ('weeksShown' in settings) mapped.weeks_shown = settings.weeksShown;
     if ('collapsedTeamIds' in settings) mapped.collapsed_team_ids = settings.collapsedTeamIds;
     if ('unassignedCollapsed' in settings) mapped.unassigned_collapsed = settings.unassignedCollapsed;
-    await supabase.from('user_project_settings').upsert(mapped);
+    await api.saveProjectSettings(projectId, mapped);
   }, [user]);
 
   const loadUserSettings = useCallback(async () => {
-    if (!supabase || !user) return null;
-    const { data } = await supabase
-      .from('user_settings')
-      .select('*')
-      .eq('user_id', user.id)
-      .maybeSingle();
+    if (!isSupabaseConfigured || !user) return null;
+    const { data } = await api.getUserSettings();
     if (!data) return null;
     return { density: data.density };
   }, [user]);
 
   const saveUserSettings = useCallback(async (settings) => {
-    if (!supabase || !user) return;
-    const mapped = { user_id: user.id };
+    if (!isSupabaseConfigured || !user) return;
+    const mapped = {};
     if ('density' in settings) mapped.density = settings.density;
-    await supabase.from('user_settings').upsert(mapped);
+    await api.saveUserSettings(mapped);
   }, [user]);
 
   const uploadProject = useCallback(async (title, teams, tasks, settings, history = []) => {
-    if (!supabase || !user) return null;
+    if (!isSupabaseConfigured || !user) return null;
 
     // Build ID mapping: local IDs (possibly non-UUID) → new UUIDs
     const idMap = new Map();
@@ -216,81 +191,50 @@ export const useSupabaseProject = (user) => {
       return idMap.get(oldId);
     };
 
-    // Create project
-    const { data: project, error } = await supabase
-      .from('projects')
-      .insert({
+    const teamRows = teams.map((t, i) => ({ ...toDbTeam(t), id: mapId(t.id), position: i }));
+    const laneRows = teams.flatMap(t =>
+      (t.lanes || []).map((l, i) => ({ ...toDbLane(l), id: mapId(l.id), team_id: mapId(t.id), position: i })));
+    const taskRows = tasks.map(t => ({
+      ...toDbTask(t),
+      id: mapId(t.id),
+      team_id: mapId(t.teamId),
+      lane_id: mapId(t.laneId),
+      depends_on: (t.dependsOn ?? []).map(mapId),
+    }));
+    const projectId = crypto.randomUUID();
+
+    // The project is complete without its history, so a failure here is only logged
+    let historyRows = [];
+    try {
+      historyRows = remapHistoryIds(history.slice(0, MAX_HISTORY), mapId, projectId).map(e => ({
+        ...toDbHistory(e, projectId),
+        // An imported file may name users who have no profile here
+        user_id: e.userId === user.id ? user.id : null,
+        created_at: e.timestamp,
+      }));
+    } catch (historyError) {
+      console.warn('[SupabaseProject] uploading the history failed:', historyError);
+    }
+
+    // One transaction: a failed upload leaves nothing behind
+    const result = throwOnError(await api.uploadProject({
+      project: {
+        id: projectId,
         title,
-        owner_id: user.id,
         view_start_date: settings.viewStartDate || null,
         weeks_shown: settings.weeksShown || 12,
         density: settings.density || 0,
         unassigned_group_collapsed: settings.unassignedGroupCollapsed || false,
-      })
-      .select()
-      .single();
-    if (error) { console.error('Upload project error:', error); return null; }
+      },
+      teams: teamRows,
+      lanes: laneRows,
+      tasks: taskRows,
+      history: historyRows.map(({ project_id: _, ...row }) => row),
+    }), 'uploadProject');
+    if (!result.history) console.warn('[SupabaseProject] uploading the history failed');
 
-    try {
-      // Upload teams
-      if (teams.length > 0) {
-        const dbTeams = teams.map((t, i) => ({
-          ...toDbTeam(t),
-          id: mapId(t.id),
-          project_id: project.id,
-          position: i,
-        }));
-        throwOnError(await supabase.from('teams').insert(dbTeams), 'uploadTeams');
-
-        // Upload lanes
-        const dbLanes = teams.flatMap(t =>
-          (t.lanes || []).map((l, i) => ({
-            ...toDbLane(l),
-            id: mapId(l.id),
-            team_id: mapId(t.id),
-            position: i,
-          }))
-        );
-        if (dbLanes.length > 0) {
-          throwOnError(await supabase.from('lanes').insert(dbLanes), 'uploadLanes');
-        }
-      }
-
-      // Upload tasks
-      if (tasks.length > 0) {
-        const dbTasks = tasks.map(t => ({
-          ...toDbTask(t),
-          id: mapId(t.id),
-          project_id: project.id,
-          team_id: mapId(t.teamId),
-          lane_id: mapId(t.laneId),
-          depends_on: (t.dependsOn ?? []).map(mapId),
-        }));
-        throwOnError(await supabase.from('tasks').insert(dbTasks), 'uploadTasks');
-      }
-    } catch (uploadError) {
-      // Do not leave a half uploaded project behind
-      if (!(await deleteProject(project.id))) console.error('Removing the incomplete project failed:', project.id);
-      throw uploadError;
-    }
-
-    // The project is complete without its history, so a failure here is only logged
-    if (history.length > 0) {
-      try {
-        const rows = remapHistoryIds(history.slice(0, MAX_HISTORY), mapId, project.id).map(e => ({
-          ...toDbHistory(e, project.id),
-          // An imported file may name users who have no profile here
-          user_id: e.userId === user.id ? user.id : null,
-          created_at: e.timestamp,
-        }));
-        throwOnError(await supabase.from('project_history').insert(rows), 'uploadHistory');
-      } catch (historyError) {
-        console.warn('[SupabaseProject] uploading the history failed:', historyError);
-      }
-    }
-
-    return { project, idMap };
-  }, [user, deleteProject]);
+    return { project: result.project, idMap };
+  }, [user]);
 
   return {
     loadProject,
@@ -320,13 +264,8 @@ export const useSupabaseProject = (user) => {
     loadUserSettings,
     saveUserSettings,
     loadHistory: async (projectId) => {
-      if (!supabase) return [];
-      const { data, error } = await supabase
-        .from('project_history')
-        .select('*')
-        .eq('project_id', projectId)
-        .order('created_at', { ascending: false })
-        .limit(MAX_HISTORY);
+      if (!isSupabaseConfigured) return [];
+      const { data, error } = await api.getHistory(projectId);
       if (error) console.warn('[SupabaseProject] loadHistory failed:', error.message);
       return normalizeHistoryDates((data || []).map(row => ({
         id: row.id,
@@ -341,14 +280,14 @@ export const useSupabaseProject = (user) => {
       })));
     },
     insertHistory: async (projectId, entries) => {
-      if (!supabase || !entries.length) return;
+      if (!isSupabaseConfigured || !entries.length) return;
       const rows = entries.map(e => toDbHistory(e, projectId));
-      const { error } = await supabase.from('project_history').upsert(rows);
+      const { error } = await api.saveHistory(projectId, rows);
       if (error) console.warn('[SupabaseProject] insertHistory failed:', error.message);
     },
     deleteHistoryEntries: async (entryIds) => {
-      if (!supabase || !entryIds.length) return;
-      const { error } = await supabase.from('project_history').delete().in('id', entryIds);
+      if (!isSupabaseConfigured || !entryIds.length) return;
+      const { error } = await api.deleteHistory(entryIds);
       if (error) console.warn('[SupabaseProject] deleteHistoryEntries failed:', error.message);
     },
   };

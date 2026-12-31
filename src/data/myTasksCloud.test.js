@@ -3,24 +3,19 @@ import { fetchCloudTasks, updateCloudTask } from './myTasksCloud';
 
 const db = vi.hoisted(() => ({ tables: {}, updates: [], matched: [{ id: 't' }] }));
 
-vi.mock('./supabase', () => ({
-  supabase: {
-    from: (table) => ({
-      select: () => ({
-        order: () => ({ range: async () => ({ data: db.tables[table] ?? [], error: null }) }),
-        eq: async () => ({ data: db.tables[table] ?? [], error: null }),
-      }),
-      update: (columns) => ({
-        eq: () => ({
-          select: async () => {
-            db.updates.push({ table, columns });
-            return { data: db.matched, error: null };
-          },
-        }),
-      }),
-    }),
-  },
-}));
+vi.mock('./api', () => {
+  const read = (table) => async () => ({ data: [...(db.tables[table] ?? [])], error: null });
+  return {
+    getProjects: read('projects'),
+    getMemberships: read('project_members'),
+    getAllTasks: read('tasks'),
+    getPersonalTasks: read('personal_tasks'),
+    updateTask: async (id, columns) => {
+      db.updates.push({ table: 'tasks', columns });
+      return { data: db.matched, error: null };
+    },
+  };
+});
 
 beforeEach(() => {
   db.updates = [];
@@ -36,7 +31,8 @@ describe('fetchCloudTasks', () => {
       personal_tasks: [{ id: 'p', title: 'P', due_date: '2026-01-01' }],
     };
     const { projects, items } = await fetchCloudTasks('me');
-    expect(projects.map(p => p.canEdit)).toEqual([true, false, true]);
+    // Sorted by id
+    expect(projects.map(p => [p.id, p.canEdit])).toEqual([['edit', true], ['own', true], ['view', false]]);
     expect(items).toMatchObject([
       { source: 'cloud', projectName: 'View', canEdit: false },
       { source: 'personal-cloud', projectId: null, dueDate: '2026-01-01', canEdit: true },

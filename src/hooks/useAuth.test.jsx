@@ -8,12 +8,9 @@ const sb = vi.hoisted(() => ({
   getSession: vi.fn(), invoke: vi.fn(), getAal: vi.fn(), signOut: vi.fn(), verify: vi.fn(), profile: vi.fn(), refresh: vi.fn(), authListener: null,
 }));
 
+vi.mock('../data/api', () => ({ getProfile: () => sb.profile() }));
+
 vi.mock('../data/supabase', () => {
-  const query = {
-    select: () => query,
-    eq: () => query,
-    maybeSingle: () => sb.profile(),
-  };
   return {
     isSupabaseConfigured: true,
     supabase: {
@@ -32,7 +29,6 @@ vi.mock('../data/supabase', () => {
         },
       },
       functions: { invoke: sb.invoke },
-      from: () => query,
     },
   };
 });

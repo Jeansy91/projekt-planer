@@ -2,40 +2,28 @@ import { describe, it, expect } from 'vitest';
 import { createResyncLoader } from './cloudSyncLoaders';
 import { fromDbTask, fromDbTeams } from './supabaseMappers';
 
-// Stub supabase client — chainable query builder over in-memory tables.
-const makeStubSupabase = (tables) => {
-  const build = (table) => {
-    let rows = tables[table] || [];
-    const filters = [];
-    const api = {
-      select: () => api,
-      eq: (col, val) => { filters.push(r => r[col] === val); return api; },
-      in: (col, vals) => { filters.push(r => vals.includes(r[col])); return api; },
-      single: async () => {
-        const filtered = rows.filter(r => filters.every(f => f(r)));
-        return { data: filtered[0] || null, error: null };
-      },
-      then: (resolve) => {
-        const filtered = rows.filter(r => filters.every(f => f(r)));
-        resolve({ data: filtered, error: null });
-      },
-    };
-    return api;
+// Stub API over in-memory tables.
+const makeStubApi = (tables) => {
+  const of = (table, keep) => ({ data: (tables[table] || []).filter(keep), error: null });
+  return {
+    getTasks: async (id) => of('tasks', r => r.project_id === id),
+    getTeams: async (id) => of('teams', r => r.project_id === id),
+    getLanes: async (id) => of('lanes', r => (tables.teams || []).some(t => t.id === r.team_id && t.project_id === id)),
+    getProject: async (id) => ({ data: of('projects', r => r.id === id).data[0] || null, error: null }),
   };
-  return { from: build };
 };
 
 describe('createResyncLoader', () => {
   it('returns null when projectId is missing', async () => {
     const load = createResyncLoader({
-      supabase: makeStubSupabase({}),
+      api: makeStubApi({}),
       mappers: { fromDbTask, fromDbTeams },
     });
     expect(await load(null)).toBeNull();
   });
 
   it('fetches tasks, teams, lanes, and title and shapes them for the coordinator', async () => {
-    const supabase = makeStubSupabase({
+    const api = makeStubApi({
       tasks: [
         { id: 't2', title: 'B', start_date: '2026-01-12', duration: 1, color: 'r', team_id: 'tm1', lane_id: null, notes: '', position: 1, project_id: 'p1' },
         { id: 't1', title: 'A', start_date: '2026-01-05', duration: 2, color: 'b', team_id: 'tm1', lane_id: 'l1', notes: '', position: 0, project_id: 'p1' },
@@ -51,7 +39,7 @@ describe('createResyncLoader', () => {
       projects: [{ id: 'p1', title: 'My project' }],
     });
 
-    const load = createResyncLoader({ supabase, mappers: { fromDbTask, fromDbTeams } });
+    const load = createResyncLoader({ api, mappers: { fromDbTask, fromDbTeams } });
     const result = await load('p1');
 
     expect(result.title).toBe('My project');
@@ -63,7 +51,7 @@ describe('createResyncLoader', () => {
   });
 
   it('pins the full team shape, keeping the lane position', async () => {
-    const supabase = makeStubSupabase({
+    const api = makeStubApi({
       tasks: [],
       teams: [
         { id: 'tm2', name: 'Beta', color: 'g', icon: null, view_mode: 'list', collapsed: true, position: 1, project_id: 'p1' },
@@ -76,7 +64,7 @@ describe('createResyncLoader', () => {
       projects: [{ id: 'p1', title: 'My project' }],
     });
 
-    const load = createResyncLoader({ supabase, mappers: { fromDbTask, fromDbTeams } });
+    const load = createResyncLoader({ api, mappers: { fromDbTask, fromDbTeams } });
 
     expect((await load('p1')).teams).toStrictEqual([
       {
@@ -88,18 +76,9 @@ describe('createResyncLoader', () => {
   });
 
   it('returns null and warns when any base query errors', async () => {
-    const erroring = { data: null, error: { message: 'boom' } };
-    const supabase = {
-      from: () => ({
-        select: () => ({
-          eq: () => ({
-            single: async () => erroring,
-            then: (r) => r(erroring),
-          }),
-        }),
-      }),
-    };
-    const load = createResyncLoader({ supabase, mappers: { fromDbTask, fromDbTeams } });
+    const failing = async () => ({ data: null, error: { message: 'boom' } });
+    const api = { getTasks: failing, getTeams: failing, getProject: failing, getLanes: failing };
+    const load = createResyncLoader({ api, mappers: { fromDbTask, fromDbTeams } });
     expect(await load('p1')).toBeNull();
   });
 });

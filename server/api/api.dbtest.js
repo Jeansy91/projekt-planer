@@ -367,7 +367,7 @@ describe('upload of a local project', () => {
     const big = JSON.stringify({ title: 'x'.repeat(11 * 1024 * 1024) });
     expect((await app.request('PATCH', `/projects/${P1}`, { token: owner(), raw: big })).status).toBe(413);
     expect((await app.request('POST', '/email-exists', { body: { email: 'x'.repeat(20_000) } })).status).toBe(413);
-    const many = JSON.stringify({ ids: Array.from({ length: 1001 }, () => H1) });
+    const many = JSON.stringify({ ids: Array.from({ length: 100_001 }, () => H1) });
     expect((await app.request('POST', '/history/delete', { token: owner(), raw: many })).status).toBe(413);
   });
 });

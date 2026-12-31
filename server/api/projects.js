@@ -12,7 +12,8 @@ const VIEW = ['view_start_date', 'weeks_shown', 'collapsed_team_ids', 'unassigne
 
 // What one upload of a local project may hold
 const MAX_UPLOAD_ROWS = 100_000;
-const MAX_HISTORY_ROWS = 1000;
+// An action on many Tasks writes one entry each
+const MAX_HISTORY_ROWS = 100_000;
 const LARGE = 50 * 1024 * 1024;
 
 export const projectRoutes = (route) => {

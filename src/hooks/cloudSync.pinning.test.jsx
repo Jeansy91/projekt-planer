@@ -17,38 +17,35 @@ vi.mock('./useRealtimeChannel', () => ({
   },
 }));
 
-// Transport adapter: supabase-js query builder over the fake database.
-vi.mock('../data/supabase', () => ({
-  supabase: {
-    from: (table) => {
-      const filters = [];
-      let single = false;
-      let write = null;
-      const run = () => {
-        if (write) {
-          const { error } = write();
-          return { data: null, error: error ?? null };
-        }
-        const { rows, error } = cloud.db.select(table, filters);
-        if (error) return { data: null, error };
-        return { data: single ? rows[0] ?? null : rows, error: null };
-      };
-      const query = {
-        select: () => query,
-        eq: (column, value) => { filters.push([column, value]); return query; },
-        in: (column, values) => { filters.push([column, values]); return query; },
-        match: (values) => { filters.push(...Object.entries(values)); return query; },
-        single: () => { single = true; return query; },
-        maybeSingle: () => { single = true; return query; },
-        upsert: (row) => { write = () => cloud.db.upsert(table, row); return query; },
-        update: (changes) => { write = () => cloud.db.update(table, filters[0][1], changes); return query; },
-        delete: () => { write = () => cloud.db.delete(table, filters[0][1]); return query; },
-        then: (resolve, reject) => Promise.resolve().then(run).then(resolve, reject),
-      };
-      return query;
-    },
-  },
-}));
+// Transport adapter: the requests of the data API over the fake database.
+vi.mock('../data/supabase', () => ({ supabase: {}, isSupabaseConfigured: true }));
+vi.mock('../data/apiRequest', () => {
+  const answer = (data, error = null) => ({ data: error ? null : data, error });
+  const read = (table, filters, pick = (rows) => rows) => {
+    const { rows, error } = cloud.db.select(table, filters);
+    return answer(error ? null : pick(rows), error);
+  };
+  const request = (method, path, body) => {
+    const [, area, id, child] = path.split('/');
+    if (method === 'PUT') return answer(null, cloud.db.upsert(area, body).error);
+    if (method === 'PATCH') return answer(null, cloud.db.update(area, id, body).error);
+    if (method === 'DELETE') return answer(null, cloud.db.delete(area, id).error);
+    if (!child) {
+      const { rows, error } = cloud.db.select(area, [['id', id]]);
+      return answer(rows?.[0], error ?? (rows.length ? null : { code: 'not_found', message: 'No such project' }));
+    }
+    if (child === 'membership') {
+      return read('project_members', [['project_id', id], ['user_id', cloud.db.member]], (rows) => rows[0] ?? null);
+    }
+    if (child === 'lanes') {
+      const teams = cloud.db.select('teams', [['project_id', id]]);
+      if (teams.error) return answer(null, teams.error);
+      return read('lanes', [['team_id', teams.rows.map((t) => t.id)]]);
+    }
+    return read(child, [['project_id', id]]);
+  };
+  return { apiRequest: async (...args) => request(...args) };
+});
 
 const { createFakeCloudDb } = await import('../test/fakeCloudDb');
 
@@ -95,6 +92,7 @@ const join = async (id) => {
     return { tasks, teams, title, setTasks, setTeams, setTitle, setProjectId, sbProject, sync };
   });
 
+  cloud.db.member = id;
   const project = await result.current.sbProject.loadProject(PROJECT);
   act(() => {
     result.current.setTasks(project.tasks);
