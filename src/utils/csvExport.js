@@ -1,9 +1,10 @@
 import { toDateKey } from './dateUtils';
+import { getPredecessors } from './dependencies';
 import { exportSections } from './exportSections';
 import { extractPlainText } from './notesUtils';
 import { barEndDate, isTaskDone, progress } from './todoUtils';
 
-const COLUMNS = ['team', 'lane', 'title', 'start', 'end', 'weeks', 'dueDate', 'status', 'todosDone', 'todosTotal', 'notes'];
+const COLUMNS = ['team', 'lane', 'title', 'start', 'end', 'weeks', 'dueDate', 'status', 'todosDone', 'todosTotal', 'milestone', 'predecessors', 'notes'];
 
 // Spreadsheet programs run a cell with such a start as a formula
 const FORMULA_START = /^[=+\-@\t\r]/;
@@ -36,6 +37,8 @@ export const buildCsv = ({ tasks, teams, t, language }) => {
         t(`todos.status.${status(task)}`),
         total ? done : '',
         total || '',
+        t(task.milestone ? 'milestones.yes' : 'milestones.no'),
+        getPredecessors(task, tasks).map(predecessor => predecessor.title).join(', '),
         extractPlainText(task.notes),
       ];
     })));

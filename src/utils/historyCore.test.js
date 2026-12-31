@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { detectChanges, stampEntries, reconstructStateAt } from './historyCore';
+import { detectChanges, stampEntries, reconstructStateAt, remapHistoryIds } from './historyCore';
 
 const task = (id, overrides = {}) => ({
   id, title: `T-${id}`, startDate: '2026-01-05', duration: 1,
@@ -276,5 +276,42 @@ describe('restoring notes', () => {
     const history = [{ id: 'e', action: 'updated', entityType: 'task', entityId: 'a', changes: { notes: { from: 'old', to: 'new' } } }, anchor];
     const restored = reconstructStateAt('anchor', history, snap([task('a', { notes: blocks('new') })]));
     expect(restored.tasks[0].notes).toBe('old');
+  });
+});
+
+describe('milestone and predecessor tracking', () => {
+  it('should_compare_predecessors_by_content_and_treat_missing_fields_as_empty', () => {
+    const before = snap([task('a', { dependsOn: ['x'] }), task('b')]);
+    const after = snap([task('a', { dependsOn: ['x'] }), task('b', { dependsOn: [], milestone: false })]);
+
+    expect(detectChanges(before, after)).toEqual([]);
+  });
+
+  it('should_record_and_revert_a_new_milestone_with_predecessors', () => {
+    const before = snap([task('a', { duration: 3 })]);
+    const after = snap([task('a', { duration: 1, milestone: true, dependsOn: ['x'] })]);
+    const [entry] = stampEntries(detectChanges(before, after));
+
+    expect(entry.action).toBe('updated');
+    expect(entry.changes).toMatchObject({ milestone: { from: false, to: true }, dependsOn: { from: [], to: ['x'] } });
+    expect(reconstructStateAt('older', [entry, { id: 'older', entityType: 'project', action: 'created' }], after).tasks[0])
+      .toMatchObject({ duration: 3, milestone: false, dependsOn: [] });
+  });
+
+  it('should_restore_both_fields_of_a_deleted_task', () => {
+    const before = snap([task('a', { milestone: true, dependsOn: ['x'] })]);
+    const [entry] = stampEntries(detectChanges(before, snap([])));
+
+    expect(entry.changes._snapshot).toMatchObject({ milestone: true, dependsOn: ['x'] });
+  });
+
+  it('should_remap_predecessors_in_changes_and_snapshots', () => {
+    const [changed, deleted] = remapHistoryIds([
+      { entityType: 'task', entityId: 'a', changes: { dependsOn: { from: ['x'], to: ['x', 'y'] } } },
+      { entityType: 'task', entityId: 'b', changes: { _snapshot: { id: 'b', dependsOn: ['a'] } } },
+    ], id => `new-${id}`, 'p');
+
+    expect(changed.changes.dependsOn).toEqual({ from: ['new-x'], to: ['new-x', 'new-y'] });
+    expect(deleted.changes._snapshot).toEqual({ id: 'new-b', dependsOn: ['new-a'] });
   });
 });

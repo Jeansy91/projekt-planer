@@ -33,7 +33,7 @@ describe('detectHoverTarget — Tasks outside the visible weeks', () => {
     vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function () { return rect(this); });
     const { container } = render(
       <TaskGrid
-        groups={[{ id: null, name: 'Unassigned' }]} viewStartDate={new Date(here)} weeksShown={10} containerWidth={1032}
+        groups={[{ id: null, name: 'Unassigned' }]} tasks={tasks} viewStartDate={new Date(here)} weeksShown={10} containerWidth={1032}
         selectedTaskIds={[]} getEffectiveTasks={() => tasks} rowHeight={ROW} rowGap={GAP} canEdit={false}
       />,
     );

@@ -234,3 +234,20 @@ describe('projectDrag — start date of a pushed task across time zones', () => 
     for (const reader of readers) expect(dayIn(reader, start)).toBe('Mon Jan 12 2026');
   });
 });
+
+describe('projectDrag — milestones', () => {
+  const tasks = [mkTask('m', { milestone: true, duration: 1 }), mkTask('t', { duration: 2 })];
+  const resize = (type) => projectDrag(tasks, {
+    type, taskIds: ['m', 't'], deltaWeeks: 1,
+    initialStates: tasks.map(t => ({ id: t.id, startDate: new Date(t.startDate), duration: t.duration })),
+    sourceContainer: { kind: 'gantt', teamId: tasks[0].teamId ?? null },
+    targetContainer: { kind: 'gantt', teamId: tasks[0].teamId ?? null },
+  });
+
+  it.each(['resize-right', 'resize-left'])('should_leave_a_milestone_alone_on_%s_of_a_selection', (type) => {
+    const [milestone, task] = resize(type);
+
+    expect(milestone).toBe(tasks[0]);
+    expect(task.duration).not.toBe(2);
+  });
+});

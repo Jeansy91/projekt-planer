@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { TASK_INSET, taskBarStyle, taskBarTextClass } from '../utils/constants';
 import { gridInnerWidth, taskBoxPx, isTaskBoxOffScreen } from '../utils/taskRowGeometry';
 import TaskBarContent from './TaskBarContent';
+import MilestoneMarker from './MilestoneMarker';
 import DeleteConfirmDialog from './dialogs/DeleteConfirmDialog';
 
 const LANE_LABEL_WIDTH = 120;
@@ -113,13 +114,17 @@ const SwimlaneView = ({
                 const isTaskDragging = Boolean(dragState?.taskIds && dragState.taskIds.includes(task.id));
                 const isPreview = isHoverTarget && isTaskDragging;
                 const isSelected = selectedTaskIds.includes(task.id) || isTaskDragging;
+                // Where the next Task starts, which the title of a milestone must not cover
+                const nextLeftPx = Math.min(...laneTasks
+                  .map(other => taskBoxPx({ task: other, viewStartDate, weeksShown, innerWidth: totalWidth }).leftPx)
+                  .filter(otherLeftPx => otherLeftPx > leftPx + 1));
 
                 return (
                   <div
                     key={task.id}
                     data-task-id={task.id}
                     aria-selected={isSelected}
-                    className={`absolute rounded-lg task-bar ${isPreview ? 'opacity-50' : ''} hover:brightness-105 text-[11px] font-bold shadow-sm transition-shadow ${taskBarTextClass(task.color)} ${isSelected ? `${canEdit ? 'cursor-grabbing' : 'cursor-default'} outline-2 outline-offset-1 outline-slate-400` : canEdit ? 'cursor-grab' : 'cursor-default'} ${isPreview ? 'border-2 border-dashed border-slate-400/60 dark:border-slate-500/60' : ''}`}
+                    className={`absolute rounded-lg text-[11px] font-bold ${task.milestone ? '' : `task-bar hover:brightness-105 shadow-sm transition-shadow ${taskBarTextClass(task.color)}`} ${isPreview ? 'opacity-50' : ''} ${isSelected ? `${canEdit ? 'cursor-grabbing' : 'cursor-default'} outline-2 outline-offset-1 outline-slate-400` : canEdit ? 'cursor-grab' : 'cursor-default'} ${isPreview ? 'border-2 border-dashed border-slate-400/60 dark:border-slate-500/60' : ''}`}
                     style={{
                       ...taskBarStyle(task.color),
                       left: `${leftPx + TASK_INSET}px`,
@@ -132,12 +137,16 @@ const SwimlaneView = ({
                     onTouchStart={(e) => onTouchStart?.(e, task, 'move')}
                     onClick={(e) => onTaskClick(e, task.id)}
                   >
-                    <div className="flex items-center w-full h-full relative rounded-lg px-2 overflow-hidden">
-                      {canEdit ? <div className="absolute left-0 w-2 h-full cursor-ew-resize hover:bg-white/20 z-10" onMouseDown={(e) => onResizeLeft(e, task)} onTouchStart={(e) => onResizeTouchLeft?.(e, task)} /> : null}
-                      <GripVertical size={12} className={`relative mr-1 shrink-0 ${canEdit ? 'opacity-30 dark:opacity-60' : 'opacity-0'}`} />
-                      <TaskBarContent task={task} title={task.title} />
-                      {canEdit ? <div className="absolute right-0 w-2 h-full cursor-ew-resize hover:bg-white/20 z-10" onMouseDown={(e) => onResizeRight(e, task)} onTouchStart={(e) => onResizeTouchRight?.(e, task)} /> : null}
-                    </div>
+                    {task.milestone ? (
+                      <MilestoneMarker task={task} width={widthPx - TASK_INSET * 2} rowHeight={rowHeight} titleLimit={nextLeftPx - leftPx - TASK_INSET} showTitle={leftPx > -widthPx / 2} />
+                    ) : (
+                      <div className="flex items-center w-full h-full relative rounded-lg px-2 overflow-hidden">
+                        {canEdit ? <div className="absolute left-0 w-2 h-full cursor-ew-resize hover:bg-white/20 z-10" onMouseDown={(e) => onResizeLeft(e, task)} onTouchStart={(e) => onResizeTouchLeft?.(e, task)} /> : null}
+                        <GripVertical size={12} className={`relative mr-1 shrink-0 ${canEdit ? 'opacity-30 dark:opacity-60' : 'opacity-0'}`} />
+                        <TaskBarContent task={task} title={task.title} />
+                        {canEdit ? <div className="absolute right-0 w-2 h-full cursor-ew-resize hover:bg-white/20 z-10" onMouseDown={(e) => onResizeRight(e, task)} onTouchStart={(e) => onResizeTouchRight?.(e, task)} /> : null}
+                      </div>
+                    )}
                   </div>
                 );
               })}
@@ -270,7 +279,7 @@ const SwimlaneView = ({
               className="flex items-center w-full overflow-hidden"
               style={{ minHeight: rowHeight + 8, paddingTop: 4, paddingBottom: 4 }}
             >
-              {stagingTasks.map(task => {
+              {stagingTasks.map((task, index) => {
                 const widthPx = (task.duration / weeksShown) * totalWidth;
                 const isTaskDragging = Boolean(dragState?.taskIds && dragState.taskIds.includes(task.id));
                 const isSelected = selectedTaskIds.includes(task.id) || isTaskDragging;
@@ -281,7 +290,7 @@ const SwimlaneView = ({
                     data-task-id={task.id}
                     aria-selected={isSelected}
                     data-staging="true"
-                    className={`relative shrink-0 rounded-lg task-bar hover:brightness-105 text-[11px] font-bold shadow-sm transition-shadow ${isSelected ? `${canEdit ? 'cursor-grabbing' : 'cursor-default'} outline-2 outline-offset-1 outline-slate-400` : canEdit ? 'cursor-grab' : 'cursor-default'}`}
+                    className={`relative shrink-0 rounded-lg text-[11px] font-bold ${task.milestone ? '' : 'task-bar hover:brightness-105 shadow-sm transition-shadow'} ${isSelected ? `${canEdit ? 'cursor-grabbing' : 'cursor-default'} outline-2 outline-offset-1 outline-slate-400` : canEdit ? 'cursor-grab' : 'cursor-default'}`}
                     style={{
                       ...taskBarStyle(task.color),
                       width: `${widthPx - TASK_INSET * 2}px`,
@@ -294,11 +303,16 @@ const SwimlaneView = ({
                     onTouchStart={(e) => onTouchStart?.(e, task, 'move')}
                     onClick={(e) => onTaskClick(e, task.id)}
                   >
-                    <div className="flex items-center w-full h-full relative rounded-lg px-2 overflow-hidden">
-                      <GripVertical size={12} className={`relative mr-1 shrink-0 ${canEdit ? 'opacity-30 dark:opacity-60' : 'opacity-0'}`} />
-                      <TaskBarContent task={task} title={task.title} />
-                      {canEdit ? <div className="absolute right-0 w-2 h-full cursor-ew-resize hover:bg-white/20 z-10" onMouseDown={(e) => onResizeRight(e, task)} onTouchStart={(e) => onResizeTouchRight?.(e, task)} /> : null}
-                    </div>
+                    {task.milestone ? (
+                      // The next Task of the row starts right after this week
+                      <MilestoneMarker task={task} width={widthPx - TASK_INSET * 2} rowHeight={rowHeight} titleLimit={index < stagingTasks.length - 1 ? widthPx - TASK_INSET : Infinity} />
+                    ) : (
+                      <div className="flex items-center w-full h-full relative rounded-lg px-2 overflow-hidden">
+                        <GripVertical size={12} className={`relative mr-1 shrink-0 ${canEdit ? 'opacity-30 dark:opacity-60' : 'opacity-0'}`} />
+                        <TaskBarContent task={task} title={task.title} />
+                        {canEdit ? <div className="absolute right-0 w-2 h-full cursor-ew-resize hover:bg-white/20 z-10" onMouseDown={(e) => onResizeRight(e, task)} onTouchStart={(e) => onResizeTouchRight?.(e, task)} /> : null}
+                      </div>
+                    )}
                   </div>
                 );
               })}

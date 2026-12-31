@@ -65,7 +65,13 @@ const formatTodo = (todo, locale, t) => {
   return `${todo.title} (${details.join(', ')})`;
 };
 
-const formatValue = (field, value, locale, t) => {
+const formatValue = (field, value, locale, t, titleOf) => {
+  if (field === 'milestone') {
+    return t(`milestones.${value ? 'yes' : 'no'}`);
+  }
+  if (field === 'dependsOn') {
+    return value.length ? value.map(titleOf).join(', ') : t('dependencies.none');
+  }
   if (field === 'todos') {
     return value.length ? value.map(todo => formatTodo(todo, locale, t)).join('; ') : t('todos.none');
   }
@@ -84,19 +90,19 @@ const formatValue = (field, value, locale, t) => {
   return String(value);
 };
 
-const ChangeDetail = ({ field, from, to, locale, t }) => {
+const ChangeDetail = ({ field, from, to, locale, t, titleOf }) => {
   const fieldLabel = t(`history.fields.${field}`, { defaultValue: field });
   return (
     <div className="text-[11px] text-slate-400 dark:text-slate-500 mt-1">
       <span className="text-slate-500 dark:text-slate-400">{fieldLabel}:</span>{' '}
-      <span className="line-through text-slate-400/70 dark:text-slate-500/70">{formatValue(field, from, locale, t)}</span>
+      <span className="line-through text-slate-400/70 dark:text-slate-500/70">{formatValue(field, from, locale, t, titleOf)}</span>
       {' → '}
-      <span className="text-slate-600 dark:text-slate-300">{formatValue(field, to, locale, t)}</span>
+      <span className="text-slate-600 dark:text-slate-300">{formatValue(field, to, locale, t, titleOf)}</span>
     </div>
   );
 };
 
-const HistoryEntry = ({ entry, isCloud, profiles, onRestore, canRestore, confirmingId, onStartConfirm, onCancelConfirm, locale, t }) => {
+const HistoryEntry = ({ entry, isCloud, profiles, onRestore, canRestore, confirmingId, onStartConfirm, onCancelConfirm, locale, t, titleOf }) => {
   const confirming = confirmingId === entry.id;
   const config = ACTION_CONFIG[entry.action] || ACTION_CONFIG.updated;
   const Icon = config.icon;
@@ -150,7 +156,7 @@ const HistoryEntry = ({ entry, isCloud, profiles, onRestore, canRestore, confirm
           {entry.changes && Object.entries(entry.changes).filter(([field]) => field !== '_snapshot').length > 0 && (
             <div className="pl-3 mt-0.5">
               {Object.entries(entry.changes).filter(([field]) => field !== '_snapshot').map(([field, { from, to }]) => (
-                <ChangeDetail key={field} field={field} from={from} to={to} locale={locale} t={t} />
+                <ChangeDetail key={field} field={field} from={from} to={to} locale={locale} t={t} titleOf={titleOf} />
               ))}
             </div>
           )}
@@ -188,7 +194,7 @@ const HistoryEntry = ({ entry, isCloud, profiles, onRestore, canRestore, confirm
   );
 };
 
-const HistoryModal = ({ show, onClose, history, storageType, onRestoreTo, canRestoreTo }) => {
+const HistoryModal = ({ show, onClose, history, tasks, storageType, onRestoreTo, canRestoreTo }) => {
   const { t, i18n } = useTranslation();
   const [profiles, setProfiles] = useState({});
   const [confirmingId, setConfirmingId] = useState(null);
@@ -213,6 +219,7 @@ const HistoryModal = ({ show, onClose, history, storageType, onRestoreTo, canRes
   const locale = dateLocale(i18n.language);
   const isCloud = storageType === 'cloud';
   const groups = groupByDate(history, t, locale);
+  const titleOf = (id) => tasks.find(task => task.id === id)?.title ?? t('dependencies.deletedTask');
 
   return (
     <ModalShell layer="dialog" role="dialog" aria-modal="true">
@@ -247,7 +254,7 @@ const HistoryModal = ({ show, onClose, history, storageType, onRestoreTo, canRes
                   <div className="text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-widest mb-2">{group.label}</div>
                   <div className="divide-y divide-slate-100 dark:divide-slate-700/50">
                     {group.items.map((entry) => (
-                      <HistoryEntry key={entry.id} entry={entry} isCloud={isCloud} profiles={profiles} onRestore={handleRestore} canRestore={canRestoreTo?.(entry.id) ?? true} confirmingId={confirmingId} onStartConfirm={setConfirmingId} onCancelConfirm={() => setConfirmingId(null)} locale={locale} t={t} />
+                      <HistoryEntry key={entry.id} entry={entry} isCloud={isCloud} profiles={profiles} onRestore={handleRestore} canRestore={canRestoreTo?.(entry.id) ?? true} confirmingId={confirmingId} onStartConfirm={setConfirmingId} onCancelConfirm={() => setConfirmingId(null)} locale={locale} t={t} titleOf={titleOf} />
                     ))}
                   </div>
                 </div>

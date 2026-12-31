@@ -19,7 +19,22 @@ const setup = () => {
   return { actions: result.current, setTasks, commitDirect, teams };
 };
 
-const blank = { notes: '', todos: [], dueDate: null, done: false };
+const blank = { notes: '', todos: [], dueDate: null, done: false, milestone: false, dependsOn: [] };
+
+describe('useTaskActions duplicate', () => {
+  it('should_point_to_the_copies_of_predecessors_duplicated_along', () => {
+    const tasks = [
+      { id: 'a', teamId: null, position: 0 },
+      { id: 'b', teamId: null, position: 1, dependsOn: ['a', 'other'] },
+    ];
+    const setTasks = vi.fn();
+    const { result } = renderHook(() => useTaskActions(setTasks, vi.fn(), vi.fn(), () => ({ tasks, teams: [] })));
+
+    const [copyOfA] = result.current.duplicateTasks(['a', 'b']);
+
+    expect(setTasks.mock.calls[0][0][3].dependsOn).toEqual([copyOfA, 'other']);
+  });
+});
 
 describe('useTaskActions task creation', () => {
   beforeEach(() => vi.spyOn(crypto, 'randomUUID').mockReturnValue('new-id'));

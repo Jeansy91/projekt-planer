@@ -10,7 +10,7 @@ import { toLocalMonday } from './dateUtils';
 import { compactStagingRow, getStagingTasks, writeStartDates } from './staging';
 
 // Missing and empty values as they come back from storage.
-const DEFAULTS = { teamId: null, laneId: null, notes: '', todos: [], dueDate: null, done: false };
+const DEFAULTS = { teamId: null, laneId: null, notes: '', todos: [], dueDate: null, done: false, milestone: false, dependsOn: [] };
 
 const value = (object, key) => {
   const raw = object[key] ?? DEFAULTS[key];
@@ -65,6 +65,9 @@ const SCHEDULE = ['startDate', 'duration'];
 const inStaging = (task, teams) =>
   !task.laneId && teams.some(t => t.id === task.teamId && t.viewMode === 'swimlane');
 
+// Duration and milestone are reverted separately, but a milestone lasts one week
+const oneWeekMilestone = (task) => (task.milestone && task.duration !== 1 ? { ...task, duration: 1 } : task);
+
 const mergeTask = (teams, force) => (current, from, to) => {
   const changed = changedKeys(from, to);
   if (force) return assign(current, to, changed);
@@ -75,11 +78,11 @@ const mergeTask = (teams, force) => (current, from, to) => {
   const packed = inStaging(current, teams) && inStaging(from, teams);
   const scheduled = SCHEDULE.filter(key => changed.includes(key))
     .every(key => (key === 'startDate' && packed) || same(current, from, key));
-  return assign(current, to, changed.filter(key => {
+  return oneWeekMilestone(assign(current, to, changed.filter(key => {
     if (PLACEMENT.includes(key) || key === 'position') return placed && (key !== 'position' || same(current, from, key));
     if (SCHEDULE.includes(key)) return scheduled;
     return same(current, from, key);
-  }));
+  })));
 };
 
 // `position` is left to Cloud sync; the order of the list is what counts here.

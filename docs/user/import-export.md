@@ -16,11 +16,11 @@ Click the **Export** button in the project header and choose a format. Viewers o
 
 ### PDF
 
-The print dialog of your browser opens. Choose **Save as PDF** as the printer, or print on paper. The plan covers all tasks from the first to the last week, not only the weeks on screen, including collapsed teams. It is laid out on A4 landscape in light colors, with months and calendar weeks on every page and a mark for today.
+The print dialog of your browser opens. Choose **Save as PDF** as the printer, or print on paper. The plan covers all tasks from the first to the last week, not only the weeks on screen, including collapsed teams. It is laid out on A4 landscape in light colors, with months and calendar weeks on every page and a mark for today. Milestones are diamonds; dependency arrows are not printed.
 
 ### CSV
 
-One row per task, in the order of the plan: team, lane, title, start, end, duration in weeks, due date, status, todos done, todos total and notes (as plain text). The column titles follow the app language. The separator is `;` in German and `,` in English, and the file is UTF-8, so Excel can open it directly. Text that a spreadsheet would run as a formula gets a leading apostrophe.
+One row per task, in the order of the plan: team, lane, title, start, end, duration in weeks, due date, status, todos done, todos total, milestone (yes or no), predecessors (their titles) and notes (as plain text). The column titles follow the app language. The separator is `;` in German and `,` in English, and the file is UTF-8, so Excel can open it directly. Text that a spreadsheet would run as a formula gets a leading apostrophe.
 
 ### JSON
 
@@ -64,7 +64,7 @@ The exported file is a structured JSON file with the following main fields:
 
 - `title` – Project title
 - `teams` – Array of all teams with view mode, color and lanes
-- `tasks` – Array of all tasks with start, duration, color, notes and team assignment
+- `tasks` – Array of all tasks with start, duration, color, notes, team assignment, milestone flag and predecessors
 - `zoom` – Current zoom level
 - `density` – Current row height
 - `history` – (Optional) Activity log

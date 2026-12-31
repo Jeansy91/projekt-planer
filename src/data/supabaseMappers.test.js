@@ -14,6 +14,7 @@ describe('task mapping', () => {
     const task = fromDbTaskChange({ id: 'a', title: 'T' });
     expect(task).not.toHaveProperty('todos');
     expect(task).not.toHaveProperty('notes');
+    expect(task).not.toHaveProperty('dependsOn');
   });
 });
 
@@ -21,7 +22,7 @@ describe('row mapping', () => {
   const task = {
     id: 'task', title: 'T', startDate: new Date(2026, 0, 5).toISOString(), duration: 3, color: 'red',
     teamId: 'team', laneId: 'lane', notes: 'N', position: 4, todos: [{ id: 'todo' }],
-    dueDate: '2026-02-01', done: true,
+    dueDate: '2026-02-01', done: true, milestone: true, dependsOn: ['other'],
   };
 
   it('round trips a task', () => {
@@ -31,6 +32,7 @@ describe('row mapping', () => {
   it('writes empty values for missing optional task fields', () => {
     expect(toDbTask({ id: 'a' })).toMatchObject({
       team_id: null, lane_id: null, notes: '', position: 0, todos: [], due_date: null, done: false,
+      milestone: false, depends_on: [],
     });
   });
 

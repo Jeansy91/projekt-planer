@@ -24,13 +24,20 @@ const PrintPlanRow = ({ task, range, lines, today, formatDate }) => {
       </td>
       <td className="relative p-0">
         {lines.map(line => <div key={line} className="absolute inset-y-0 border-l border-slate-200" style={{ left: `${line}%` }} />)}
-        <div className="absolute top-1/2 -translate-y-1/2 h-4 px-px" style={{ left: `${left}%`, width: `${width}%` }}>
-          <div className="relative h-full overflow-hidden rounded bg-[var(--task-bar-bg)]" style={taskBarStyle(task.color)}>
-            {/* Fades the part that is still open, as on screen */}
-            {total > 0 && <div className="absolute inset-y-0 right-0 bg-white/60" style={{ width: `${100 - percent}%` }} />}
-            {finished && (width / 100) * TIMELINE_PX >= 16 && <Check size={12} strokeWidth={3} className="relative m-0.5 text-slate-900" aria-hidden="true" />}
+        {task.milestone ? (
+          <div className="absolute top-1/2 flex h-4 w-4 -translate-x-1/2 -translate-y-1/2 items-center justify-center" style={{ left: `${left + width / 2}%` }}>
+            <div data-testid="print-milestone" className="absolute inset-0.5 rotate-45 border border-slate-600 bg-[var(--task-bar-bg)]" style={taskBarStyle(task.color)} />
+            {finished && <Check size={9} strokeWidth={4} className="relative text-slate-900" aria-hidden="true" />}
           </div>
-        </div>
+        ) : (
+          <div className="absolute top-1/2 -translate-y-1/2 h-4 px-px" style={{ left: `${left}%`, width: `${width}%` }}>
+            <div className="relative h-full overflow-hidden rounded bg-[var(--task-bar-bg)]" style={taskBarStyle(task.color)}>
+              {/* Fades the part that is still open, as on screen */}
+              {total > 0 && <div className="absolute inset-y-0 right-0 bg-white/60" style={{ width: `${100 - percent}%` }} />}
+              {finished && (width / 100) * TIMELINE_PX >= 16 && <Check size={12} strokeWidth={3} className="relative m-0.5 text-slate-900" aria-hidden="true" />}
+            </div>
+          </div>
+        )}
         {today !== null && <div className="absolute inset-y-0 w-0.5 -translate-x-1/2 bg-red-500" style={{ left: `${today}%` }} />}
       </td>
     </tr>

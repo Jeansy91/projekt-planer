@@ -49,6 +49,18 @@ Clicking a task opens the detail panel on the right with the following fields:
 - **Todo list:** Subtasks with status (open, in progress, done) and optional due date. Add one with Enter. Tasks without todos have a **Mark as done** button instead
 - **Notes:** Multi-line text field for comments
 
+## Milestones
+
+Tick **Milestone** in the detail panel to mark a point in time, such as a release. A milestone takes exactly one week and is shown as a diamond in the color of the task, with its title to the right. It can be moved like any task, but not resized. A done milestone carries a check mark and a struck-through title. In lanes and in staging a long title is cut off before the next task; hover it to read it in full.
+
+## Dependencies
+
+A task can depend on other tasks of the project: its predecessors have to end before it starts. Add them under **Predecessors** in the detail panel. Tasks that would close a circle are not offered. The panel also lists the **Successors**; click a title to open that task.
+
+An arrow leads from the end of each predecessor to the start of the successor. If the successor starts before the last week of a predecessor has ended, the arrow turns red and the panel says so. The app never moves tasks by itself.
+
+Arrows are not drawn for tasks in staging or in collapsed teams, and they are hidden while you drag.
+
 ## Progress in the bars
 
 A task with todos shows the share of done todos as the filled part of its bar, together with a count such as 1/3. Done tasks carry a check mark and a struck-through title. See also [My tasks](my-tasks.md).

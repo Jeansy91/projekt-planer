@@ -264,6 +264,7 @@ export const useSupabaseProject = (user) => {
           project_id: project.id,
           team_id: mapId(t.teamId),
           lane_id: mapId(t.laneId),
+          depends_on: (t.dependsOn ?? []).map(mapId),
         }));
         throwOnError(await supabase.from('tasks').insert(dbTasks), 'uploadTasks');
       }

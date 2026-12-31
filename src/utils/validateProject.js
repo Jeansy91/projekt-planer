@@ -7,6 +7,7 @@ import { TODO_STATUSES } from './todoUtils';
 // data enters application state (localStorage open, file open, JSON import).
 // Returns a fully-shaped, sanitized Project value:
 //   - orphaned teamId / laneId references on Tasks are nulled
+//   - a milestone lasts one week; unknown predecessor ids are removed
 //   - legacy color names are migrated on Tasks and Teams
 //   - missing fields receive defaults
 //   - per-user fields (viewStartDate, weeksShown, density) are NOT part of a
@@ -35,11 +36,25 @@ export const validateTodos = (rawTodos) =>
       dueDate: validDate(dueDate),
     }));
 
+// Only here: elsewhere ids of deleted Tasks stay, so that Undo restores the link
+const validateDependsOn = ({ id, dependsOn }, taskIds) =>
+  [...new Set(Array.isArray(dependsOn) ? dependsOn : [])]
+    .filter(other => typeof other === 'string' && other !== id && taskIds.has(other));
+
 const validateTasks = (rawTasks, teams) => {
+  const taskIds = new Set((rawTasks || []).map(t => t.id));
   const teamIds = new Set(teams.map(t => t.id));
   const laneIds = new Set(teams.flatMap(t => (t.lanes || []).map(l => l.id)));
   return (rawTasks || []).map(t => {
-    let updated = { ...t, todos: validateTodos(t.todos), dueDate: validDate(t.dueDate), done: t.done === true };
+    let updated = {
+      ...t,
+      todos: validateTodos(t.todos),
+      dueDate: validDate(t.dueDate),
+      done: t.done === true,
+      milestone: t.milestone === true,
+      dependsOn: validateDependsOn(t, taskIds),
+    };
+    if (updated.milestone) updated.duration = 1;
     if (t.startDate) updated.startDate = toLocalMonday(t.startDate);
     const newColor = migrateColor(t.color);
     if (newColor !== t.color) {

@@ -29,7 +29,7 @@ const shape = (kind, payload) => (
 );
 
 // Postgres leaves large unchanged values out of a change event.
-const OPTIONAL = ['notes', 'todos'];
+const OPTIONAL = ['notes', 'todos', 'dependsOn'];
 
 const matches = (kind, sent, payload) => {
   if (sent === null || payload === null) return sent === payload;

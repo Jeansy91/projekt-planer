@@ -7,12 +7,12 @@ const ProjectDialogs = ({
   auth, sbProject, store, storageType, cloudOwnerId, isConverting, onSignOut,
   info, historyLog, exportChoice, includeHistory, account, share,
 }) => {
-  const { projectId, history, restoreToEntry, canRestoreEntry } = store;
+  const { projectId, tasks, history, restoreToEntry, canRestoreEntry } = store;
 
   return (
     <>
       <InfoModal show={info.show} onClose={info.onClose} version={version} packageName={packageName} />
-      <HistoryModal show={historyLog.show} onClose={historyLog.onClose} history={history} storageType={storageType} onRestoreTo={restoreToEntry} canRestoreTo={isConverting ? () => false : canRestoreEntry} />
+      <HistoryModal show={historyLog.show} onClose={historyLog.onClose} history={history} tasks={tasks} storageType={storageType} onRestoreTo={restoreToEntry} canRestoreTo={isConverting ? () => false : canRestoreEntry} />
       <ExportDialog {...exportChoice} />
       <IncludeHistoryDialog show={includeHistory.show} onClose={includeHistory.onClose} onConfirm={includeHistory.onConfirm} />
 

@@ -14,7 +14,7 @@ describe('createProjectTask', () => {
     expect(task).toStrictEqual({
       id: expect.any(String), title: 'T', startDate: new Date(2026, 11, 28).toISOString(), duration: 1,
       color: colors[0], teamId: null, laneId: null, notes: '', position: 0, todos: [],
-      dueDate: '2027-01-01', done: false,
+      dueDate: '2027-01-01', done: false, milestone: false, dependsOn: [],
     });
   });
 

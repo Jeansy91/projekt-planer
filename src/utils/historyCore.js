@@ -30,9 +30,9 @@ import { toLocalMonday } from './dateUtils.js';
 
 export const MAX_HISTORY = 200;
 
-export const TRACKED_TASK_FIELDS = ['title', 'notes', 'color', 'teamId', 'laneId', 'todos', 'dueDate', 'done'];
+export const TRACKED_TASK_FIELDS = ['title', 'notes', 'color', 'teamId', 'laneId', 'todos', 'dueDate', 'done', 'milestone', 'dependsOn'];
 // Older Tasks lack these fields; missing counts as empty.
-const EMPTY_VALUES = { todos: [], dueDate: null, done: false };
+const EMPTY_VALUES = { todos: [], dueDate: null, done: false, milestone: false, dependsOn: [] };
 const TRACKED_TEAM_FIELDS = ['name', 'color', 'icon', 'viewMode'];
 
 // Diff two Project snapshots → raw history entries (no id/timestamp/userId yet).
@@ -56,7 +56,7 @@ export const detectChanges = (prev, next, { projectId } = {}) => {
     if (!nextTaskMap.has(task.id)) {
       entries.push({
         action: 'deleted', entityType: 'task', entityId: task.id, entityName: task.title,
-        changes: { _snapshot: { id: task.id, title: task.title, startDate: task.startDate, duration: task.duration, color: task.color, teamId: task.teamId, laneId: task.laneId, notes: task.notes, position: task.position, todos: task.todos ?? [], dueDate: task.dueDate ?? null, done: task.done ?? false } },
+        changes: { _snapshot: { id: task.id, title: task.title, startDate: task.startDate, duration: task.duration, color: task.color, teamId: task.teamId, laneId: task.laneId, notes: task.notes, position: task.position, todos: task.todos ?? [], dueDate: task.dueDate ?? null, done: task.done ?? false, milestone: task.milestone ?? false, dependsOn: task.dependsOn ?? [] } },
       });
     }
   }
@@ -75,8 +75,8 @@ export const detectChanges = (prev, next, { projectId } = {}) => {
     for (const key of TRACKED_TASK_FIELDS) {
       const from = prevTask[key] ?? EMPTY_VALUES[key] ?? null;
       const to = nextTask[key] ?? EMPTY_VALUES[key] ?? null;
-      // By content: todos are arrays and get a new reference on every reload.
-      if (from === to || (key === 'todos' && fingerprint(from) === fingerprint(to))) continue;
+      // By content: todos and dependsOn are arrays and get a new reference on every reload.
+      if (from === to || (Array.isArray(from) && fingerprint(from) === fingerprint(to))) continue;
       if (key === 'notes') {
         changes[key] = { from: extractPlainText(from, '\n'), to: extractPlainText(to, '\n'), rawFrom: from ?? '' };
       } else {
@@ -205,6 +205,7 @@ export const remapHistoryIds = (entries, mapId, projectId) => {
     id: mapId(snapshot.id),
     ...('teamId' in snapshot && { teamId: mapId(snapshot.teamId) }),
     ...('laneId' in snapshot && { laneId: mapId(snapshot.laneId) }),
+    ...(snapshot.dependsOn && { dependsOn: snapshot.dependsOn.map(mapId) }),
     ...(snapshot.lanes && { lanes: snapshot.lanes.map(l => ({ ...l, id: mapId(l.id) })) }),
   });
   return entries.map(entry => {
@@ -214,6 +215,8 @@ export const remapHistoryIds = (entries, mapId, projectId) => {
       for (const key of ['teamId', 'laneId']) {
         if (changes[key]) changes[key] = { from: mapId(changes[key].from), to: mapId(changes[key].to) };
       }
+      const { dependsOn } = changes;
+      if (dependsOn) changes.dependsOn = { from: dependsOn.from.map(mapId), to: dependsOn.to.map(mapId) };
       if (changes._snapshot) changes._snapshot = mapRefs(changes._snapshot);
     }
     return {

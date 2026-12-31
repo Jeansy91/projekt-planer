@@ -432,7 +432,9 @@
       "viewMode": "Ansicht",
       "todos": "Todo-Liste",
       "dueDate": "Termin",
-      "done": "Status"
+      "done": "Status",
+      "milestone": "Meilenstein",
+      "dependsOn": "Vorgänger"
     },
     "by": "von {{name}}",
     "restoreLabel": "Auf diesen Stand zurücksetzen",
@@ -620,8 +622,25 @@
       "status": "Status",
       "todosDone": "Todos erledigt",
       "todosTotal": "Todos gesamt",
+      "milestone": "Meilenstein",
+      "predecessors": "Vorgänger",
       "notes": "Notizen"
     },
     "printedOn": "Gedruckt am {{date}}"
+  },
+  "milestones": {
+    "label": "Meilenstein",
+    "yes": "Ja",
+    "no": "Nein"
+  },
+  "dependencies": {
+    "predecessors": "Vorgänger",
+    "successors": "Nachfolger",
+    "add": "Vorgänger hinzufügen",
+    "none": "Keine",
+    "remove": "Vorgänger „{{title}}“ entfernen",
+    "ends": "Endet am {{date}}",
+    "conflict": "Beginnt, bevor „{{title}}“ endet",
+    "deletedTask": "Gelöschte Aufgabe"
   }
 }

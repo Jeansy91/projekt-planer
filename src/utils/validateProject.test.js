@@ -95,3 +95,25 @@ describe('validateProject todos', () => {
     expect(load({ todos: {} }).todos).toEqual([]);
   });
 });
+
+describe('validateProject milestones and dependencies', () => {
+  const validate = (tasks) => validateProject({ tasks }).tasks;
+
+  it('should_default_both_fields', () => {
+    expect(validate([{ id: 'a' }])[0]).toMatchObject({ milestone: false, dependsOn: [] });
+  });
+
+  it('should_accept_only_the_boolean_true_and_give_a_milestone_one_week', () => {
+    const [milestone, task] = validate([{ id: 'a', milestone: true, duration: 4 }, { id: 'b', milestone: 'yes', duration: 4 }]);
+
+    expect(milestone).toMatchObject({ milestone: true, duration: 1 });
+    expect(task).toMatchObject({ milestone: false, duration: 4 });
+  });
+
+  it('should_keep_only_unique_ids_of_other_existing_tasks', () => {
+    const [, task] = validate([{ id: 'a' }, { id: 'b', dependsOn: ['a', 'a', 'b', 'gone', 7, null] }]);
+
+    expect(task.dependsOn).toEqual(['a']);
+    expect(validate([{ id: 'a', dependsOn: 'b' }])[0].dependsOn).toEqual([]);
+  });
+});
