@@ -1,19 +1,8 @@
--- Minimal Supabase stub for running migrations on plain Postgres
--- Roles belong to the cluster, which both test databases share
-do $$
-begin
-  if not exists (select 1 from pg_roles where rolname = 'anon') then
-    create role anon nologin noinherit;
-    create role authenticated nologin noinherit;
-    create role service_role nologin noinherit bypassrls;
-    create role authenticator noinherit login;
-  end if;
-end $$;
-grant anon, authenticated, service_role to authenticator;
+-- What Auth (GoTrue) creates, as far as the migrations and tests use it. The
+-- roles, the schema auth and the grants come from docker/db/init.sql, which
+-- scripts/test-db.sh runs first, as in the self-hosted stack
+set role supabase_auth_admin;
 
-create extension if not exists pgcrypto;
-
-create schema auth;
 create table auth.users (
   id uuid primary key default gen_random_uuid(),
   email text,
@@ -43,15 +32,9 @@ $$;
 create function auth.role() returns text language sql stable as $$
   select nullif(auth.jwt()->>'role', '')::text
 $$;
-grant usage on schema auth to anon, authenticated, service_role;
-grant execute on all functions in schema auth to anon, authenticated, service_role;
 
--- The database image creates the schema, the storage service its contents
-create schema storage;
+reset role;
+
+-- Earlier releases created this schema, with or without the storage service
+create schema storage authorization postgres;
 grant usage on schema storage to anon, authenticated, service_role;
-create publication supabase_realtime;
-
-grant usage on schema public to anon, authenticated, service_role;
-alter default privileges in schema public grant all on tables to anon, authenticated, service_role;
-alter default privileges in schema public grant all on functions to anon, authenticated, service_role;
-alter default privileges in schema public grant all on sequences to anon, authenticated, service_role;

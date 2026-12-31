@@ -1,4 +1,5 @@
 -- What the Supabase storage service creates, as far as the migrations use it
+set role postgres;
 create table storage.buckets (
   id text primary key, name text not null, public boolean default false
 );
@@ -13,3 +14,4 @@ create function storage.foldername(name text) returns text[] language sql immuta
   select (string_to_array(name, '/'))[1:array_length(string_to_array(name, '/'), 1) - 1]
 $$;
 grant all on all tables in schema storage to anon, authenticated, service_role;
+reset role;
