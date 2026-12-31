@@ -5,6 +5,11 @@
 -- same file, so it has to work in a cluster that already has the roles.
 
 \set ON_ERROR_STOP on
+
+-- First: the image gave the superuser the password of .env. Without one it
+-- cannot log in over the network, only from inside the database container
+alter role current_user password null;
+
 \getenv pgpass POSTGRES_PASSWORD
 
 -- The roles. anon, authenticated and service_role are what a request of the app
@@ -20,7 +25,8 @@ select 'create role supabase_auth_admin login noinherit' where to_regrole('supab
 -- bypassrls, because the tables of Auth have row level security without policies
 select 'create role postgres login bypassrls' where to_regrole('postgres') is null \gexec
 
-grant anon, authenticated, service_role to authenticator;
+-- Not service_role: the app never takes it for a request
+grant anon, authenticated to authenticator;
 -- For `set role` in psql, for example to check what a role may see
 grant anon, authenticated, service_role to postgres with inherit false, set true;
 
@@ -36,9 +42,6 @@ alter role supabase_auth_admin set log_statement = 'none';
 
 select format('alter role %I password %L', role, :'pgpass')
 from unnest(array['postgres', 'authenticator', 'supabase_auth_admin']) as role \gexec
--- The superuser has the password of .env too, after the start of the image. Without
--- one it cannot log in over the network, only from inside the database container
-select format('alter role %I password null', current_user) \gexec
 
 select format('alter database %I owner to postgres', current_database()) \gexec
 
@@ -68,3 +71,7 @@ set client_min_messages = error;
 create publication supabase_realtime;
 alter publication supabase_realtime owner to postgres;
 reset client_min_messages;
+
+-- The last step. The guard of the db service (guard.sh) starts no database
+-- without this file: a first start that broke off left it half set up
+select format('copy (select 1) to %L', current_setting('data_directory') || '/initialised') \gexec

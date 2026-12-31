@@ -12,6 +12,9 @@ begin
   end loop;
   assert (select count(*) from pg_auth_members m join pg_roles x on x.oid = m.member
     where x.rolname in ('anon', 'authenticated', 'service_role', 'supabase_auth_admin')) = 0, 'no memberships';
+  assert (select string_agg(x.rolname, ',' order by x.rolname) from pg_auth_members m
+    join pg_roles x on x.oid = m.roleid join pg_roles y on y.oid = m.member
+    where y.rolname = 'authenticator') = 'anon,authenticated', 'authenticator takes anon and authenticated only';
   assert not pg_has_role('postgres', 'authenticator', 'member'), 'postgres is not authenticator';
   assert not pg_has_role('postgres', 'anon', 'usage'), 'postgres does not inherit';
   assert (select rolpassword is null from pg_authid where rolname = current_user), 'the superuser has no password';
