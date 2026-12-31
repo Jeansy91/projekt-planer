@@ -125,6 +125,8 @@ test('should_show_two_previous_weeks_when_today_clicked_with_large_zoom', async 
 // -- Shift+Wheel horizontal scroll -------------------------------------------
 
 test('should_scroll_calendar_when_shift_wheel_used', async ({ page }) => {
+  // Mid-year, because the week numbers start again at 1 around New Year
+  await page.clock.setFixedTime(new Date('2026-06-15T12:00:00'));
   await setupProject(page);
 
   const getFirstKW = () => page.evaluate(() => {
@@ -155,6 +157,8 @@ test('should_scroll_calendar_when_shift_wheel_used', async ({ page }) => {
 
 test('should_scroll_calendar_forward_when_shift_wheel_used_on_mac', async ({ page }) => {
   // Arrange: macOS Chrome/Safari swap axes when Shift is held — value arrives in deltaX, deltaY is 0
+  // Mid-year, because the week numbers start again at 1 around New Year
+  await page.clock.setFixedTime(new Date('2026-06-15T12:00:00'));
   await setupProject(page);
 
   const getFirstKW = () => page.evaluate(() => {
