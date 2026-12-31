@@ -53,6 +53,8 @@ The application supports TOTP-based multi-factor authentication (Google Authenti
 | `SUPABASE_SERVICE_ROLE_KEY`           | Supabase Edge Function Secrets (automatic) | Edge Functions only (server-side) | On compromise: Supabase Dashboard → API Settings → Rotate |
 | `SUPABASE_PUBLISHABLE_KEY` (anon key) | .env, env-config.js (public)               | Client + Edge Functions           | Can be rotated — requires redeployment                    |
 | SMTP credentials                      | Supabase Edge Function Secrets             | invite-user Edge Function only    | On SMTP provider rotation                                 |
+| Reminder trigger secret               | Table `push_config` (generated)            | `send-reminders`, app container   | Update the row, the next call uses it                     |
+| VAPID private key                     | Table `push_config` (generated)            | Edge Functions                    | Set `vapid_keys` to NULL; browsers have to subscribe again |
 | `DATABASE_URL`                        | Docker runtime env                         | Docker entrypoint (psql)          | Supabase Dashboard → Database → Reset Password            |
 
 **Critical:** The `SUPABASE_SERVICE_ROLE_KEY` has full database access without RLS restrictions. It must never be embedded in the client build or exposed to the browser.
@@ -70,4 +72,4 @@ The application supports TOTP-based multi-factor authentication (Google Authenti
 | A07 Identification and Authentication Failures | Secured  | TOTP MFA available and recommended; JWT rotation enabled; rate limiting configured in Supabase Auth                                   |
 | A08 Software and Data Integrity Failures       | Secured  | Yarn lockfile in repository; `yarn install --immutable` in CI and Docker; Supabase CLI binary comes from the lockfile                 |
 | A09 Security Logging and Monitoring Failures   | Partial  | Supabase provides auth logs in dashboard; Edge Functions log errors via `console.error`; application-level monitoring not configured  |
-| A10 Server-Side Request Forgery (SSRF)         | Low risk | Edge Functions only make requests to Supabase-owned endpoints and configured SMTP servers; no user-controlled URLs in server requests |
+| A10 Server-Side Request Forgery (SSRF)         | Low risk | Edge Functions call Supabase-owned endpoints and configured SMTP servers. The one URL that comes from users, the push endpoint, is restricted to the known push services by the database and again before sending; redirects are not followed. Reminders contain task titles, so they stop when the login that registered the browser ends (sign-out, password change) |

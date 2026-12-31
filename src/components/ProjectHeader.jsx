@@ -6,6 +6,7 @@ import SaveErrorBanner from './SaveErrorBanner';
 import ThemeToggle from './ThemeToggle';
 import LanguageMenu from './LanguageMenu';
 import AccountMenu from './AccountMenu';
+import NotificationBell from './NotificationBell';
 import { useOutsideClick } from '../hooks/useOutsideClick';
 
 const AVATAR_COLORS = [
@@ -131,7 +132,7 @@ const ProjectHeader = ({
         </div>
 
         {/* Row 2 on <md: Undo/Redo left | actions right — inline on md+ */}
-        <div className="flex flex-1 items-center gap-1.5 w-full md:w-auto">
+        <div className="flex flex-1 items-center gap-1 sm:gap-1.5 w-full md:w-auto">
           {canEdit && (
             <div className="flex gap-0.5">
               <button
@@ -214,6 +215,8 @@ const ProjectHeader = ({
             </div>
           )}
           </div>
+
+          <NotificationBell inHeader />
 
           {onThemeChange && <ThemeToggle theme={theme} onThemeChange={onThemeChange} inHeader />}
 

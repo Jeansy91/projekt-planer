@@ -2,6 +2,7 @@ import { Link } from 'react-router-dom';
 import { Home, Search } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { getWeekNumber } from '../../utils/dateUtils';
+import NotificationBell from '../NotificationBell';
 
 const MODES = ['due', 'project'];
 
@@ -19,7 +20,7 @@ const MyTasksHeader = ({ query, onQueryChange, grouping, onGroupingChange, today
       </div>
       <p className="text-sm text-slate-600 dark:text-slate-400">{date}, {t('calendar.calendarWeek')} {getWeekNumber(today)}</p>
       <div className="flex flex-wrap items-center gap-2 md:ml-auto w-full md:w-auto">
-        <div className="relative flex-1 md:flex-none">
+        <div className="relative flex-1 min-w-40 md:flex-none">
           <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" aria-hidden="true" />
           <input
             type="search"
@@ -45,6 +46,7 @@ const MyTasksHeader = ({ query, onQueryChange, grouping, onGroupingChange, today
             </button>
           ))}
         </div>
+        <NotificationBell />
       </div>
     </header>
   );

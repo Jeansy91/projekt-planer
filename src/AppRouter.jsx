@@ -14,6 +14,7 @@ import App from './App';
 import SettingsPage from './components/settings';
 import MyTasksPage from './components/MyTasksPage';
 import ConvertNotice from './components/ConvertNotice';
+import RemindersProvider from './components/RemindersProvider';
 import { AuthModal } from './components/dialogs';
 
 const AppRouter = () => {
@@ -208,7 +209,7 @@ const AppRouter = () => {
   );
 
   return (
-    <>
+    <RemindersProvider auth={auth} isCloudAvailable={isCloudAvailable} isCloudAvailabilityChecked={isCloudAvailabilityChecked}>
       <Routes>
         <Route path="/" element={homePage} />
         <Route
@@ -281,7 +282,7 @@ const AppRouter = () => {
         onVerifyMfa={verifyMfa}
         onRetryMfaCheck={mfaCheckFailed ? retryMfaCheck : undefined}
       />
-    </>
+    </RemindersProvider>
   );
 };
 

@@ -29,7 +29,7 @@ const LanguageMenu = ({ inHeader = false }) => {
       >
         <Globe size={14} className="text-slate-400 dark:text-slate-500" aria-hidden="true" />
         <span>{currentLang.code.toUpperCase()}</span>
-        <ChevronDown size={inHeader ? 12 : 11} className={`${inHeader ? 'opacity-50' : 'opacity-40'} transition-transform ${isOpen ? 'rotate-180' : ''}`} aria-hidden="true" />
+        <ChevronDown size={inHeader ? 12 : 11} className={`hidden sm:block ${inHeader ? 'opacity-50' : 'opacity-40'} transition-transform ${isOpen ? 'rotate-180' : ''}`} aria-hidden="true" />
       </button>
       {isOpen && (inHeader ? (
         <div data-testid="language-menu" role="listbox" aria-label={t('a11y.languageMenu')} className="absolute right-0 top-full mt-2 bg-white dark:bg-slate-800 border dark:border-slate-700 rounded-xl shadow-xl p-3 z-[100] min-w-[180px] animate-in fade-in zoom-in-95 duration-150 origin-top-right">

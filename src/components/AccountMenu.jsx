@@ -34,7 +34,7 @@ const AccountMenu = ({ name, avatarName = name, avatarUrl, onSettings, onSignOut
           </span>
         )}
         <span className={`text-xs font-medium text-slate-600 dark:text-slate-300 hidden sm:inline${inHeader ? ' max-w-[80px] truncate' : ''}`}>{name}</span>
-        <ChevronDown size={11} className={`text-slate-400 dark:text-slate-500 transition-transform ${isOpen ? 'rotate-180' : ''}`} aria-hidden="true" />
+        <ChevronDown size={11} className={`hidden sm:block text-slate-400 dark:text-slate-500 transition-transform ${isOpen ? 'rotate-180' : ''}`} aria-hidden="true" />
       </button>
       {isOpen && (
         <div role="menu" className={`absolute right-0 top-full bg-white dark:bg-slate-800 border rounded-xl shadow-xl py-2 min-w-[180px] ${inHeader ? 'mt-2 dark:border-slate-700 z-[100] animate-in fade-in zoom-in-95 duration-150 origin-top-right' : 'mt-1 border-slate-200 dark:border-slate-700 z-50'}`}>

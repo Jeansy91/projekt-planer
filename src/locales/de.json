@@ -554,6 +554,30 @@
       "done": "Erledigt"
     }
   },
+  "reminders": {
+    "label_one": "Benachrichtigungen, {{count}} anstehender Termin",
+    "label_other": "Benachrichtigungen, {{count}} anstehende Termine",
+    "title": "Anstehende Termine",
+    "empty": "Nichts überfällig und nichts fällig bis morgen.",
+    "loadError": "Nicht alle Termine konnten geladen werden.",
+    "showAll": "Alle anzeigen",
+    "groups": {
+      "today": "Heute",
+      "tomorrow": "Morgen",
+      "overdue": "Überfällig"
+    },
+    "settings": {
+      "title": "Benachrichtigungen",
+      "bell": "Glocke anzeigen",
+      "bellDescription": "Zeigt in diesem Browser überfällige sowie heute und morgen fällige Aufgaben und Todos.",
+      "push": "Push auf diesem Gerät",
+      "pushDescription": "Einmal täglich morgens ab 8:00 Uhr, nur zu Cloud-Projekten und persönlichen Aufgaben deines Kontos. Jedes Gerät wird einzeln eingeschaltet.",
+      "unsupported": "Push ist in diesem Browser nicht verfügbar.",
+      "needsInstall": "Auf iPhone und iPad: Teilen → Zum Home-Bildschirm, dann von dort öffnen und hier einschalten.",
+      "denied": "Benachrichtigungen sind blockiert. Erlaube sie in den Browsereinstellungen.",
+      "error": "Push konnte nicht eingeschaltet werden. Bitte versuche es erneut."
+    }
+  },
   "myTasks": {
     "title": "Meine Aufgaben",
     "personal": "Persönlich",

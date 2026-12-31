@@ -6,6 +6,7 @@ import { NewProjectDialog, DeleteConfirmDialog } from './dialogs';
 import ThemeToggle from './ThemeToggle';
 import LanguageMenu from './LanguageMenu';
 import AccountMenu from './AccountMenu';
+import NotificationBell from './NotificationBell';
 import LicenseNotice from './LicenseNotice';
 import { loadProjectList, deleteProjectFromLS } from '../data/localStorage';
 import { dateLocale } from '../utils/dateUtils';
@@ -112,6 +113,7 @@ const Dashboard = ({
             <span className="text-base font-bold text-slate-800 dark:text-slate-200">Projekt-Planer</span>
           </div>
           <div className="flex items-center gap-2">
+            <NotificationBell />
             {onThemeChange && <ThemeToggle theme={theme} onThemeChange={onThemeChange} />}
             <LanguageMenu />
             <AccountMenu

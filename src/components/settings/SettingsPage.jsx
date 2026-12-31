@@ -4,8 +4,10 @@ import { ArrowLeft } from 'lucide-react';
 import ThemeToggle from '../ThemeToggle';
 import LanguageMenu from '../LanguageMenu';
 import AccountMenu from '../AccountMenu';
+import NotificationBell from '../NotificationBell';
 import AccountSection from './AccountSection';
 
+import NotificationsSection from './NotificationsSection';
 import SecuritySection from './SecuritySection';
 
 const SettingsPage = ({
@@ -49,7 +51,8 @@ const SettingsPage = ({
           </div>
 
           {/* Right: Theme toggle, Language, Account */}
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1 sm:gap-2">
+            <NotificationBell />
             <ThemeToggle theme={theme} onThemeChange={onThemeChange} />
             <LanguageMenu />
             <AccountMenu
@@ -69,6 +72,7 @@ const SettingsPage = ({
           onUploadAvatar={onUploadAvatar}
           onRemoveAvatar={onRemoveAvatar}
         />
+        <NotificationsSection />
         <SecuritySection
           user={user}
           onUpdateEmail={onUpdateEmail}

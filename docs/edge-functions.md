@@ -4,6 +4,8 @@ The Supabase Edge Functions in `supabase/functions/`: purpose, endpoint, authent
 
 **Common pattern:** All functions accept `OPTIONS` preflight requests for CORS and respond with `Content-Type: application/json`. All protected operations first validate the Bearer token via `supabaseClient.auth.getUser()`.
 
+`send-reminders` is the exception: no user calls it, it checks its own secret.
+
 ## Shared Modules (\_shared)
 
 ### cors.ts
@@ -149,3 +151,35 @@ yarn supabase secrets set SMTP_HOSTNAME=smtp.example.com SMTP_PORT=465 \
 ```
 
 The functions validate the JWT themselves, hence `--no-verify-jwt`. The container entrypoint deploys them the same way when `SUPABASE_ACCESS_TOKEN` and `SUPABASE_PROJECT_REF` are set. In the local stack, `yarn supabase start` serves them automatically.
+
+## Push reminders
+
+Once a day each subscribed device gets one Web Push notification about the tasks and todos that are due today or tomorrow or overdue ([ADR-0008](adr/0008-push-reminders-from-the-app-container.md)).
+
+`_shared/webPush.ts` encrypts the message (RFC 8291, `aes128gcm`) and signs the VAPID token (RFC 8292) with WebCrypto. It sends to the known push services only (FCM, Mozilla, Apple, Windows). `_shared/vapid.ts` reads the VAPID key pair from `push_config` and generates it on first use.
+
+### push-public-key
+
+`POST /functions/v1/push-public-key`, with the Bearer token of a signed-in user.
+
+Returns `{ "publicKey": "<base64url P-256 point>" }`, the application server key for `pushManager.subscribe()`. The browser then stores its subscription with the RPC `save_push_subscription`, on every page load. The subscription belongs to that login: after sign-out or a password change it gets no reminders until it is saved again.
+
+### send-reminders
+
+`POST /functions/v1/send-reminders`, with the header `x-reminder-secret` set to `push_config.trigger_secret`. JWT verification is off for this function.
+
+One call handles the devices whose local time is between 8:00 and 19:59, which have not had their reminder that day and whose login still exists, so it has to be called several times a day. The app container does this every 15 minutes. A call claims devices for 10 minutes and marks them as done only after delivery, so what fails or is left over after 60 seconds is retried by a later call.
+
+A device gets no message when nothing is due today or tomorrow and no item was due yesterday. A message lists up to three items and looks like this, in the language of the device:
+
+```json
+{ "title": "2 Termine stehen an, 3 überfällig", "body": "Heute: Angebot schreiben (Projekt X)\nMorgen: ...\nÜberfällig: ...\nund 2 weitere", "url": "/tasks" }
+```
+
+The response counts the devices: `{ "sent": 1, "skipped": 0, "removed": 0, "failed": 0 }`. Subscriptions the push service reports as gone (404, 410) are removed. Permanent failures (other 4xx apart from 408 and 429, an unusable subscription key) are counted, and the subscription is removed after 20 in a row.
+
+| Status | Meaning |
+|---|---|
+| 401 | Missing, malformed or wrong `x-reminder-secret` |
+| 405 | Not a POST request |
+| 500 | Database not reachable or migration missing |
