@@ -5,9 +5,9 @@
 #   docker compose -f docker-compose.self-hosted.yml up -d
 #
 # Only the Supabase services Projekt-Planer uses are included: Postgres, Auth,
-# PostgREST, Realtime and Storage. The app container serves the app and the
-# Supabase API on the same URL and port, runs the account functions and sends
-# the reminders.
+# PostgREST and Realtime. The app container serves the app and the Supabase API
+# on the same URL and port, runs the account functions, stores the profile
+# pictures and sends the reminders.
 # Service definitions and the files in docker/supabase/ follow the official
 # Supabase Docker setup (Apache-2.0), see docker/supabase/README.md.
 # Full guide: docs/deployment.md#self-hosted-supabase
@@ -23,11 +23,8 @@ services:
     depends_on:
       db:
         condition: service_healthy
-      # The migrations reference auth.users and storage.buckets, which these
-      # services create on their first start
+      # The migrations reference auth.users, which Auth creates on its first start
       auth:
-        condition: service_healthy
-      storage:
         condition: service_healthy
     healthcheck:
       # The body is checked because an image older than the server answers every
@@ -45,7 +42,6 @@ services:
       AUTH_UPSTREAM: http://auth:9999
       REST_UPSTREAM: http://rest:3000
       REALTIME_UPSTREAM: http://realtime-dev.supabase-realtime:4000
-      STORAGE_UPSTREAM: http://storage:5000
       ANON_KEY: ${ANON_KEY}
       SERVICE_ROLE_KEY: ${SERVICE_ROLE_KEY}
       # Invitation mails and the links in them and in the reminders
@@ -55,6 +51,11 @@ services:
       SMTP_PASSWORD: ${SMTP_PASSWORD}
       SMTP_FROM: ${SMTP_FROM}
       PROJEKT_PLANER_URL: ${PROJEKT_PLANER_URL}
+      AVATARS_DIR: /avatars
+    volumes:
+      # Profile pictures. AVATARS_DIR in .env can name a folder of its own on
+      # the host instead, as an absolute path or starting with ./
+      - ${AVATARS_DIR:-avatars}:/avatars
 
   db:
     image: supabase/postgres:17.12.0.002
@@ -200,35 +201,8 @@ services:
     entrypoint: ["/bin/sh", "/docker-entrypoint.sh"]
     command: ["/app/bin/server"]
 
-  storage:
-    image: supabase/storage-api:v1.98.7
-    restart: unless-stopped
-    depends_on:
-      db:
-        condition: service_healthy
-    healthcheck:
-      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://storage:5000/status"]
-      timeout: 5s
-      interval: 5s
-      retries: 3
-      start_period: 10s
-    environment:
-      ANON_KEY: ${ANON_KEY}
-      SERVICE_KEY: ${SERVICE_ROLE_KEY}
-      AUTH_JWT_SECRET: ${JWT_SECRET}
-      DATABASE_URL: postgres://supabase_storage_admin:${POSTGRES_PASSWORD}@db:5432/postgres
-      STORAGE_PUBLIC_URL: ${SUPABASE_PUBLIC_URL:-${PROJEKT_PLANER_URL}}
-      FILE_SIZE_LIMIT: 52428800
-      STORAGE_BACKEND: file
-      FILE_STORAGE_BACKEND_PATH: /var/lib/storage
-      GLOBAL_S3_BUCKET: stub
-      TENANT_ID: stub
-      REGION: stub
-      ENABLE_IMAGE_TRANSFORMATION: "false"
-    volumes:
-      - storage-data:/var/lib/storage
-
 volumes:
   db-data:
   db-config:
   storage-data:
+  avatars:

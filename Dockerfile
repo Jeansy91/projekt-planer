@@ -28,6 +28,8 @@ COPY server server
 COPY supabase/migrations /migrations/
 # Served for self-hosted Supabase Auth (GOTRUE_MAILER_TEMPLATES_*)
 COPY supabase/email-templates public/email-templates/
+# Profile pictures; a new volume takes over the owner of the folder
+RUN mkdir /avatars && chown node:node /avatars
 COPY --chmod=755 docker/entrypoint.sh /docker-entrypoint.sh
 EXPOSE 80
 ENTRYPOINT ["/docker-entrypoint.sh"]

@@ -1,7 +1,6 @@
 // Helpers for the tests of the functions, not part of the image
 import { vi } from 'vitest';
 import { createAuth } from '../gotrue.js';
-import { createStorage } from '../storage.js';
 import { SANDBOX_CSP, SECURITY_HEADERS } from '../responses.js';
 import { createFunctions } from './index.js';
 
@@ -14,7 +13,6 @@ export const FACTOR = '33333333-3333-4333-8333-333333333333';
 export const PROJECT = '44444444-4444-4444-8444-444444444444';
 
 export const AUTH_URL = 'http://auth:9999';
-export const STORAGE_URL = 'http://storage:5000';
 
 export const json = (body, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
@@ -22,7 +20,7 @@ export const json = (body, status = 200) =>
 export const factorsPath = `/admin/users/${ME}/factors`;
 
 /**
- * Replaces fetch with Auth and storage. `routes` maps "METHOD /path" to a
+ * Replaces fetch with Auth. `routes` maps "METHOD /path" to a
  * function returning the response; what reaches the services is recorded.
  */
 export const stubServices = (routes) => {
@@ -42,9 +40,9 @@ export const stubServices = (routes) => {
   return calls;
 };
 
-export const createApp = ({ db, smtp = {}, appUrl } = {}) => createFunctions({
+export const createApp = ({ db, avatars, smtp = {}, appUrl } = {}) => createFunctions({
   auth: createAuth({ url: new URL(AUTH_URL), serviceRoleKey: 'svc' }),
-  storage: createStorage({ url: new URL(STORAGE_URL), serviceRoleKey: 'svc' }),
+  avatars,
   db,
   smtp,
   appUrl,

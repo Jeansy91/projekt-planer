@@ -339,6 +339,8 @@
       "avatar": "Profilbild",
       "uploadAvatar": "Bild hochladen",
       "removeAvatar": "Bild entfernen",
+      "avatarUnsupportedType": "Dieses Dateiformat wird nicht unterstützt. Erlaubt sind PNG, JPEG, GIF, WebP, AVIF und SVG.",
+      "avatarTooLarge": "Das Bild ist größer als 10 MB.",
       "save": "Speichern",
       "saved": "Gespeichert!"
     },

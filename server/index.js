@@ -1,3 +1,4 @@
+import { createAvatarStore } from './avatars/store.js';
 import { readConfig } from './config.js';
 import { createDatabase } from './db.js';
 import { schedule } from './reminders/schedule.js';
@@ -25,7 +26,9 @@ try {
 }
 
 const db = config.gateway && createDatabase(config.gateway.databaseUrl);
-const server = createServer(config, db);
+const avatars = config.gateway?.avatarsDir ? createAvatarStore(config.gateway.avatarsDir) : null;
+avatars?.clearTemp();
+const server = createServer(config, db, avatars);
 // Longer than the idle time of common reverse proxies, so they do not reuse a closed connection
 server.keepAliveTimeout = 75_000;
 server.listen(config.port, () => {

@@ -3,6 +3,12 @@ import { useTranslation } from 'react-i18next';
 import { Camera, Check } from 'lucide-react';
 import { getInitials, safeAvatarUrl } from '../../utils/avatarUtils';
 
+// Other failures of an upload show nothing
+const AVATAR_ERRORS = {
+  unsupported_type: 'settings.account.avatarUnsupportedType',
+  file_too_large: 'settings.account.avatarTooLarge',
+};
+
 const AccountSection = ({ user, profile, onUpdateProfile, onUploadAvatar, onRemoveAvatar }) => {
   const { t } = useTranslation();
   const fileInputRef = useRef(null);
@@ -10,6 +16,7 @@ const AccountSection = ({ user, profile, onUpdateProfile, onUploadAvatar, onRemo
   const [displayName, setDisplayName] = useState(profile?.display_name || '');
   const [nameSaved, setNameSaved] = useState(false);
   const [avatarUploading, setAvatarUploading] = useState(false);
+  const [avatarError, setAvatarError] = useState(null);
 
   useEffect(() => {
     if (profile?.display_name) setDisplayName(profile.display_name);
@@ -26,7 +33,9 @@ const AccountSection = ({ user, profile, onUpdateProfile, onUploadAvatar, onRemo
     const file = e.target.files?.[0];
     if (!file) return;
     setAvatarUploading(true);
-    await onUploadAvatar(file);
+    setAvatarError(null);
+    const result = await onUploadAvatar(file);
+    setAvatarError(AVATAR_ERRORS[result?.error] ?? null);
     setAvatarUploading(false);
   }, [onUploadAvatar]);
 
@@ -77,6 +86,7 @@ const AccountSection = ({ user, profile, onUpdateProfile, onUploadAvatar, onRemo
               </button>
             )}
           </div>
+          {avatarError && <p role="alert" className="text-xs text-red-600 dark:text-red-400">{t(avatarError)}</p>}
         </div>
       </div>
 

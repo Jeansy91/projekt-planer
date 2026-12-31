@@ -8,7 +8,6 @@ PG_BIN=${PG_BIN:-/usr/lib/postgresql/16/bin}
 PSQL=${PSQL:-psql}
 TMP=$(mktemp -d)
 PORT=$(( 20000 + $$ % 20000 ))
-DB=app_test
 
 if [ "$(id -u)" = "0" ]; then
   RUN="su postgres -s /bin/sh -c"
@@ -31,18 +30,26 @@ pgrun "$PG_BIN/pg_ctl -D '$TMP/data' -w -l '$TMP/log' -o \"-p $PORT -k $TMP -c l
 
 # files must be readable by the postgres user (psql runs as that user)
 P="$PSQL -h $TMP -p $PORT -U postgres -v ON_ERROR_STOP=1 -X -q"
-pgrun "$P -d postgres -c 'create database $DB'"
-pgrun "$P -d $DB -f '$ROOT/supabase/tests/supabase_stub.sql'" >/dev/null
-
-for f in "$ROOT"/supabase/migrations/*.sql; do
-  case " ${SKIP_MIGRATIONS:-} " in *" $(basename "$f") "*) echo "skip $(basename "$f")"; continue;; esac
-  pgrun "$P -d $DB -f '$f'" >/dev/null || { echo "migration failed: $f" >&2; exit 1; }
-done
-echo "migrations applied"
-
+# Once as on a fresh installation, without the Supabase storage service, and once
+# as on an existing one that had it
 status=0
-for f in "$ROOT"/supabase/tests/*_test.sql; do
-  echo "== $(basename "$f")"
-  pgrun "$P -d $DB -f '$f'" 2>&1 || status=1
+for DB in app_test app_test_storage; do
+  echo "#### $DB"
+  pgrun "$P -d postgres -c 'create database $DB'"
+  pgrun "$P -d $DB -f '$ROOT/supabase/tests/supabase_stub.sql'" >/dev/null
+  if [ "$DB" = app_test_storage ]; then
+    pgrun "$P -d $DB -f '$ROOT/supabase/tests/supabase_stub_storage.sql'" >/dev/null
+  fi
+
+  for f in "$ROOT"/supabase/migrations/*.sql; do
+    case " ${SKIP_MIGRATIONS:-} " in *" $(basename "$f") "*) echo "skip $(basename "$f")"; continue;; esac
+    pgrun "$P -d $DB -f '$f'" >/dev/null || { echo "migration failed: $f" >&2; exit 1; }
+  done
+  echo "migrations applied"
+
+  for f in "$ROOT"/supabase/tests/*_test.sql; do
+    echo "== $(basename "$f")"
+    pgrun "$P -d $DB -f '$f'" 2>&1 || status=1
+  done
 done
 exit $status

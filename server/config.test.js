@@ -7,7 +7,6 @@ const upstreams = {
   AUTH_UPSTREAM: 'http://auth:9999',
   REST_UPSTREAM: 'http://rest:3000',
   REALTIME_UPSTREAM: 'http://realtime:4000',
-  STORAGE_UPSTREAM: 'http://storage:5000',
 };
 const keys = { ANON_KEY: 'eyJ.a.b', SERVICE_ROLE_KEY: 'eyJ.c.d' };
 const complete = { ...upstreams, ...keys, DATABASE_URL: 'postgresql://db' };
@@ -29,7 +28,7 @@ describe('config', () => {
 
   it('names the missing upstream variables', () => {
     expect(() => readConfig({ AUTH_UPSTREAM: 'http://auth:9999', REST_UPSTREAM: 'http://rest:3000', ...keys }))
-      .toThrow('Missing REALTIME_UPSTREAM, STORAGE_UPSTREAM');
+      .toThrow('Missing REALTIME_UPSTREAM');
   });
 
   it('rejects an upstream that is not plain HTTP', () => {
@@ -40,10 +39,15 @@ describe('config', () => {
     expect(() => readConfig({ ...upstreams, ...keys })).toThrow('DATABASE_URL is not set');
   });
 
-  it('ignores the upstream of the removed edge runtime', () => {
-    expect(readConfig({ FUNCTIONS_UPSTREAM: 'http://functions:9000' }).gateway).toBeNull();
-    expect(Object.keys(readConfig({ ...complete, FUNCTIONS_UPSTREAM: 'x' }).gateway.upstreams))
-      .toEqual(['auth', 'rest', 'realtime', 'storage']);
+  it.each(['FUNCTIONS_UPSTREAM', 'STORAGE_UPSTREAM'])('ignores %s of a removed service', (name) => {
+    expect(readConfig({ [name]: 'http://gone:9000' }).gateway).toBeNull();
+    expect(Object.keys(readConfig({ ...complete, [name]: 'x' }).gateway.upstreams))
+      .toEqual(['auth', 'rest', 'realtime']);
+  });
+
+  it('reads the folder of the profile pictures', () => {
+    expect(readConfig(complete).gateway.avatarsDir).toBeNull();
+    expect(readConfig({ ...complete, AVATARS_DIR: '/avatars' }).gateway.avatarsDir).toBe('/avatars');
   });
 
   it('reads the mail settings and the URL of the app', () => {

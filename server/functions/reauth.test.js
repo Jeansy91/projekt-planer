@@ -28,8 +28,6 @@ beforeEach(() => {
     'POST /token': route(({ body }) => `signIn ${body.email} ${body.password}`, () => signIn()),
     [`PUT /admin/users/${ME}`]: route('updateUser', () => json({})),
     [`DELETE /admin/users/${ME}`]: route('deleteUser', () => json({})),
-    'POST /object/list/avatars': route('listAvatars', () => json([{ name: 'a.png' }])),
-    'DELETE /object/avatars': route('removeAvatars', () => json([])),
   });
 });
 
@@ -37,13 +35,14 @@ afterEach(() => vi.unstubAllGlobals());
 
 const verified = () => json([{ factor_type: 'totp', status: 'verified' }]);
 const db = { query: async () => { log.push('updateProfile'); return []; } };
+const avatars = { remove: async () => { log.push('removeAvatar'); } };
 
 describe.each([
   ['change-email', { newEmail: 'new@x.de', password: 'pw' }, ['updateUser', 'updateProfile']],
   ['change-password', { oldPassword: 'pw', newPassword: 'next' }, ['updateUser']],
-  ['delete-account', { password: 'pw' }, ['listAvatars', 'removeAvatars', 'deleteUser']],
+  ['delete-account', { password: 'pw' }, ['deleteUser', 'removeAvatar']],
 ])('%s: checks before writing', (name, body, writes) => {
-  const call = async ({ method = 'POST', auth = `Bearer ${jwt('aal1')}` } = {}) => seen(await post(createApp({ db }), name, {
+  const call = async ({ method = 'POST', auth = `Bearer ${jwt('aal1')}` } = {}) => seen(await post(createApp({ db, avatars }), name, {
     method, auth, body: method === 'POST' ? JSON.stringify(body) : undefined,
   }));
   const checked = ['getUser', 'factors', 'signIn me@x.de pw'];

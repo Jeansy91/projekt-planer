@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { supabase, isSupabaseConfigured } from '../data/supabase';
 import { invokeFunction } from '../data/invokeFunction';
+import { removeAvatarFile, uploadAvatarFile } from '../data/avatars';
 import { isEndedSession, markSessionEnded } from '../data/endedSession';
 
 // How long the UI waits for a sign-out. Offline, auth-js retries an expired token for about 30 s.
@@ -345,30 +346,15 @@ export const useAuth = () => {
 
   const uploadAvatar = useCallback(async (file) => {
     if (!supabase || !user) return { error: 'not_configured' };
-    const ext = file.name.split('.').pop();
-    const path = `${user.id}/avatar.${ext}`;
-    // Remove old avatar files first
-    const { data: existing } = await supabase.storage.from('avatars').list(user.id);
-    if (existing?.length) {
-      await supabase.storage.from('avatars').remove(existing.map(f => `${user.id}/${f.name}`));
-    }
-    const { error: uploadError } = await supabase.storage.from('avatars').upload(path, file, { upsert: true });
-    if (uploadError) return { error: uploadError.message };
-    const { data: { publicUrl } } = supabase.storage.from('avatars').getPublicUrl(path);
-    const avatarUrl = `${publicUrl}?t=${Date.now()}`;
-    await supabase.from('profiles').update({ avatar_url: avatarUrl }).eq('id', user.id);
-    setProfile(prev => prev ? { ...prev, avatar_url: avatarUrl } : prev);
-    return { error: null, url: avatarUrl };
+    const result = await uploadAvatarFile(file);
+    if (!result.error) setProfile(prev => prev ? { ...prev, avatar_url: result.url } : prev);
+    return result;
   }, [user]);
 
   const removeAvatar = useCallback(async () => {
     if (!supabase || !user) return;
-    const { data: existing } = await supabase.storage.from('avatars').list(user.id);
-    if (existing?.length) {
-      await supabase.storage.from('avatars').remove(existing.map(f => `${user.id}/${f.name}`));
-    }
-    await supabase.from('profiles').update({ avatar_url: null }).eq('id', user.id);
-    setProfile(prev => prev ? { ...prev, avatar_url: null } : prev);
+    const { error } = await removeAvatarFile();
+    if (!error) setProfile(prev => prev ? { ...prev, avatar_url: null } : prev);
   }, [user]);
 
   const deleteAccount = useCallback(async (password) => {
