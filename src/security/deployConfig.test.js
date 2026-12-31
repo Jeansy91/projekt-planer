@@ -1,36 +1,29 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
+import { readConfig } from '../../server/config.js';
+import { SECURITY_HEADERS } from '../../server/responses.js';
 
 const read = (p) => readFileSync(new URL(`../../${p}`, import.meta.url), 'utf8');
 
-describe('nginx security headers (CF-1)', () => {
-  const nginx = read('docker/nginx.conf');
-  const headers = read('docker/security-headers.conf');
-  const dockerfile = read('Dockerfile');
-
-  it('hides the server version', () => {
-    expect(nginx).toMatch(/^server_tokens off;/m);
+describe('server security headers (CF-1)', () => {
+  it('sets anti-clickjacking and hardening headers', () => {
+    expect(SECURITY_HEADERS).toEqual({
+      'x-frame-options': 'DENY',
+      'content-security-policy': "frame-ancestors 'none'",
+      'x-content-type-options': 'nosniff',
+      'referrer-policy': 'strict-origin-when-cross-origin',
+    });
   });
 
-  it('sets anti-clickjacking and hardening headers with always', () => {
-    expect(headers).toMatch(/add_header X-Frame-Options "DENY" always;/);
-    expect(headers).toMatch(/add_header Content-Security-Policy "frame-ancestors 'none'" always;/);
-    expect(headers).toMatch(/add_header X-Content-Type-Options "nosniff" always;/);
-    expect(headers).toMatch(/add_header Referrer-Policy "strict-origin-when-cross-origin" always;/);
-  });
-
-  it('includes the headers in the server block and every location with add_header', () => {
-    const includePath = '/etc/nginx/snippets/security-headers.conf';
-    // server level + location = /env-config.js
-    expect(nginx.split(`include ${includePath};`).length - 1).toBe(2);
-    expect(nginx).toMatch(/location = \/env-config\.js \{[^}]*add_header Cache-Control "no-store" always;[^}]*include \/etc\/nginx\/snippets\/security-headers\.conf;[^}]*\}/);
-    expect(dockerfile).toContain(`COPY docker/security-headers.conf ${includePath}`);
+  it('serves the image with this server', () => {
+    expect(read('Dockerfile')).toMatch(/^COPY server server$/m);
+    expect(read('docker/entrypoint.sh')).toMatch(/^exec node \/app\/server\/index\.js$/m);
   });
 });
 
 describe('entrypoint migrations (CF-3)', () => {
-  // Static check: nginx/psql paths in entrypoint.sh are hardcoded, so a
+  // Static check: psql paths in entrypoint.sh are hardcoded, so a
   // behavioural test would need a refactor and a running Postgres.
   const script = read('docker/entrypoint.sh');
   const psqlCalls = script
@@ -56,7 +49,7 @@ describe('entrypoint migrations (CF-3)', () => {
 
 describe('entrypoint reminder trigger', () => {
   const script = read('docker/entrypoint.sh');
-  const block = script.slice(script.indexOf('functions_url='), script.indexOf('exec nginx'));
+  const block = script.slice(script.indexOf('functions_url='), script.indexOf('exec node'));
   // Stubs for the three commands of the loop; it ends at the third sleep
   const run = (env, { psql = 'echo s3cret', curl = 'true' } = {}) => spawnSync('sh', ['-c', `
     set -e
@@ -75,8 +68,8 @@ describe('entrypoint reminder trigger', () => {
   });
 
   it('prefers the internal URL', () => {
-    expect(run({ ...env, SUPABASE_INTERNAL_URL: 'http://gateway:8000' })).toContain(' http://gateway:8000/functions/v1/send-reminders ');
-    expect(read('docker-compose.self-hosted.yml')).toContain('SUPABASE_INTERNAL_URL: http://gateway:8000');
+    expect(run({ ...env, SUPABASE_INTERNAL_URL: 'http://localhost' })).toContain(' http://localhost/functions/v1/send-reminders ');
+    expect(read('docker-compose.self-hosted.yml')).toContain('SUPABASE_INTERNAL_URL: http://localhost');
   });
 
   it('keeps running after a failure and does not log the secret', () => {
@@ -92,29 +85,21 @@ describe('entrypoint reminder trigger', () => {
   });
 });
 
-describe('kong placeholder secret guard (CF-4)', () => {
-  // Run only the guard block of the entrypoint (up to the first top-level "done").
-  const script = read('docker/supabase/kong-entrypoint.sh');
-  const guard = script.slice(0, script.indexOf('\ndone\n') + 6);
-  const run = (env) =>
-    spawnSync('sh', ['-c', `${guard}\necho passed`], { env: { PATH: process.env.PATH, ...env }, encoding: 'utf8' });
+describe('self-hosted placeholder secret guard (CF-4)', () => {
+  const compose = read('docker-compose.self-hosted.yml');
 
-  it('refuses placeholder or empty keys', () => {
-    for (const env of [
-      { SUPABASE_ANON_KEY: 'change-me', SUPABASE_SERVICE_KEY: 'x' },
-      { SUPABASE_ANON_KEY: 'x', SUPABASE_SERVICE_KEY: 'change-me' },
-      { SUPABASE_ANON_KEY: 'x' },
-    ]) {
-      const r = run(env);
-      expect(r.status).toBe(1);
-      expect(r.stdout).not.toContain('passed');
+  // The guard of the server (server/config.js) only applies with all of these set
+  it('gives the server every upstream and both keys', () => {
+    for (const name of ['AUTH', 'REST', 'REALTIME', 'STORAGE', 'FUNCTIONS']) {
+      expect(compose).toContain(`${name}_UPSTREAM: http://`);
     }
+    expect(compose).toContain('ANON_KEY: ${ANON_KEY}\n      SERVICE_ROLE_KEY: ${SERVICE_ROLE_KEY}');
   });
 
-  it('starts with generated keys', () => {
-    const r = run({ SUPABASE_ANON_KEY: 'eyJ.a.b', SUPABASE_SERVICE_KEY: 'eyJ.c.d' });
-    expect(r.status).toBe(0);
-    expect(r.stdout).toContain('passed');
+  it('refuses the placeholders of the example file', () => {
+    const example = Object.fromEntries(read('.env.self-hosted.example').match(/^[A-Z_]+=.*$/gm).map((line) => line.split('=')));
+    const upstreams = Object.fromEntries([...compose.matchAll(/([A-Z]+_UPSTREAM): (\S+)/g)].map(([, name, url]) => [name, url]));
+    expect(() => readConfig({ ...upstreams, ...example })).toThrow('ANON_KEY is empty or still the placeholder');
   });
 });
 

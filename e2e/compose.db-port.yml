@@ -1,0 +1,6 @@
+# For the E2E tests against docker-compose.self-hosted.yml: push-reminders.spec.js
+# queries the database directly
+services:
+  db:
+    ports:
+      - "127.0.0.1:54322:5432"

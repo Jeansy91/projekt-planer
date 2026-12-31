@@ -12,6 +12,8 @@ docs
 scripts
 supabase/.temp
 supabase/.branches
+server/**/*.test.js
+server/testServers.js
 *.md
 .env
 .env.*

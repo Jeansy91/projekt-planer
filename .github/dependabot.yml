@@ -2,7 +2,7 @@
 # self-hosted Supabase images and the GitHub Actions up to date. Patch and
 # minor updates are merged automatically once CI is green (see
 # .github/workflows/build-image.yml, job "automerge"), except the Supabase
-# images, which CI does not test.
+# images, which need a comparison with docker/supabase/.
 version: 2
 updates:
   - package-ecosystem: npm

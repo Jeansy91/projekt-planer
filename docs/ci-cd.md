@@ -34,12 +34,13 @@ The image is tagged with `latest`, the commit SHA and the version without the `v
 
 ## E2E
 
-`e2e.yml` has two jobs:
+`e2e.yml` has three jobs:
 
 - **local**: `yarn test:e2e` against the dev server. No Supabase.
 - **cloud**: starts a local Supabase with `yarn supabase start -x studio,imgproxy` (migrations applied, analytics off), passes its URL and publishable key to the dev server and runs `yarn test:e2e:cloud`. The job summary reports the start time and the memory and CPU use of every Supabase container.
+- **self-hosted**: builds the image, creates `.env` with `scripts/generate-supabase-secrets.sh`, starts `docker-compose.self-hosted.yml` and runs `yarn test:e2e:cloud` against it.
 
-On failure, both jobs upload `test-results/`, and the cloud job prints the logs of the Supabase containers.
+On failure, all jobs upload `test-results/`, and the cloud and self-hosted jobs print the logs of their containers.
 
 ## Dependencies
 

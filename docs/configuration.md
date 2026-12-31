@@ -13,7 +13,7 @@ Without these two values the app runs with local projects only.
 
 In development, Vite reads them from `.env` or the shell. Vite exposes every variable with the prefix `VITE_` or `SUPABASE_` to the browser (`envPrefix` in `vite.config.js`), so keep secrets out of the environment you run `yarn dev` or `yarn build` in.
 
-In the Docker image, `docker/entrypoint.sh` writes them to `env-config.js` at container start. The image itself contains no environment-specific values.
+In the Docker image, the server (`server/`) puts them into `env-config.js`. The image itself contains no environment-specific values.
 
 ## Container start
 
@@ -34,6 +34,14 @@ These variables are read only by `docker/entrypoint.sh`. Leave a variable empty 
 |---|---|---|
 | `PROJEKT_PLANER_VERSION` | `latest` | Image tag of `ghcr.io/jeansy91/projekt-planer` |
 | `PROJEKT_PLANER_PORT` | `8080` | Host port of the app |
+
+The server in the image also reads these variables, which `docker-compose.self-hosted.yml` sets. Set all five upstreams or none; without them the server only serves the app.
+
+| Variable | Effect |
+|---|---|
+| `AUTH_UPSTREAM`, `REST_UPSTREAM`, `REALTIME_UPSTREAM`, `STORAGE_UPSTREAM`, `FUNCTIONS_UPSTREAM` | `http://` address of the Supabase service that the server forwards to |
+| `ANON_KEY`, `SERVICE_ROLE_KEY` | The API keys the server accepts. Required with the upstreams; `change-me` is refused |
+| `PORT`, `WEB_ROOT` | Port and folder of the app, for tests. Default `80` and `public/` next to `server/` |
 
 `docker-compose.self-hosted.yml` reads its own set of variables, described in [`.env.self-hosted.example`](../.env.self-hosted.example) and in [Deployment](deployment.md#self-hosted-supabase).
 

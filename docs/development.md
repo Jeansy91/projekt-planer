@@ -52,7 +52,7 @@ Then set `SUPABASE_PROJECT_URL` and `SUPABASE_PUBLISHABLE_KEY` in `.env` to the 
 | Command | What it runs |
 |---|---|
 | `yarn lint` | ESLint, warnings do not fail |
-| `yarn test` | Unit tests (Vitest), files `src/**/*.test.js(x)` |
+| `yarn test` | Unit tests (Vitest), files `src/**/*.test.js(x)`, `server/*.test.js` and `supabase/functions/**/*.test.ts` |
 | `yarn test:e2e` | Playwright project `local`: local projects, no Supabase needed |
 | `yarn test:e2e:cloud` | Playwright project `cloud`: registration, login, sharing and realtime, needs a local Supabase |
 | `yarn test:e2e:headed` | Like `test:e2e`, with a visible browser |
@@ -60,6 +60,8 @@ Then set `SUPABASE_PROJECT_URL` and `SUPABASE_PUBLISHABLE_KEY` in `.env` to the 
 The E2E tests expect the dev server on `http://localhost:5173` (override with `BASE_URL`). Install the browser once with `yarn playwright install --with-deps chromium`.
 
 For the cloud tests, start the local Supabase, put its values into `.env` as described above, start `yarn dev`, then run `yarn test:e2e:cloud`. Each test registers fresh users with random addresses, so the tests do not depend on each other or on old data.
+
+The CI job `self-hosted` runs the same cloud tests against the built image in `docker-compose.self-hosted.yml`, see `.github/workflows/e2e.yml`. `e2e/compose.db-port.yml` publishes the database port for it.
 
 ### Conventions
 

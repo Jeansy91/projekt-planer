@@ -111,8 +111,8 @@ jobs:
           VERSION: ${{ steps.version.outputs.version }}
         run: npm pkg set version="${VERSION#v}"
 
-      # No build-args for Supabase: docker/entrypoint.sh writes env-config.js at
-      # runtime from the container environment.
+      # No build-args for Supabase: the server generates env-config.js at runtime
+      # from the container environment.
       - name: Build image
         uses: docker/build-push-action@v7
         with:
@@ -243,8 +243,8 @@ jobs:
         uses: dependabot/fetch-metadata@v3
 
       - name: Merge patch and minor updates
-        # The self-hosted Supabase stack is not covered by CI, so its image
-        # updates always wait for a manual review
+        # Updates of the self-hosted Supabase images always wait for a manual
+        # review: docker/supabase/ has to be compared with the official setup
         if: >-
           steps.meta.outputs.update-type != 'version-update:semver-major' &&
           steps.meta.outputs.package-ecosystem != 'docker_compose'
