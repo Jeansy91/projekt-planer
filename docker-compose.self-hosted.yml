@@ -8,8 +8,8 @@
 # The app container serves the app, the data API with the live updates and the
 # Supabase API on the same URL and port, runs the account functions, stores the
 # profile pictures and sends the reminders.
-# Service definitions and the files in docker/supabase/ follow the official
-# Supabase Docker setup (Apache-2.0), see docker/supabase/README.md.
+# Coming from an earlier release with the supabase/postgres image? Move the data
+# first: sh scripts/move-database.sh (docs/deployment.md).
 # Full guide: docs/deployment.md#self-hosted-supabase
 
 name: projekt-planer
@@ -65,29 +65,35 @@ services:
       - storage-data:/old-storage:ro
 
   db:
-    image: supabase/postgres:17.12.0.002
+    # Official Postgres. A newer major version needs the data to be dumped and
+    # restored: never change it without the release notes
+    image: postgres:18.7-trixie
     restart: unless-stopped
+    # Refuses to start while the data of an earlier release is not moved
+    entrypoint: ["sh", "/projekt-planer/guard.sh"]
+    command: ["postgres", "-c", "log_min_messages=fatal"]
     volumes:
-      - ./docker/supabase/db/webhooks.sql:/docker-entrypoint-initdb.d/init-scripts/98-webhooks.sql:Z
-      - ./docker/supabase/db/roles.sql:/docker-entrypoint-initdb.d/init-scripts/99-roles.sql:Z
-      - ./docker/supabase/db/jwt.sql:/docker-entrypoint-initdb.d/init-scripts/99-jwt.sql:Z
-      - db-data:/var/lib/postgresql/data
-      - db-config:/etc/postgresql-custom
+      - postgres-data:/var/lib/postgresql
+      # The database of earlier releases, only read by the guard and
+      # scripts/move-database.sh; stays empty on a new installation
+      - db-data:/old-db:ro
+      - ./docker/db:/projekt-planer:ro,z
+      # Roles and the schema of Auth, on the first start only
+      - ./docker/db/init.sql:/docker-entrypoint-initdb.d/10-projekt-planer.sql:ro,z
     healthcheck:
       test: ["CMD", "pg_isready", "-U", "postgres", "-h", "localhost"]
       interval: 5s
       timeout: 5s
       retries: 10
+      start_period: 30s
     environment:
-      POSTGRES_HOST: /var/run/postgresql
-      PGPORT: 5432
-      POSTGRES_PORT: 5432
-      PGPASSWORD: ${POSTGRES_PASSWORD}
+      # The superuser; it has no password and works only inside this container
+      POSTGRES_USER: db_admin
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
-      PGDATABASE: postgres
       POSTGRES_DB: postgres
-      JWT_EXP: ${JWT_EXPIRY:-3600}
-    command: ["postgres", "-c", "config_file=/etc/postgresql/postgresql.conf", "-c", "log_min_messages=fatal"]
+      # Sorts text as the database of earlier releases did
+      POSTGRES_INITDB_ARGS: --encoding=UTF8 --locale=en_US.utf8 --locale-provider=icu --icu-locale=en-US
+      PGDATA: /var/lib/postgresql/18/docker
 
   auth:
     image: supabase/gotrue:v2.198.0
@@ -146,7 +152,7 @@ services:
       GOTRUE_MFA_TOTP_VERIFY_ENABLED: "true"
 
 volumes:
+  postgres-data:
   db-data:
-  db-config:
   storage-data:
   avatars:
