@@ -369,6 +369,18 @@ describe('while something is being read', () => {
     const second = await join('editor', P1, target);
     await until(() => expect(second.changes()).toEqual([`UPDATE tasks ${K1}`]));
   });
+
+  it('too many rows are not collected', async () => {
+    const target = await start({ limits: { ...LIMITS, batchRows: 5, batchMs: 500 } });
+    const client = await join('owner', P1, target);
+    await admin.query(`insert into public.tasks (project_id, title, start_date, duration)
+      select $1, 'n', '2026-01-05', 1 from generate_series(1, 50)`, [P1]);
+    await pause(100);
+    expect(target.live.queued(P1)).toBe(0);
+    await until(() => expect(client.of('resync')).toHaveLength(1));
+    await pause();
+    expect(client.changes()).toEqual([]);
+  });
 });
 
 describe('presence', () => {

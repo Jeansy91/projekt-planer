@@ -290,9 +290,10 @@ export const createHub = ({ database, jwtSecret, limits = LIMITS }) => {
     }
   };
 
-  // One batch of a room. The reads are shared by the connections of a user.
+  // One batch of a room, without `changes` if there were too many to send one by
+  // one. The reads are shared by the connections of a user.
   const sendBatch = async (projectId, room, changes) => {
-    const large = changes.length > limits.batchRows;
+    const large = !changes;
     const users = Map.groupBy(room.members, (conn) => conn.userId);
     await Promise.all([...users.values()].map(async (conns) => {
       // Those still joining check their access themselves
@@ -319,30 +320,40 @@ export const createHub = ({ database, jwtSecret, limits = LIMITS }) => {
       room.timer = null;
       const now = Date.now();
       // A large change is still arriving: wait, so that everybody loads only once
-      if (room.pending.size > limits.batchRows && now - room.lastAt < limits.quietMs && now - room.firstAt < limits.quietMaxMs) {
+      if (room.large && now - room.lastAt < limits.quietMs && now - room.firstAt < limits.quietMaxMs) {
         schedule(projectId, room, limits.quietMs / 3);
         return;
       }
-      const changes = [...room.pending.values()];
+      const changes = room.large ? null : [...room.pending.values()];
+      room.large = false;
       room.pending.clear();
       // One batch at a time, so that no older row follows a newer one
       room.flushing = true;
       await sendBatch(projectId, room, changes).catch(log);
       room.flushing = false;
-      if (room.pending.size && rooms.get(projectId) === room) schedule(projectId, room, limits.batchMs);
+      if ((room.pending.size || room.large) && rooms.get(projectId) === room) schedule(projectId, room, limits.batchMs);
     }, delay);
   };
 
-  const queue = (projectId, room, { table, event, id }) => {
+  // Once there are too many rows, only that is remembered
+  const collect = (room, { table, event, id }) => {
     const key = `${table}:${id}`;
     const earlier = room.pending.get(key);
     // Rows are sent in the order of their events. A row changed again keeps its
     // place, so that a new Team stays ahead of its Tasks; a delete moves to the end.
     if (event === 'DELETE') room.pending.delete(key);
     const merged = earlier?.event === 'INSERT' && event === 'UPDATE' ? 'INSERT' : event;
-    if (!room.pending.size) room.firstAt = Date.now();
-    room.lastAt = Date.now();
     room.pending.set(key, { table, event: merged, id });
+    if (room.pending.size > limits.batchRows) {
+      room.large = true;
+      room.pending.clear();
+    }
+  };
+
+  const queue = (projectId, room, change) => {
+    room.lastAt = Date.now();
+    if (!room.pending.size && !room.large) room.firstAt = room.lastAt;
+    if (!room.large) collect(room, change);
     if (!room.flushing) schedule(projectId, room, limits.batchMs);
   };
 
@@ -406,6 +417,8 @@ export const createHub = ({ database, jwtSecret, limits = LIMITS }) => {
     onNotification,
     onListening,
     size: () => connections.size,
+    /** Changed rows of a project waiting to be read. */
+    queued: (projectId) => rooms.get(projectId)?.pending.size ?? 0,
     stop: () => {
       stopped = true;
       clearInterval(heartbeat);

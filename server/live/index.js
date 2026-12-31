@@ -12,6 +12,7 @@ export const createLive = ({ database, connectionString, jwtSecret, limits, list
   return {
     handleUpgrade: hub.handleUpgrade,
     size: hub.size,
+    queued: hub.queued,
     stop: () => {
       listening.stop();
       hub.stop();
