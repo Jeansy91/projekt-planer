@@ -98,7 +98,7 @@ const MATRIX = [
   ['POST /invitations/resolve', '/invitations/resolve', { user_id: me('owner'), email: USERS.stranger.email }, 'ok 400 400 400 400'],
   ['PATCH /profiles/:id', (a) => `/profiles/${me(a)}`, { display_name: 'me' }, same('1+')],
   ['PATCH /profiles/:id', `/profiles/${me('owner')}`, { display_name: 'x' }, '1+ 404 404 404 404'],
-  ['POST /profiles', '/profiles', { id: NEW, email: 'f@x.test', display_name: 'f' }, same(403)],
+  ['POST /profiles', '/profiles', { id: NEW, email: 'f@x.test', display_name: 'f' }, same(409)],
   ['POST /personal-tasks', '/personal-tasks', { id: NEW, title: 'p', due_date: null, done: false, todos: [] }, same('rows:1+')],
   ['PATCH /personal-tasks/:id', `/personal-tasks/${PERSONAL.owner}`, { done: true }, 'rows:1+ rows:0 rows:0 rows:0 rows:0'],
   ['DELETE /personal-tasks/:id', `/personal-tasks/${PERSONAL.owner}`, null, 'rows:1+ rows:0 rows:0 rows:0 rows:0'],
@@ -291,15 +291,27 @@ describe('answers', () => {
     expect(push).toMatchObject({ status: 400, body: { message: 'Invalid language' } });
   });
 
-  it('hide every other message and log it without secrets', async () => {
+  it('hide every other message and do not log what a client got wrong', async () => {
     console.error.mockClear();
     const answer = await app.request('PUT', `/tasks/${NEW}`, { token: tokenOf('viewer'), body: task({ id: NEW }) });
     expect(answer).toMatchObject({ status: 403, body: { code: '42501', message: 'Not allowed' } });
     await app.request('PUT', `/tasks/${NEW}`, { token: owner(), body: task({ id: NEW, due_date: 'secret@example.test' }) });
+    await app.request('GET', `/projects/${encodeURIComponent('x\n[api] forged')}`, { token: owner() });
+    expect(console.error).not.toHaveBeenCalled();
+  });
+
+  it('log a failure of the server without secrets and on one line', async () => {
+    console.error.mockClear();
+    const failing = createDataApi({
+      database: { run: async () => { throw new Error(`boom secret@example.test ${owner()}\n[api] forged`); } },
+      jwtSecret: SECRET,
+    });
+    const answer = await failing.request('/api/v1/projects', { headers: { authorization: `Bearer ${owner()}` } });
+    expect(answer.status).toBe(500);
     const log = console.error.mock.calls.join('\n');
-    expect(log).toContain('/api/v1/tasks/:id 42501');
-    expect(log).toContain('<address>');
-    expect(log).not.toMatch(/secret@|eyJ|Bearer/);
+    expect(log).toContain('[api] GET /api/v1/projects');
+    expect(log).toContain('<address> <token> [api] forged');
+    expect(log.split('\n')).toHaveLength(1);
   });
 
   it('are not cut at 1000 rows', async () => {
@@ -455,13 +467,11 @@ describe('users on shared connections', () => {
   };
 
   it('stay apart after statements the database gave up on', async () => {
-    await admin.query("alter role authenticator set statement_timeout = '300ms'");
-    const target = await startApp({ max: 2 });
+    const target = await startApp({ max: 2, statementTimeoutMs: 300 });
     try {
       await timingOut(target);
     } finally {
       await target.stop();
-      await admin.query('alter role authenticator reset statement_timeout');
     }
   });
 
@@ -550,5 +560,121 @@ describe('the connection of the data API', () => {
     } finally {
       await target.stop();
     }
+  });
+});
+
+describe('what one client can take', () => {
+  beforeEach(() => seed(admin));
+
+  const uploadOf = (n, size = 0) => ({
+    ...upload(),
+    project: { id: `${n}0000000-0000-4000-9000-000000000000`, title: 'Up' },
+    teams: [],
+    history: size ? [{
+      id: `${n}1000000-0000-4000-9000-000000000000`, action: 'created', entity_type: 'task', entity_id: K1,
+      entity_name: 'x'.repeat(size), changes: null, user_id: null, user_name: null, created_at: '2026-01-05T10:00:00.000Z',
+    }] : [],
+  });
+  const lockedProjects = async (work) => {
+    await admin.query('begin');
+    await admin.query('lock table public.projects in access exclusive mode');
+    try {
+      await work();
+    } finally {
+      await admin.query('rollback');
+    }
+  };
+  const projectLocks = async (count) => {
+    const watcher = await createAdmin();
+    await vi.waitFor(async () => {
+      const { rows } = await watcher.query("select 1 from pg_stat_activity where usename = 'authenticator' and wait_event_type = 'Lock'");
+      expect(rows).toHaveLength(count);
+    });
+    await watcher.end();
+  };
+
+  it('allows one upload per user and two at once', async () => {
+    const send = (name, n) => app.request('POST', '/uploads', { token: tokenOf(name), body: uploadOf(n, 1_000_000) });
+    const first = [];
+    await lockedProjects(async () => {
+      first.push(send('owner', 1), send('stranger', 2));
+      await projectLocks(2);
+      expect(await send('owner', 3)).toMatchObject({ status: 429, body: { code: 'busy' } });
+      expect(await send('editor', 4)).toMatchObject({ status: 503, body: { code: 'server_busy' } });
+    });
+    expect((await Promise.all(first)).map((a) => a.status)).toEqual([200, 200]);
+    expect((await send('editor', 4)).status).toBe(200);
+  });
+
+  it('frees the upload of a client that gives up in the middle of its body', async () => {
+    const at = await new Promise((resolve) => {
+      let sent = false;
+      const abort = new AbortController();
+      const body = new ReadableStream({
+        pull: (controller) => {
+          if (sent) return new Promise(() => {});
+          sent = true;
+          controller.enqueue(new TextEncoder().encode('{"project":'));
+          return undefined;
+        },
+      });
+      const request = fetch(`${app.url}/uploads`, {
+        method: 'POST', headers: { authorization: `Bearer ${tokenOf('owner')}` }, body, duplex: 'half', signal: abort.signal,
+      });
+      request.catch(() => {});
+      setTimeout(() => resolve(abort), 200);
+    });
+    expect((await app.request('POST', '/uploads', { token: tokenOf('owner'), body: uploadOf(1) })).status).toBe(429);
+    at.abort();
+    await vi.waitFor(async () => {
+      expect((await app.request('POST', '/uploads', { token: tokenOf('owner'), body: uploadOf(1) })).status).toBe(200);
+    });
+  });
+
+  it('takes many saves of one user at once', async () => {
+    const answers = await Promise.all(Array.from({ length: 500 }, (_, i) => app.request('PUT', `/tasks/${K1}`, {
+      token: tokenOf('owner'), body: task({ title: `t${i}`, notes: 'x'.repeat(2000) }),
+    })));
+    expect(new Set(answers.map((a) => a.status))).toEqual(new Set([204]));
+  });
+
+  it('keeps serving users while requests without a session flood it', async () => {
+    const flood = Array.from({ length: 600 }, (_, i) => (i % 2
+      ? app.request('POST', '/email-exists', { body: { email: USERS.owner.email } })
+      : app.request('GET', '/status')));
+    const own = Array.from({ length: 30 }, () => app.request('GET', '/projects', { token: tokenOf('owner') }));
+    expect(new Set((await Promise.all(own)).map((a) => a.status))).toEqual(new Set([200]));
+    const answers = await Promise.all(flood);
+    expect(new Set(answers.filter((_, i) => i % 2 === 0).map((a) => a.status))).toEqual(new Set([200]));
+    const asked = answers.filter((_, i) => i % 2);
+    expect(new Set(asked.map((a) => a.status))).toEqual(new Set([200, 503]));
+    expect(asked.find((a) => a.status === 503).body.code).toBe('server_busy');
+    expect((await app.request('POST', '/email-exists', { body: { email: USERS.owner.email } })).body).toBe(true);
+  });
+
+  it('notices within seconds that the database stopped answering', async () => {
+    const target = await startApp();
+    try {
+      expect((await target.request('GET', '/status')).status).toBe(200);
+      await admin.query('alter role authenticator nologin');
+      await admin.query("select pg_terminate_backend(pid) from pg_stat_activity where usename = 'authenticator'");
+      await vi.waitFor(async () => expect((await target.request('GET', '/status')).status).not.toBe(200), { timeout: 4000 });
+    } finally {
+      await admin.query('alter role authenticator login');
+      await target.stop();
+    }
+  });
+
+  it('limits each statement itself, whatever the database sets for the role', async () => {
+    const claims = { role: 'authenticated', sub: me('owner') };
+    const rows = await app.database.run({ claims }, (query) => query('show statement_timeout'));
+    expect(rows).toEqual([{ statement_timeout: '8s' }]);
+  });
+
+  it('creates a profile only for the user and address of the token', async () => {
+    await admin.query('delete from public.profiles where id = $1', [me('stranger')]);
+    const body = { id: me('owner'), email: USERS.owner.email, display_name: 'mine' };
+    const answered = await app.request('POST', '/profiles', { token: tokenOf('stranger'), body });
+    expect(answered).toMatchObject({ status: 200, body: { id: me('stranger'), email: USERS.stranger.email, display_name: 'mine' } });
   });
 });

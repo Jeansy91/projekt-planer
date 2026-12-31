@@ -59,8 +59,9 @@ export const userRoutes = (route) => {
   });
   route.read('/profiles/:id', ({ params }) => async ({ query }) =>
     await one(query, 'select * from public.profiles where id = $1', [params.id]) ?? 'null');
-  route.write('post', '/profiles', ({ body }) => {
-    const row = checkObject(body, ['id', 'email', 'display_name']);
+  route.write('post', '/profiles', ({ body, userId, email }) => {
+    // Who the profile is for comes from the token; an id or email sent along is not used
+    const row = { ...checkObject(body, ['id', 'email', 'display_name']), id: userId, email };
     const [sql, values] = insert('profiles', row);
     return async ({ query }) => (await returned(query, `${sql} returning *`, values)).slice(1, -1);
   });

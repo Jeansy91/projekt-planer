@@ -120,5 +120,5 @@ export const startApp = async (options) => {
     await database.end();
     rmSync(root, { recursive: true });
   };
-  return { database, request, stop };
+  return { database, request, stop, url: `http://127.0.0.1:${at}/api/v1` };
 };

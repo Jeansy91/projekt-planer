@@ -16,7 +16,7 @@ Rows have the columns and formats of the database, as JSON built by Postgres. Bo
 
 A write that the policies hide matches no row and is not an error. Where the app has to know, the answer lists the changed rows.
 
-Errors are `{ "code": "...", "message": "..." }`. `code` is the SQLSTATE of the database, or `unauthorized`, `not_found`, `invalid_body`, `too_large`. Only messages that our own SQL functions raise are passed on; everything else is logged and answered generically.
+Errors are `{ "code": "...", "message": "..." }`. `code` is the SQLSTATE of the database, or `unauthorized`, `not_found`, `invalid_body`, `too_large`, `too_slow`, `busy`, `server_busy`. Only messages that our own SQL functions raise are passed on; everything else is answered generically. Only failures of the server (5xx) are logged.
 
 | Status | Meaning |
 |---|---|
@@ -24,15 +24,34 @@ Errors are `{ "code": "...", "message": "..." }`. `code` is the SQLSTATE of the 
 | 401 | No or no valid token |
 | 403 | A policy refuses the new row |
 | 404 | No such project or route |
+| 408 | The body took too long to arrive; the connection is closed |
 | 409 | Duplicate or missing reference |
-| 413 | Body over 10 MB (uploads and history 50 MB), or over 100,000 rows in one list |
-| 503, 504 | Database not available, or a time limit (8 s per statement) |
+| 413 | Body over 10 MB (uploads 50 MB) or with too many values, or over 100,000 rows in one list |
+| 429 | `busy`: the user is at one of their limits |
+| 503, 504 | `server_busy`: the server is at one of its limits. Otherwise: database not available, or a time limit (8 s per statement) |
+
+## Limits
+
+The server is one process for everything, so what a single client can take of it is bounded (`server/api/bodies.js`):
+
+| Limit | Value |
+|---|---|
+| Uploads (`POST /uploads`): body | 50 MB, to arrive within 60 s |
+| Uploads at the same time | 1 per user, 2 in total |
+| Other writes: body | 10 MB, to arrive within 30 s |
+| Values in a body (checked before it is parsed) | 3,000,000 |
+| Bodies of other writes held at the same time | 16 MB per user, 48 MB in total; bodies up to 64 kB may use 16 MB more |
+| `POST /email-exists`: body | 10 kB, to arrive within 10 s |
+| Requests without a session | 3 database connections of their own and 20 waiting; `/status` answers from one check that is at most 2 s old |
+| Database connections for signed-in users | 10 |
+
+A body is held until its transaction has ended. A request refused with `busy` or `server_busy` has not changed anything, and its body is read and dropped before the answer. The app sends it again after 1, 2, 4, 8, 16 and 32 s (`src/data/apiRequest.js`). It splits the history entries of very large actions into requests of up to 4 MB.
 
 ## Routes
 
 | Route | Purpose |
 |---|---|
-| `GET /status` | Is the database reachable |
+| `GET /status` | Is the database reachable (shared check, see Limits) |
 | `POST /email-exists` | Asked by the sign-in form |
 | `GET, POST /projects` | List, create |
 | `GET, PATCH, DELETE /projects/:id` | One project, its settings, delete (answers with the deleted rows) |

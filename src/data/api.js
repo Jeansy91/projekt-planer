@@ -34,7 +34,30 @@ export const deleteLane = (id) => call('DELETE', at`/lanes/${id}`);
 export const deleteTask = (id) => call('DELETE', at`/tasks/${id}`);
 
 export const getHistory = (projectId) => call('GET', at`/projects/${projectId}/history`);
-export const saveHistory = (projectId, rows) => call('PUT', at`/projects/${projectId}/history`, rows);
+// An action on thousands of Tasks has one entry each: more than one request takes
+// is sent in parts, one after the other
+const HISTORY_PART_BYTES = 4 * 1024 * 1024;
+
+export const saveHistory = async (projectId, rows) => {
+  const encoder = new TextEncoder();
+  const parts = [[]];
+  let bytes = 0;
+  for (const row of rows) {
+    const size = encoder.encode(JSON.stringify(row)).length;
+    if (bytes + size > HISTORY_PART_BYTES && parts.at(-1).length) {
+      parts.push([]);
+      bytes = 0;
+    }
+    parts.at(-1).push(row);
+    bytes += size;
+  }
+  let result;
+  for (const part of parts) {
+    result = await call('PUT', at`/projects/${projectId}/history`, part);
+    if (result.error) break;
+  }
+  return result;
+};
 export const deleteHistory = (ids) => call('POST', '/history/delete', { ids });
 
 export const getProjectSettings = (projectId) => call('GET', at`/projects/${projectId}/settings`);

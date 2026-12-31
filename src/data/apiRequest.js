@@ -7,18 +7,41 @@ const base = () => `${supabaseUrl.replace(/\/+$/, '')}/api/v1`;
 // A read that did not get through is tried again, a write is left to its caller
 const RETRY_DELAYS_MS = [1000, 2000, 4000];
 const RETRY_STATUS = [503, 520];
+// The server refused the request at one of its limits before doing anything, so
+// a write is safe to send again. Together longer than it lets another body take.
+const BUSY_DELAYS_MS = [1000, 2000, 4000, 8000, 16000, 32000];
+const BUSY_CODES = ['busy', 'server_busy'];
+
+const isBusy = async (response) => {
+  if (response.status !== 429 && response.status !== 503) return false;
+  try {
+    return BUSY_CODES.includes(JSON.parse(await response.clone().text()).code);
+  } catch {
+    return false;
+  }
+};
 
 const send = async (url, init) => {
   const delays = init.method === 'GET' ? RETRY_DELAYS_MS : [];
-  for (let attempt = 0; ; attempt += 1) {
-    const last = attempt >= delays.length;
+  let failures = 0;
+  let refusals = 0;
+  for (;;) {
+    let delay = delays[failures];
     try {
       const response = await fetch(url, init);
-      if (last || !RETRY_STATUS.includes(response.status)) return response;
+      if (await isBusy(response)) {
+        delay = BUSY_DELAYS_MS[refusals];
+        refusals += 1;
+      } else {
+        failures += 1;
+        if (!RETRY_STATUS.includes(response.status)) return response;
+      }
+      if (delay === undefined) return response;
     } catch (error) {
-      if (last || error.name === 'AbortError') throw error;
+      failures += 1;
+      if (delay === undefined || error.name === 'AbortError') throw error;
     }
-    await new Promise((resolve) => { setTimeout(resolve, delays[attempt]); });
+    await new Promise((resolve) => { setTimeout(resolve, delay); });
   }
 };
 

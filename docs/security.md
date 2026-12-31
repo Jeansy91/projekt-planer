@@ -76,9 +76,11 @@ The [data API](api.md) holds no access rules of its own. The database does:
 - Every request runs in one transaction with `set local role authenticated` and the claims of the token in `request.jwt.claims`; reads are read-only transactions. Both end with the transaction. A connection in an unknown state is closed, not reused.
 - Tokens: only HS256 with `JWT_SECRET`, compared in constant time; `exp` is required, `nbf` and `iat` are checked, with 30 s leeway; the role has to be `authenticated`, so the anon and service role keys are refused. As with PostgREST before, the audience is not checked and a signed-out session stays valid until its token expires. The server does not start with the placeholder `change-me` or a secret shorter than 32 characters.
 - `check_email_exists` runs as `anon`, for the sign-in form.
-- Statements end after 8 s (limit of the role `authenticator`), for `anon` after 3 s.
+- Each transaction sets its own time limit per statement: 8 s, for `anon` 3 s.
+- One client cannot exhaust the process: request bodies are bounded in size, time and in how much is held at once, and requests without a session have their own few database connections with a short queue. See [Limits](api.md#limits).
+- `POST /profiles` takes id and email from the token, not from the request.
 - Table and column names never come from a request; unknown fields are refused.
-- Errors are logged without tokens, addresses and URLs. Only messages of our own SQL functions reach the client.
+- Failures of the server are logged without tokens, addresses, URLs and control characters; errors of a request (4xx) are not logged. Only messages of our own SQL functions reach the client.
 
 ## OWASP Top 10 Checklist
 

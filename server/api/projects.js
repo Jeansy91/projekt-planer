@@ -14,7 +14,6 @@ const VIEW = ['view_start_date', 'weeks_shown', 'collapsed_team_ids', 'unassigne
 const MAX_UPLOAD_ROWS = 100_000;
 // An action on many Tasks writes one entry each
 const MAX_HISTORY_ROWS = 100_000;
-const LARGE = 50 * 1024 * 1024;
 
 export const projectRoutes = (route) => {
   route.read('/projects', () => async ({ query }) => list(query,
@@ -81,7 +80,7 @@ export const projectRoutes = (route) => {
   route.write('put', '/projects/:id/history', ({ body, params }) => {
     const rows = checkRows(body, HISTORY, MAX_HISTORY_ROWS).map((row) => ({ ...row, project_id: params.id }));
     return async ({ query }) => { if (rows.length) await query(...upsert('project_history', rows)); };
-  }, { maxBody: LARGE });
+  });
   route.write('post', '/history/delete', ({ body }) => {
     const ids = checkList(checkObject(body, ['ids']).ids, MAX_HISTORY_ROWS);
     return async ({ query }) => {
@@ -129,5 +128,5 @@ export const projectRoutes = (route) => {
       }
       return `{"project":${stored},"history":${withHistory}}`;
     };
-  }, { maxBody: LARGE });
+  }, { large: true });
 };
