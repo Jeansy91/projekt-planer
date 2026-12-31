@@ -1,6 +1,6 @@
 # Architecture
 
-Projekt-Planer is a single-page application built with React and Vite. Without configuration it works entirely in the browser. With the self-hosted stack it adds accounts, cloud projects and real-time collaboration. Supabase services provide auth, database and realtime. A small server in front of them serves the app, forwards to the services, stores the profile pictures, handles the operations that need more than the rights of the user and sends the push reminders.
+Projekt-Planer is a single-page application built with React and Vite. Without configuration it works entirely in the browser. With the self-hosted stack it adds accounts, cloud projects and real-time collaboration. Supabase services provide auth, database and realtime. A small server in front of them serves the app and the [data API](api.md), forwards to Auth and Realtime, stores the profile pictures, handles the operations that need more than the rights of the user and sends the push reminders.
 
 ## Layers
 
@@ -12,6 +12,7 @@ Projekt-Planer is a single-page application built with React and Vite. Without c
 | Local persistence | LocalStorage, File System Access API | Projects without an account |
 | Auth | Supabase Auth | Email and password, JWT, TOTP MFA |
 | Database | Supabase Postgres | Cloud projects, Row Level Security |
+| Data API | Hono and pg in `server/api/` | Reads and writes of the Cloud data as the signed-in user ([ADR 0012](adr/0012-own-data-api.md)) |
 | Realtime | Supabase Realtime | Live updates between collaborators |
 | Profile pictures | `server/avatars/`, a folder on a Docker volume | Upload, delete and public delivery below `/avatars/v1/` ([ADR 0011](adr/0011-profile-pictures-in-a-folder.md)) |
 | Account functions | Hono in `server/` | Change email or password, delete account, MFA enrollment, invitations, push key |
@@ -24,7 +25,8 @@ flowchart LR
   UI[React components] --> Store[useProjectStore]
   Store --> Local[LocalStorage / file]
   Store --> Sync[Cloud sync]
-  Sync -->|REST| DB[(Supabase Postgres)]
+  Sync -->|/api/v1| Api[Data API]
+  Api -->|as the user| DB[(Supabase Postgres)]
   DB -->|Realtime| Sync
   UI -->|privileged actions| Fn[Account functions]
   Fn --> DB
@@ -57,7 +59,7 @@ src/
     useCloudSync.js       React binding of the cloud sync coordinator
     useRealtimeChannel.js Realtime transport: subscribe, reconnect, dispatch
   persistence/            LocalStorage and file system persistence
-  data/                   Data access: Supabase, account functions, localStorage, IndexedDB
+  data/                   Data access: data API, Supabase, account functions, localStorage, IndexedDB
   utils/                  Pure functions, grouped by domain
     dragProjection.js     projectDrag(): next task state for a drag
     cloudSync*.js         Cloud sync coordinator, core logic and loaders
@@ -70,6 +72,7 @@ Unit tests sit next to the code they test (`*.test.js`).
 ```
 server/                   App server, a Yarn workspace with its own packages
   server.js, gateway.js   Static files and forwarding to the Supabase services
+  api/                    Data API: token check, transaction per request, routes
   functions/              Routes under /functions/v1
   reminders/              Timer, delivery and Web Push
   avatars/                Profile pictures: routes, folder, take-over from Supabase Storage

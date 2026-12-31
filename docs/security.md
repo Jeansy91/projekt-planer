@@ -13,9 +13,9 @@ Authentication flow, MFA and AAL2, secret management and an OWASP Top 10 review 
        │
     4. Client stores JWT in localStorage (Supabase SDK handles automatically)
        │
-    5. All Supabase requests include Authorization: Bearer <JWT>
+    5. All requests include Authorization: Bearer <JWT>
        │
-    6. PostgREST extracts auth.uid() from the JWT
+    6. The data API checks the JWT and hands its claims to the database
        │
     7. RLS policies check auth.uid() and return only permitted data
        │
@@ -49,6 +49,7 @@ The application supports TOTP-based multi-factor authentication (Google Authenti
 | Secret                      | Where Stored                  | Who Has Access                | Rotation                                                   |
 |-----------------------------|-------------------------------|-------------------------------|------------------------------------------------------------|
 | `SERVICE_ROLE_KEY`          | `.env` of the stack           | App server                    | New `JWT_SECRET` and keys, then restart the stack          |
+| `JWT_SECRET`                | `.env` of the stack           | App server, Auth, Realtime, database | New keys as well, then restart the stack             |
 | `ANON_KEY` (publishable)    | `.env`, env-config.js (public)| Client and services           | With `JWT_SECRET`                                          |
 | SMTP credentials            | `.env`                        | App server, Auth              | On SMTP provider rotation                                  |
 | VAPID private key           | Table `push_config` (generated)| App server                   | Set `vapid_keys` to NULL; browsers have to subscribe again |
@@ -60,12 +61,24 @@ The application supports TOTP-based multi-factor authentication (Google Authenti
 
 In the self-hosted stack the app server (`server/`) is the public entry point of the Supabase services:
 
-- Only the paths the app needs are forwarded. Auth and REST require the anon or service role key, except `/auth/v1/verify` (links in mails); the account functions and profile pictures check access themselves. The OpenAPI description at `/rest/v1/` is blocked.
+- Only the paths the app needs are forwarded. Auth requires the anon or service role key, except `/auth/v1/verify` (links in mails); the data API, the account functions and profile pictures check access themselves. The former `/rest/v1/` answers 410.
 - Paths with encoded slashes, dot segments or double slashes are rejected.
-- App and API share one origin. Responses from REST, the functions and the profile pictures carry a sandbox Content-Security-Policy, so that an uploaded SVG file cannot run script or read the session.
+- App and API share one origin. Responses from the data API, the functions and the profile pictures carry a sandbox Content-Security-Policy, so that an uploaded SVG file cannot run script or read the session.
 - Profile pictures: upload and delete need a session, and the user comes from it, never from the request. The type is read from the content (PNG, JPEG, GIF, WebP, AVIF, SVG), up to 10 MB. Files get random names; a request reaches the file system only if it matches that pattern. They are public to whoever knows the address. There is no quota beyond one picture per user.
 - The account functions take request bodies of up to 100 kB and answer unexpected errors with `Internal error`. Their log lines have tokens, addresses and URLs removed.
 - Keys, `Authorization` headers and query strings are not logged.
+
+## Data API
+
+The [data API](api.md) holds no access rules of its own. The database does:
+
+- Requests use a second connection pool that logs in as `authenticator`. That role has no rights, so a query without a role fails instead of returning data. The connection of the server for migrations, account functions and reminders (`postgres`) is never used for them.
+- Every request runs in one transaction with `set local role authenticated` and the claims of the token in `request.jwt.claims`; reads are read-only transactions. Both end with the transaction. A connection in an unknown state is closed, not reused.
+- Tokens: only HS256 with `JWT_SECRET`, compared in constant time; `exp` is required, `nbf` and `iat` are checked, with 30 s leeway; the role has to be `authenticated`, so the anon and service role keys are refused. As with PostgREST before, the audience is not checked and a signed-out session stays valid until its token expires. The server does not start with the placeholder `change-me` or a secret shorter than 32 characters.
+- `check_email_exists` runs as `anon`, for the sign-in form.
+- Statements end after 8 s (limit of the role `authenticator`), for `anon` after 3 s.
+- Table and column names never come from a request; unknown fields are refused.
+- Errors are logged without tokens, addresses and URLs. Only messages of our own SQL functions reach the client.
 
 ## OWASP Top 10 Checklist
 
@@ -73,7 +86,7 @@ In the self-hosted stack the app server (`server/`) is the public entry point of
 |------------------------------------------------|----------|---------------------------------------------------------------------------------------------------------------------------------------|
 | A01 Broken Access Control                      | Secured  | RLS on all tables; helper functions for safe policy routing; role model (viewer/editor/admin/owner)                                   |
 | A02 Cryptographic Failures                     | Secured  | Passwords via GoTrue (bcrypt); JWT HS256/RS256; HTTPS via reverse proxy TLS termination; secrets never in client                      |
-| A03 Injection                                  | Secured  | Supabase JS SDK uses parameterized queries; no raw SQL strings from client; HTML in emails sanitized via `escapeHtml()`               |
+| A03 Injection                                  | Secured  | Fixed SQL with parameters in the data API; no raw SQL strings from client; HTML in emails sanitized via `escapeHtml()`               |
 | A04 Insecure Design                            | Secured  | Sensitive operations (password, email, delete account, MFA) only via the account functions; no direct Admin API calls from client     |
 | A05 Security Misconfiguration                  | Note     | CORS of the account functions: `Access-Control-Allow-Origin: *`; they accept only a bearer token, no cookies                         |
 | A06 Vulnerable and Outdated Components         | Note     | Dependabot updates npm packages, base images and Actions weekly; `yarn npm audit` runs in CI                                          |
