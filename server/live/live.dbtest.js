@@ -438,9 +438,28 @@ describe('limits', () => {
     await join('editor', P1, target);
   });
 
-  it.each([['connections'], ['unauthenticated']])('refuse the handshake over the number of %s', async (limit) => {
-    const target = await limited({ [limit]: 1 });
-    await open(target);
+  it('drop the oldest connection without a token for a new one', async () => {
+    const target = await limited({ unauthenticated: 2 });
+    const oldest = await open(target);
+    const newer = await open(target);
+    await join('owner', P1, target);
+    expect(await oldest.closed).toBe(1006);
+    expect(newer.code).toBeNull();
+    expect(target.live.size()).toBe(2);
+  });
+
+  it('drop one without a token when the server is full', async () => {
+    const target = await limited({ connections: 2 });
+    await join('owner', P1, target);
+    const silent = await open(target);
+    await join('editor', P1, target);
+    expect(await silent.closed).toBe(1006);
+    expect(target.live.size()).toBe(2);
+  });
+
+  it('refuse the handshake when signed-in connections fill the server', async () => {
+    const target = await limited({ connections: 1 });
+    await join('owner', P1, target);
     const socket = new WebSocket(`ws://127.0.0.1:${target.port}/api/v1/live`);
     await new Promise((resolve) => { socket.onerror = resolve; });
   });

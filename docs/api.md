@@ -111,7 +111,7 @@ The app reconnects after 1, 2, 4 … 30 s, each shortened by a random part, afte
 |---|---|
 | Message from a client | 20 kB, 100 per 10 s |
 | First message | within 5 s |
-| Connections | 20 per user, 1,000 in total, of which 100 without a token yet; above the totals the handshake gets 503 |
+| Connections | 20 per user, 1,000 in total, of which 100 without a token yet. Above 100, or when the total is full, the connection that has waited longest without a token is dropped. The handshake gets 503 only if signed-in connections fill the total |
 | Ping of the server | every 30 s; a connection that did not answer the last one is closed |
 | Slow client | closed when 1 MB waits to be sent |
 | Changes read at once | up to 100 rows; above that `resync`, after the changes have stopped for 300 ms (at most 3 s) |

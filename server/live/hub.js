@@ -206,7 +206,25 @@ export const createHub = ({ database, jwtSecret, limits = LIMITS }) => {
     return close(conn, CLOSE.policy);
   };
 
+  // The longest waiting one without a token; the set keeps the order of arrival
+  const oldestUnauthenticated = () => {
+    for (const conn of connections) if (!conn.userId) return conn;
+    return null;
+  };
+
+  // Makes room by dropping silent connections, so that they cannot shut out a
+  // client that sends its token at once
+  const evict = () => {
+    while (unauthenticated > 0
+      && (unauthenticated >= limits.unauthenticated || connections.size >= limits.connections)) {
+      const conn = oldestUnauthenticated();
+      leave(conn);
+      conn.socket.terminate();
+    }
+  };
+
   const accept = (socket) => {
+    evict();
     const conn = { socket, userId: null, versions: new Map(), windowStart: Date.now(), received: 0, profileAfter: 0 };
     connections.add(conn);
     unauthenticated += 1;
@@ -370,7 +388,8 @@ export const createHub = ({ database, jwtSecret, limits = LIMITS }) => {
   return {
     /** Returns false if the server takes no further connection. */
     handleUpgrade: (req, socket, head) => {
-      if (stopped || connections.size >= limits.connections || unauthenticated >= limits.unauthenticated) return false;
+      // Full of signed-in users: only then there is nothing to drop
+      if (stopped || (connections.size >= limits.connections && !unauthenticated)) return false;
       upgrade(req, socket, head, accept);
       return true;
     },
