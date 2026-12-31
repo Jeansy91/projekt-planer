@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
+import { getProject } from '../data/api';
 import { supabase } from '../data/supabase';
 import { fromDbTaskChange, fromDbTeam, fromDbLane } from '../data/supabaseMappers';
 
@@ -163,7 +164,7 @@ export const useRealtimeChannel = ({
       }
 
       try {
-        const { error } = await supabase.from('projects').select('id').eq('id', projectId).single();
+        const { error } = await getProject(projectId);
         if (error) {
           console.warn('[RealtimeChannel] Health check query failed:', error.message);
           reconnect();

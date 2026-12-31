@@ -1,10 +1,11 @@
 #!/bin/sh
-# Runs DB migrations + security tests against a throw-away local Postgres cluster.
-# Env: PG_BIN (default /usr/lib/postgresql/16/bin), SKIP_MIGRATIONS="name1.sql name2.sql" to omit migrations.
+# Runs DB migrations + security tests + data API tests against a throw-away local Postgres cluster.
+# Env: PG_BIN (default: the newest version below /usr/lib/postgresql), SKIP_MIGRATIONS="name1.sql name2.sql" to omit migrations.
 set -eu
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
-PG_BIN=${PG_BIN:-/usr/lib/postgresql/16/bin}
+PG_BIN=${PG_BIN:-$(ls -d /usr/lib/postgresql/*/bin 2>/dev/null | sort -V | tail -n 1)}
+[ -x "$PG_BIN/initdb" ] || { echo "No Postgres server found, install one or set PG_BIN" >&2; exit 1; }
 PSQL=${PSQL:-psql}
 TMP=$(mktemp -d)
 PORT=$(( 20000 + $$ % 20000 ))
@@ -46,10 +47,16 @@ for DB in app_test app_test_storage; do
     pgrun "$P -d $DB -f '$f'" >/dev/null || { echo "migration failed: $f" >&2; exit 1; }
   done
   echo "migrations applied"
+  # A fresh copy for the tests of the data API below
+  if [ "$DB" = app_test ]; then
+    pgrun "$P -d postgres -c 'create database app_test_api template app_test'"
+  fi
 
   for f in "$ROOT"/supabase/tests/*_test.sql; do
     echo "== $(basename "$f")"
     pgrun "$P -d $DB -f '$f'" 2>&1 || status=1
   done
 done
+echo "#### data API"
+API_TEST_HOST=$TMP API_TEST_PORT=$PORT "$ROOT/node_modules/.bin/vitest" run --root "$ROOT" --config vitest.db.config.js || status=1
 exit $status

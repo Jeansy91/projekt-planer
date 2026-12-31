@@ -1,15 +1,17 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { inviteMember, resendInvite } from './supabaseMembers';
 
-const sb = vi.hoisted(() => ({ getSession: vi.fn(), invoke: vi.fn(), rpc: vi.fn() }));
+const sb = vi.hoisted(() => ({ getSession: vi.fn(), invoke: vi.fn(), invite: vi.fn() }));
 
 vi.mock('./supabase', () => ({
   supabase: {
     auth: { getSession: sb.getSession },
     functions: { invoke: sb.invoke },
-    rpc: sb.rpc,
   },
+  isSupabaseConfigured: true,
 }));
+
+vi.mock('./api', () => ({ inviteMember: sb.invite }));
 
 const withSession = () => sb.getSession.mockResolvedValue({ data: { session: { access_token: 'tok' } } });
 const withoutSession = () => sb.getSession.mockResolvedValue({ data: { session: null } });
@@ -27,8 +29,8 @@ beforeEach(() => {
   vi.restoreAllMocks();
   sb.getSession.mockReset();
   sb.invoke.mockReset();
-  sb.rpc.mockReset();
-  sb.rpc.mockResolvedValue({ data: { success: true, pending: true }, error: null });
+  sb.invite.mockReset();
+  sb.invite.mockResolvedValue({ data: { success: true, pending: true }, error: null });
   withSession();
 });
 
@@ -58,14 +60,14 @@ describe('inviteMember result', () => {
   it('returns the invite_member result on success', async () => {
     succeed();
     expect(await inviteMember('p1', 'a@b.c', 'viewer')).toStrictEqual({ success: true, pending: true });
-    expect(sb.rpc.mock.calls).toStrictEqual([
-      ['invite_member', { p_project_id: 'p1', p_email: 'a@b.c', p_role: 'viewer' }],
+    expect(sb.invite.mock.calls).toStrictEqual([
+      ['p1', 'a@b.c', 'viewer'],
     ]);
   });
 
   it('returns the RPC error message when invite_member fails', async () => {
     succeed();
-    sb.rpc.mockResolvedValue({ data: null, error: { message: 'rpc failed' } });
+    sb.invite.mockResolvedValue({ data: null, error: { message: 'rpc failed' } });
     expect(await inviteMember('p1', 'a@b.c')).toStrictEqual({ success: false, error: 'rpc failed' });
   });
 
@@ -74,7 +76,7 @@ describe('inviteMember result', () => {
     dataError();
     expect(await inviteMember('p1', 'a@b.c')).toStrictEqual({ success: false, error: 'email_failed' });
     expect(log.mock.calls).toStrictEqual([['Invite prep error:', 'code_from_data']]);
-    expect(sb.rpc).not.toHaveBeenCalled();
+    expect(sb.invite).not.toHaveBeenCalled();
   });
 
   it('returns email_failed for a non-2xx response without calling the RPC', async () => {
@@ -83,7 +85,7 @@ describe('inviteMember result', () => {
     expect(await inviteMember('p1', 'a@b.c')).toStrictEqual({ success: false, error: 'email_failed' });
     expect(log.mock.calls).toStrictEqual([['Edge function invite-user failed:', error]]);
     expect(json).toHaveBeenCalledTimes(1);
-    expect(sb.rpc).not.toHaveBeenCalled();
+    expect(sb.invite).not.toHaveBeenCalled();
   });
 });
 

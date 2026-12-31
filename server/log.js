@@ -4,4 +4,7 @@ export const redact = (text) => String(text)
   .replace(/https?:\/\/[^\s)'"]+/g, '<url>')
   .replace(/[^\s@'"<>(),;:=]+@[^\s@'"<>(),;]+/g, '<address>');
 
-export const logError = (label, error) => console.error(label, redact(error?.message ?? error));
+// A line break in what a client sent must not start a line of its own
+const oneLine = (text) => text.replace(/[\p{Cc}\p{Zl}\p{Zp}]+/gu, ' ');
+
+export const logError = (label, error) => console.error(oneLine(label), oneLine(redact(error?.message ?? error)));

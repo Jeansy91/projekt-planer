@@ -1,3 +1,4 @@
+import { createApiDatabase } from './api/database.js';
 import { importAvatars } from './avatars/import.js';
 import { createAvatarStore } from './avatars/store.js';
 import { readConfig } from './config.js';
@@ -28,9 +29,10 @@ try {
 }
 
 const db = config.gateway && createDatabase(config.gateway.databaseUrl);
+const apiDatabase = config.gateway && createApiDatabase(config.gateway.apiDatabaseUrl);
 const avatars = config.gateway?.avatarsDir ? createAvatarStore(config.gateway.avatarsDir) : null;
 avatars?.clearTemp();
-const server = createServer(config, db, avatars);
+const server = createServer(config, db, avatars, apiDatabase);
 // Longer than the idle time of common reverse proxies, so they do not reuse a closed connection
 server.keepAliveTimeout = 75_000;
 server.listen(config.port, () => {
@@ -59,6 +61,9 @@ server.listen(config.port, () => {
     stopReminders?.();
     server.close();
     server.closeAllConnections();
-    await Promise.race([db?.end(), new Promise((resolve) => setTimeout(resolve, SHUTDOWN_MS))]);
+    await Promise.race([
+      Promise.all([db?.end(), apiDatabase?.end()]),
+      new Promise((resolve) => setTimeout(resolve, SHUTDOWN_MS)),
+    ]);
   };
 });

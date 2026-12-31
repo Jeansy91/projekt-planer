@@ -4,7 +4,7 @@ import { register, createCloudProject, uniqueEmail } from './helpers';
 const DELAY_MS = 2500;
 
 const delaySettings = (page) =>
-  page.route('**/rest/v1/user_project_settings*', async (route) => {
+  page.route('**/api/v1/projects/*/settings', async (route) => {
     await new Promise((resolve) => setTimeout(resolve, DELAY_MS));
     await route.continue();
   });
@@ -51,7 +51,7 @@ test('should_lock_editing_while_project_loads_and_allow_it_afterwards', async ({
   });
 
   await test.step('change survives a reload', async () => {
-    await page.unroute('**/rest/v1/user_project_settings*');
+    await page.unroute('**/api/v1/projects/*/settings');
     await page.waitForTimeout(1500);
     await page.reload();
     await expect(page.getByText(teamName).first()).toBeVisible({ timeout: 15000 });
@@ -77,7 +77,7 @@ test('should_keep_changes_made_right_after_loading_finishes', async ({ page }) =
   await page.keyboard.press('Enter');
 
   // Assert
-  await page.unroute('**/rest/v1/user_project_settings*');
+  await page.unroute('**/api/v1/projects/*/settings');
   await page.waitForTimeout(1500);
   await page.reload();
   await expect(page.locator('[data-testid="project-title"]')).toHaveText(newTitle, { timeout: 15000 });

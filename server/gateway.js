@@ -1,7 +1,7 @@
 import { timingSafeEqual } from 'node:crypto';
 import { ALLOW_ORIGIN, preflightHeaders, withCors } from './cors.js';
 import { forwardedHeaders, proxyRequest, proxyUpgrade, rejectUpgrade } from './proxy.js';
-import { SANDBOX_CSP, send, sendJson } from './responses.js';
+import { send, sendJson } from './responses.js';
 import { findRoute, isAmbiguousPath, isGatewayPath, REALTIME_PATH } from './routes.js';
 
 const splitUrl = (url) => {
@@ -12,7 +12,7 @@ const splitUrl = (url) => {
 // Neither the path nor the headers are logged: both can carry tokens
 const logFailure = (upstream, status, code) => console.error(`[server] ${upstream} upstream failed: ${status} ${code}`);
 
-export const createGateway = ({ upstreams, anonKey, serviceRoleKey, functions, timeoutMs = 60_000 }) => {
+export const createGateway = ({ upstreams, anonKey, serviceRoleKey, functions, api, timeoutMs = 60_000 }) => {
   const keys = [anonKey, serviceRoleKey].map((key) => Buffer.from(key));
   const isApiKey = (value) => {
     const given = Buffer.from(value ?? '');
@@ -30,13 +30,14 @@ export const createGateway = ({ upstreams, anonKey, serviceRoleKey, functions, t
       return true;
     }
     const route = findRoute(path);
-    const corsHeaders = route?.cors ? ALLOW_ORIGIN : {};
+    const corsHeaders = { ...(route?.cors && ALLOW_ORIGIN), ...route?.headers };
     const fail = (status, message) => sendJson(res, status, message, corsHeaders);
 
     if (route?.cors && req.method === 'OPTIONS') send(res, 204, preflightHeaders(req));
     else if (!route) fail(404, 'Not Found');
     else if (route.functions) functions(req, res);
-    else if (route.status) fail(route.status, 'Forbidden');
+    else if (route.api) api(req, res);
+    else if (route.status) fail(route.status, route.message);
     else if (route.needsKey && !isApiKey(req.headers.apikey)) fail(401, 'Invalid API key');
     else {
       const headers = forwardedHeaders(req);
@@ -48,7 +49,6 @@ export const createGateway = ({ upstreams, anonKey, serviceRoleKey, functions, t
         timeoutMs,
         responseHeaders: (upstreamHeaders) => ({
           ...(route.cors ? withCors(upstreamHeaders) : upstreamHeaders),
-          ...(route.sandbox && { 'content-security-policy': SANDBOX_CSP }),
           'x-content-type-options': 'nosniff',
         }),
         onError: (status, code) => {

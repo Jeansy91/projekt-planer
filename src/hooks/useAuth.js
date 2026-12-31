@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
+import * as api from '../data/api';
 import { supabase, isSupabaseConfigured } from '../data/supabase';
 import { invokeFunction } from '../data/invokeFunction';
 import { removeAvatarFile, uploadAvatarFile } from '../data/avatars';
@@ -72,16 +73,14 @@ export const useAuth = () => {
 
   const fetchOrCreateProfile = useCallback(async (authUser) => {
     if (!supabase) return null;
-    const { data, error } = await supabase.from('profiles').select('*').eq('id', authUser.id).maybeSingle();
+    const { data, error } = await api.getProfile(authUser.id);
     if (data) return data;
     // Query failed (network/RLS error) — don't overwrite an existing profile
     if (error) return null;
 
     // Profile missing (user created before trigger existed) — create it
-    const { data: created } = await supabase.from('profiles')
-      .insert({ id: authUser.id, email: authUser.email, display_name: authUser.email?.split('@')[0] || 'User' })
-      .select()
-      .single();
+    const { data: created } = await api.createProfile(
+      { id: authUser.id, email: authUser.email, display_name: authUser.email?.split('@')[0] || 'User' });
     return created;
   }, []);
 
@@ -217,7 +216,7 @@ export const useAuth = () => {
         if (!isLatest()) return;
         setProfile(p);
         if (p?.email) {
-          await supabase.rpc('resolve_pending_invites', { p_user_id: u.id, p_email: p.email });
+          await api.resolveInvites(u.id, p.email);
         }
       } catch (err) {
         console.error('Auth state post-processing failed:', err);
@@ -263,7 +262,7 @@ export const useAuth = () => {
 
   const checkEmailExists = useCallback(async (email) => {
     if (!supabase) return { exists: false, error: null };
-    const { data, error } = await supabase.rpc('check_email_exists', { p_email: email });
+    const { data, error } = await api.emailExists(email);
     if (error) return { exists: false, error };
     return { exists: !!data, error: null };
   }, []);
@@ -340,7 +339,7 @@ export const useAuth = () => {
 
   const updateProfile = useCallback(async (updates) => {
     if (!supabase || !user) return;
-    const { data } = await supabase.from('profiles').update(updates).eq('id', user.id).select().single();
+    const { data } = await api.updateProfile(user.id, updates);
     if (data) setProfile(data);
   }, [user]);
 

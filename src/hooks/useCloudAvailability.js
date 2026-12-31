@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { isSupabaseConfigured, supabase } from '../data/supabase';
+import { checkStatus } from '../data/api';
+import { isSupabaseConfigured } from '../data/supabase';
 
 const CHECK_INTERVAL_MS = 30000;
 
@@ -23,7 +24,7 @@ export const useCloudAvailability = () => {
 
       checking = true;
       try {
-        const { error } = await supabase.from('projects').select('id').limit(1);
+        const { error } = await checkStatus();
         if (active) {
           setIsAvailable(navigator.onLine && !error);
           setIsChecked(true);

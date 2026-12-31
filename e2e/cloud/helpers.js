@@ -41,7 +41,7 @@ export const createCloudProject = async (page, title) => {
   // The title is saved 500 ms after the last input; until then others see the default one
   const saved = page.waitForResponse((response) => response.ok()
     && response.request().method() === 'PATCH'
-    && response.url().includes('/rest/v1/projects')
+    && response.url().includes('/api/v1/projects/')
     && response.request().postData()?.includes(title));
   await page.keyboard.press('Enter');
   await saved;

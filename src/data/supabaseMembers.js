@@ -1,12 +1,10 @@
-import { supabase } from './supabase';
+import * as api from './api';
+import { isSupabaseConfigured } from './supabase';
 import { invokeFunction } from './invokeFunction';
 
 export const getMembers = async (projectId) => {
-  if (!supabase) return [];
-  const { data } = await supabase
-    .from('project_members')
-    .select('user_id, role, profiles:user_id(email, display_name, avatar_url)')
-    .eq('project_id', projectId);
+  if (!isSupabaseConfigured) return [];
+  const { data } = await api.getMembers(projectId);
   return (data || []).map(m => ({
     userId: m.user_id,
     role: m.role,
@@ -17,7 +15,7 @@ export const getMembers = async (projectId) => {
 };
 
 export const inviteMember = async (projectId, email, role = 'editor') => {
-  if (!supabase) return { success: false, error: 'not_configured' };
+  if (!isSupabaseConfigured) return { success: false, error: 'not_configured' };
 
   // Clean up ghost users and send registration email BEFORE the RPC.
   // Ghost users (from old inviteUserByEmail) have auth + profile entries
@@ -34,74 +32,63 @@ export const inviteMember = async (projectId, email, role = 'editor') => {
     return { success: false, error: 'email_failed' };
   }
 
-  const { data, error } = await supabase.rpc('invite_member', {
-    p_project_id: projectId,
-    p_email: email,
-    p_role: role,
-  });
+  const { data, error } = await api.inviteMember(projectId, email, role);
   if (error) return { success: false, error: error.message };
 
   return data;
 };
 
 export const removeMember = async (projectId, userId) => {
-  if (!supabase) return false;
-  const { error } = await supabase.from('project_members').delete().match({ project_id: projectId, user_id: userId });
+  if (!isSupabaseConfigured) return false;
+  const { error } = await api.removeMember(projectId, userId);
   return !error;
 };
 
 export const getPendingInvites = async (projectId) => {
-  if (!supabase) return [];
-  const { data } = await supabase.from('pending_invites').select('*').eq('project_id', projectId);
+  if (!isSupabaseConfigured) return [];
+  const { data } = await api.getPendingInvites(projectId);
   return data || [];
 };
 
 export const updateMemberRole = async (projectId, userId, role) => {
-  if (!supabase) return { error: 'not_configured' };
-  const { error } = await supabase.rpc('update_member_role', {
-    p_project_id: projectId,
-    p_user_id: userId,
-    p_role: role,
-  });
+  if (!isSupabaseConfigured) return { error: 'not_configured' };
+  const { error } = await api.updateMemberRole(projectId, userId, role);
   return { error: error?.message || null };
 };
 
 export const transferOwnership = async (projectId, newOwnerId) => {
-  if (!supabase) return { error: 'not_configured' };
-  const { error } = await supabase.rpc('transfer_ownership', {
-    p_project_id: projectId,
-    p_new_owner_id: newOwnerId,
-  });
+  if (!isSupabaseConfigured) return { error: 'not_configured' };
+  const { error } = await api.transferOwnership(projectId, newOwnerId);
   return { error: error?.message || null };
 };
 
 export const removePendingInvite = async (inviteId) => {
-  if (!supabase) return false;
-  const { error } = await supabase.from('pending_invites').delete().eq('id', inviteId);
+  if (!isSupabaseConfigured) return false;
+  const { error } = await api.deletePendingInvite(inviteId);
   return !error;
 };
 
 export const updatePendingInviteRole = async (inviteId, role) => {
-  if (!supabase) return { error: 'not_configured' };
-  const { error } = await supabase.from('pending_invites').update({ role }).eq('id', inviteId);
+  if (!isSupabaseConfigured) return { error: 'not_configured' };
+  const { error } = await api.updatePendingInvite(inviteId, { role });
   return { error: error?.message || null };
 };
 
 export const resendInvite = async (projectId, email) => {
-  if (!supabase) return { success: false };
+  if (!isSupabaseConfigured) return { success: false };
   const { data, error } = await invokeFunction('invite-user', { email, projectId });
   if (error) return { success: false };
   return { success: !data?.error };
 };
 
 export const getProfileById = async (userId) => {
-  if (!supabase) return null;
-  const { data } = await supabase.from('profiles').select('*').eq('id', userId).maybeSingle();
+  if (!isSupabaseConfigured) return null;
+  const { data } = await api.getProfile(userId);
   return data;
 };
 
 export const getProfilesByIds = async (userIds) => {
-  if (!supabase || !userIds.length) return {};
-  const { data } = await supabase.from('profiles').select('id, display_name, email').in('id', userIds);
+  if (!isSupabaseConfigured || !userIds.length) return {};
+  const { data } = await api.getProfiles(userIds);
   return Object.fromEntries((data || []).map(p => [p.id, p.display_name || p.email || p.id]));
 };

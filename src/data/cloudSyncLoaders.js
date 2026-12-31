@@ -1,20 +1,20 @@
 // Pure loaders for Cloud sync. Decoupled from React so the Resync data path
-// can be tested against an in-memory supabase stub.
+// can be tested against a stubbed API.
 //
-// createResyncLoader({ supabase, mappers }) returns fetchAll(projectId) which
+// createResyncLoader({ api, mappers }) returns fetchAll(projectId) which
 // fetches Tasks, Teams, Lanes, and the Project title in the shape the Cloud
 // sync coordinator expects from coordinator.resync({ fetchAll }).
 
-export const createResyncLoader = ({ supabase, mappers }) => {
+export const createResyncLoader = ({ api, mappers }) => {
   const { fromDbTask, fromDbTeams } = mappers;
 
   return async (projectId) => {
-    if (!supabase || !projectId) return null;
+    if (!api || !projectId) return null;
 
     const [tasksRes, teamsRes, projectRes] = await Promise.all([
-      supabase.from('tasks').select('*').eq('project_id', projectId),
-      supabase.from('teams').select('*').eq('project_id', projectId),
-      supabase.from('projects').select('*').eq('id', projectId).single(),
+      api.getTasks(projectId),
+      api.getTeams(projectId),
+      api.getProject(projectId),
     ]);
 
     if (tasksRes.error || teamsRes.error || projectRes.error) {
@@ -27,10 +27,9 @@ export const createResyncLoader = ({ supabase, mappers }) => {
     const dbTeams = teamsRes.data;
     const project = projectRes.data;
 
-    const teamIds = (dbTeams || []).map(t => t.id);
     let dbLanes = [];
-    if (teamIds.length > 0) {
-      const lanesRes = await supabase.from('lanes').select('*').in('team_id', teamIds);
+    if (dbTeams?.length > 0) {
+      const lanesRes = await api.getLanes(projectId);
       if (lanesRes.error) {
         console.warn('[CloudSync] Resync aborted — lanes query error:', lanesRes.error.message);
         return null;

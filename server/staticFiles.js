@@ -37,6 +37,9 @@ const listFiles = (root) => new Map(
         headers: {
           'content-type': CONTENT_TYPES[extname(file).toLowerCase()] ?? 'application/octet-stream',
           'content-length': size,
+          // Only the files below /assets/ carry their content in the name. Without
+          // this a browser may keep showing the page of the previous release
+          ...(!relative(root, file).startsWith(`assets${sep}`) && { 'cache-control': 'no-cache' }),
           etag: `"${mtime.getTime().toString(16)}-${size.toString(16)}"`,
           'last-modified': mtime.toUTCString(),
         },
@@ -72,7 +75,12 @@ export const createStaticHandler = (webRoot, publicEnv) => {
     // Every other unknown path is a route of the app
     const { file, headers } = files.get(path) ?? files.get('/index.html');
     if (isUnchanged(req, headers)) {
-      res.writeHead(304, { ...SECURITY_HEADERS, etag: headers.etag, 'last-modified': headers['last-modified'] });
+      res.writeHead(304, {
+        ...SECURITY_HEADERS,
+        ...(headers['cache-control'] && { 'cache-control': headers['cache-control'] }),
+        etag: headers.etag,
+        'last-modified': headers['last-modified'],
+      });
       return res.end();
     }
     res.writeHead(200, { ...SECURITY_HEADERS, ...headers });

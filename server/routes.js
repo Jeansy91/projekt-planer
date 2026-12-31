@@ -1,5 +1,5 @@
 // The storage service is gone, but its URLs must not be answered with the app
-const PREFIXES = ['/auth/v1/', '/rest/v1/', '/realtime/v1/', '/storage/v1/', '/functions/v1/'];
+const PREFIXES = ['/api/', '/auth/v1/', '/rest/v1/', '/realtime/v1/', '/storage/v1/', '/functions/v1/'];
 
 export const REALTIME_PATH = '/realtime/v1/websocket';
 
@@ -16,10 +16,13 @@ export const findRoute = (path) => {
   // Opened from links in mails, which carry no API key
   if (path === '/auth/v1/verify') return { upstream: 'auth', path: '/verify', cors: true };
   if (path.startsWith('/auth/v1/')) return { upstream: 'auth', path: below(path, '/auth/v1/'), cors: true, needsKey: true };
-  // The root is the OpenAPI description of the whole schema
-  if (path === '/rest/v1/') return { status: 403, cors: true };
+  // Served by this server (api/), which checks the session itself and needs no key
+  if (path.startsWith('/api/v1/')) return { api: true, cors: true };
+  // The former data API. A tab of an older app version that still calls it has
+  // to see an error: every other answer would pretend that its changes are saved.
+  // The browser may also still hold the old page, which it has to fetch again.
   if (path.startsWith('/rest/v1/')) {
-    return { upstream: 'rest', path: below(path, '/rest/v1/'), cors: true, needsKey: true, sandbox: true };
+    return { status: 410, message: 'This app version is outdated. Reload the page.', headers: { 'clear-site-data': '"cache"' }, cors: true };
   }
   // Served by this server (functions/), which checks the session itself and needs no key
   if (path.startsWith('/functions/v1/')) return { functions: true };

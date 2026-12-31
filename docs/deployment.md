@@ -46,10 +46,9 @@ docker compose up -d
 
 | Service | Image | Purpose |
 |---|---|---|
-| `app` | `ghcr.io/jeansy91/projekt-planer` | The app and its API on one URL and port; applies the migrations, runs the account functions, stores the profile pictures and sends the push reminders |
+| `app` | `ghcr.io/jeansy91/projekt-planer` | The app and its API on one URL and port, including the [data API](api.md); applies the migrations, runs the account functions, stores the profile pictures and sends the push reminders |
 | `db` | Supabase Postgres | Database |
 | `auth` | GoTrue | Sign-up, login, MFA, mails |
-| `rest` | PostgREST | Data API |
 | `realtime` | Supabase Realtime | Live updates between collaborators |
 
 Studio, imgproxy, the connection pooler and the logging stack are left out. The database init scripts come from the official Supabase Docker setup, see [`docker/supabase/README.md`](../docker/supabase/README.md).
@@ -65,7 +64,7 @@ cp .env.self-hosted.example .env
 sh scripts/generate-supabase-secrets.sh
 ```
 
-The script needs `openssl` (on Windows, run it in Git Bash) and writes a database password, the JWT secret, the anon and service role keys and the Realtime keys into `.env`. It refuses to overwrite existing secrets, because new ones lock you out of an existing database. The app refuses to start while the anon or service role key is still the placeholder `change-me`.
+The script needs `openssl` (on Windows, run it in Git Bash) and writes a database password, the JWT secret, the anon and service role keys and the Realtime keys into `.env`. It refuses to overwrite existing secrets, because new ones lock you out of an existing database. The app refuses to start while the anon key, the service role key or the JWT secret is still the placeholder `change-me`, or while the secret is shorter than 32 characters.
 
 Then edit `.env`:
 
@@ -108,6 +107,21 @@ location / {
 ```
 
 with `map $http_upgrade $connection_upgrade { default upgrade; '' close; }` in the `http` block.
+
+#### Upgrade to the own data API (without PostgREST)
+
+The app now reads and writes the data itself and the `rest` service is gone. The database does not change. Image and compose file belong together:
+
+1. Back up the database (see below).
+2. Ask users to let the app finish saving and to close it.
+3. Take the new compose file (`git pull`), and set `PROJEKT_PLANER_VERSION` to the release that contains it, or newer, if it pins a version.
+4. Run `docker compose -f docker-compose.self-hosted.yml pull app`, then `docker compose -f docker-compose.self-hosted.yml up -d --remove-orphans`.
+
+The new compose file passes `API_DATABASE_URL` and `JWT_SECRET` to the app. With an older file the new image does not start and logs `Missing API_DATABASE_URL, JWT_SECRET`. `JWT_SECRET` needs at least 32 characters, as PostgREST did. A `REST_UPSTREAM` that is still set does no harm.
+
+A browser tab that was opened before the upgrade still calls `/rest/v1` and gets 410, which also tells the browser to drop its HTTP cache, so that it does not load the old page again (over HTTPS or on `localhost`; elsewhere reload with Ctrl+F5). Within 30 seconds it shows the cloud as unavailable and locks the project; changes it could not send show "not saved". Reload the page. Changes made in such a tab after the server was replaced are lost by the reload, so copy them by hand first.
+
+This also works from earlier versions; follow their steps below as well. Other clients of `/rest/v1` have to stop using it.
 
 #### Upgrade to profile pictures without Supabase Storage
 
@@ -190,7 +204,7 @@ Only data stored in the database can be pushed. A run that sent or failed someth
 - serves the built app and answers every unknown path with `index.html`, so React Router handles routes such as `/project/<id>`
 - generates `/env-config.js` from `SUPABASE_PROJECT_URL` and `SUPABASE_PUBLISHABLE_KEY`
 - answers `/healthz` with `ok`
-- if the three `*_UPSTREAM` variables are set, as in `docker-compose.self-hosted.yml`: forwards the Supabase API paths ([Security](security.md#self-hosted-api)), answers the [account functions](functions.md), stores the [profile pictures](functions.md#profile-pictures) and sends the reminders
+- if both `*_UPSTREAM` variables are set, as in `docker-compose.self-hosted.yml`: forwards the Supabase API paths ([Security](security.md#self-hosted-api)), serves the [data API](api.md), answers the [account functions](functions.md), stores the [profile pictures](functions.md#profile-pictures) and sends the reminders
 
 It listens on port 80 only and runs as the user `node` once the port is bound. Terminate TLS in a reverse proxy in front of it (Traefik, Caddy, NGINX). It writes no access log.
 

@@ -57,7 +57,7 @@ test('should_persist_title_when_renamed_as_soon_as_project_is_loaded', async ({ 
   const title = `Renamed ${Date.now()}`;
   await test.step('register member', () => register(member, memberEmail, 'Member'));
   await test.step('register owner', () => register(owner, uniqueEmail('owner'), 'Owner'));
-  await owner.route('**/rest/v1/user_project_settings*', async (route) => {
+  await owner.route('**/api/v1/projects/*/settings', async (route) => {
     await new Promise((resolve) => setTimeout(resolve, 2000));
     await route.continue();
   });

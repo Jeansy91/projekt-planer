@@ -10,13 +10,13 @@ const url = process.env.SUPABASE_PROJECT_URL;
 const key = process.env.SUPABASE_PUBLISHABLE_KEY;
 const dbUrl = process.env.SUPABASE_DB_URL || 'postgresql://postgres:postgres@127.0.0.1:54322/postgres';
 
-// Runs a query as the service role and rolls it back, so that nothing is claimed for real
-const asServiceRole = async (query) => {
-  const commands = ['begin', 'set local role service_role', query, 'rollback'];
+const psql = async (...commands) => {
   const { stdout } = await promisify(execFile)('psql',
     [dbUrl, '-X', '-qtA', '-v', 'ON_ERROR_STOP=1', ...commands.flatMap(command => ['-c', command])]);
   return stdout.trim();
 };
+// Runs a query as the service role and rolls it back, so that nothing is claimed for real
+const asServiceRole = (query) => psql('begin', 'set local role service_role', query, 'rollback');
 
 const claimedEndpoints = () =>
   asServiceRole("select endpoint from public.claim_push_subscriptions('2030-01-01 10:00Z')");
@@ -33,18 +33,18 @@ test('a signed-in user registers a device for reminders', async ({ request }) =>
 
   const { publicKey } = await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveBits']);
   const endpoint = `https://fcm.googleapis.com/fcm/send/e2e-${crypto.randomUUID()}`;
-  const { error: saveError } = await supabase.rpc('save_push_subscription', {
-    p_endpoint: endpoint,
-    p_p256dh: Buffer.from(await crypto.subtle.exportKey('raw', publicKey)).toString('base64url'),
-    p_auth: Buffer.from(crypto.getRandomValues(new Uint8Array(16))).toString('base64url'),
-    p_time_zone: 'UTC',
-    p_language: 'de',
+  const saved = await request.post(`${url}/api/v1/push-subscriptions`, {
+    headers: { authorization: `Bearer ${signUp.session.access_token}` },
+    data: {
+      endpoint,
+      p256dh: Buffer.from(await crypto.subtle.exportKey('raw', publicKey)).toString('base64url'),
+      auth: Buffer.from(crypto.getRandomValues(new Uint8Array(16))).toString('base64url'),
+      time_zone: 'UTC',
+      language: 'de',
+    },
   });
-  expect(saveError).toBeNull();
-
-  const { data: rows, error: selectError } = await supabase.from('push_subscriptions').select('endpoint');
-  expect(selectError).toBeNull();
-  expect(rows).toEqual([{ endpoint }]);
+  expect(saved.status()).toBe(204);
+  expect(await psql(`select endpoint from public.push_subscriptions where user_id = '${signUp.user.id}'`)).toBe(endpoint);
 
   const response = await request.post(`${url}/functions/v1/send-reminders`, { headers: { apikey: key } });
   // The reminders run on a timer in the server, there is no route to trigger them
