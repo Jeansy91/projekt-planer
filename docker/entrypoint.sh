@@ -1,15 +1,6 @@
 #!/bin/sh
 set -e
 
-# Generate runtime env config for the frontend
-cat > /usr/share/nginx/html/env-config.js <<EOF
-window.__ENV = {
-  SUPABASE_PROJECT_URL: "${SUPABASE_PROJECT_URL:-}",
-  SUPABASE_PUBLISHABLE_KEY: "${SUPABASE_PUBLISHABLE_KEY:-}"
-};
-EOF
-echo "[entrypoint] Generated /env-config.js"
-
 # Run pending Supabase migrations if DATABASE_URL is set
 if [ -n "$DATABASE_URL" ]; then
   echo "[entrypoint] Running database migrations..."
@@ -129,4 +120,5 @@ if [ -n "$DATABASE_URL" ] && [ -n "$functions_url" ]; then
   ) &
 fi
 
-exec nginx -g "daemon off;"
+# Serves the app and, in the self-hosted stack, the Supabase API (server/)
+exec node /app/server/index.js

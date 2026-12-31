@@ -6,11 +6,11 @@ commit `a522111d516e`, licensed under the [Apache License 2.0](https://github.co
 
 | File | Purpose | Changes |
 |---|---|---|
-| `kong.yml` | API gateway routes for Auth, REST, Realtime, Storage and Functions | Studio, pg-meta, MCP and analytics routes and the dashboard login removed |
-| `kong-entrypoint.sh` | Renders `kong.yml` with the API keys | none |
 | `realtime-entrypoint.sh` | Generates the Erlang cookie for Realtime | none |
 | `db/*.sql` | Database init: role passwords, JWT expiry, Realtime schema, webhooks | none |
 | `functions/main/`, `functions/deno.jsonc` | Edge Runtime router that serves the Projekt-Planer functions | none |
+
+The official setup puts the Kong API gateway in front of these services. Here the app container does that, see [`server/`](../../server) and [ADR 0009](../../docs/adr/0009-own-server-replaces-nginx-and-kong.md).
 
 When updating the image versions in the compose file, compare these files with the
 same version of the official setup.

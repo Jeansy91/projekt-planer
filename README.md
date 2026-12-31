@@ -43,7 +43,7 @@ Projekt-Planer is an interactive project planner with a Gantt chart and a swimla
 - **Frontend**: React, Vite, Tailwind CSS, BlockNote (rich-text notes), Lucide icons
 - **i18n**: react-i18next
 - **Cloud backend (optional)**: Supabase (auth, Postgres with Row Level Security, Edge Functions)
-- **Serving**: NGINX in a Docker image
+- **Serving**: a small Node server in a Docker image
 - **Tests**: Vitest, Playwright
 
 ## Quick Start
@@ -76,7 +76,7 @@ docker compose up -d
 
 ### Fully self-hosted, including Supabase
 
-[`docker-compose.self-hosted.yml`](docker-compose.self-hosted.yml) runs Projekt-Planer together with its own Supabase backend (Postgres, Auth, REST, Realtime, Storage, Edge Functions and the API gateway):
+[`docker-compose.self-hosted.yml`](docker-compose.self-hosted.yml) runs Projekt-Planer together with its own Supabase backend (Postgres, Auth, REST, Realtime, Storage and Edge Functions), all behind one URL and port:
 
 ```bash
 git clone https://github.com/Jeansy91/projekt-planer.git
@@ -86,7 +86,7 @@ sh scripts/generate-supabase-secrets.sh
 docker compose -f docker-compose.self-hosted.yml up -d
 ```
 
-Set the URLs and your mail server in `.env` before the first start. Details, reverse proxy and backups: [Deployment](docs/deployment.md#self-hosted-supabase).
+Set the URL and your mail server in `.env` before the first start. Details, reverse proxy and backups: [Deployment](docs/deployment.md#self-hosted-supabase).
 
 To build the image yourself, run `docker build -t projekt-planer .` in the repository.
 
@@ -116,7 +116,7 @@ yarn test:e2e:cloud          # E2E tests for accounts and sharing, needs the loc
 
 ## Configuration
 
-All settings are read from environment variables. See [`.env.example`](.env.example) for a template. The frontend values are written to `env-config.js` at container start, so one image works for every environment.
+All settings are read from environment variables. See [`.env.example`](.env.example) for a template. The frontend values reach the browser through `env-config.js` at runtime, so one image works for every environment.
 
 | Variable | Description | Used by |
 |---|---|---|
@@ -145,7 +145,7 @@ Never pass `SUPABASE_ACCESS_TOKEN` or `DATABASE_URL` to `yarn dev` or `yarn buil
 
 1. ESLint, unit tests and a production build.
 2. Security checks from `.github/workflows/security.yml` (see below).
-3. On pull requests: the E2E tests from `.github/workflows/e2e.yml`, with local projects and against a local Supabase.
+3. On pull requests: the E2E tests from `.github/workflows/e2e.yml`, with local projects, against a local Supabase and against the self-hosted stack.
 4. Builds the Docker image and starts it once in a container as a smoke test.
 5. On `main` only: pushes the image to `ghcr.io/jeansy91/projekt-planer`, commits the new version to `package.json` and creates a GitHub release.
 
@@ -189,7 +189,8 @@ supabase/
 e2e/
   tests/                # E2E tests with local projects
   cloud/                # E2E tests against Supabase
-docker/                 # nginx.conf, container entrypoint, Supabase config for self-hosting
+server/                 # Serves the app and, self-hosted, forwards to the Supabase services
+docker/                 # Container entrypoint, Supabase config for self-hosting
 docs/                   # User guide, technical docs, ADRs
 public/                 # Static assets and screenshots
 scripts/                # Screenshot generator

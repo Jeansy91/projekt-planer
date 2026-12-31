@@ -16,5 +16,6 @@ export default [
   },
   { files: ['src/**/*.{js,jsx}', 'public/**/*.js'], languageOptions: { globals: globals.browser } },
   { files: ['src/**/*.test.{js,jsx}'], languageOptions: { globals: globals.node } },
+  { files: ['server/**/*.js'], languageOptions: { globals: globals.node } },
   { files: ['*.js', 'scripts/**/*.mjs', 'e2e/**/*.js'], languageOptions: { globals: { ...globals.node, ...globals.browser } } },
 ];

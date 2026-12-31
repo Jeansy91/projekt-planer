@@ -1,13 +1,13 @@
 # Deployment
 
-Every release publishes a Docker image to `ghcr.io/jeansy91/projekt-planer`. The image serves the app with NGINX and can prepare a Supabase project at start: apply migrations, deploy the Edge Functions and set their secrets.
+Every release publishes a Docker image to `ghcr.io/jeansy91/projekt-planer`. The image serves the app with its own small Node server and can prepare a Supabase project at start: apply migrations, deploy the Edge Functions and set their secrets.
 
 ## Image
 
 The `Dockerfile` builds in two stages:
 
 1. **Build** (`node` alpine image): `yarn install --immutable` and `yarn build`. The Supabase CLI binary comes from `node_modules` (the musl build pinned in `yarn.lock`), so the CLI in the image always matches the one used in development and CI.
-2. **Runtime** (`nginx` alpine image): the built app, `docker/nginx.conf`, the migrations, the Edge Functions, the email templates (served under `/email-templates/` for self-hosted Supabase Auth), `psql`, `curl` and the Supabase CLI. `docker/entrypoint.sh` is the entrypoint.
+2. **Runtime** (`node` alpine image): the built app, the server from `server/`, the migrations, the Edge Functions, the email templates (served under `/email-templates/` for self-hosted Supabase Auth), `psql`, `curl` and the Supabase CLI. `docker/entrypoint.sh` is the entrypoint.
 
 Build it yourself with:
 
@@ -64,8 +64,7 @@ docker compose up -d
 
 | Service | Image | Purpose |
 |---|---|---|
-| `app` | `ghcr.io/jeansy91/projekt-planer` | The app; applies the migrations and installs the Edge Functions on start |
-| `gateway` | Kong | Supabase API on one port: Auth, REST, Realtime, Storage, Functions |
+| `app` | `ghcr.io/jeansy91/projekt-planer` | The app and the Supabase API on one URL and port; applies the migrations and installs the Edge Functions on start |
 | `db` | Supabase Postgres | Database |
 | `auth` | GoTrue | Sign-up, login, MFA, mails |
 | `rest` | PostgREST | Data API |
@@ -73,7 +72,7 @@ docker compose up -d
 | `storage` | Supabase Storage | Avatars, stored in a Docker volume |
 | `functions` | Supabase Edge Runtime | The Projekt-Planer Edge Functions |
 
-Studio, imgproxy, the connection pooler and the logging stack are left out. The gateway configuration, the database init scripts and the functions router come from the official Supabase Docker setup, see [`docker/supabase/README.md`](../docker/supabase/README.md).
+Studio, imgproxy, the connection pooler and the logging stack are left out. The database init scripts and the functions router come from the official Supabase Docker setup, see [`docker/supabase/README.md`](../docker/supabase/README.md).
 
 Supabase names 4 GB of RAM as the minimum for its full stack; this one leaves out several services and needs less. Docker Compose 2.24 or later is required.
 
@@ -86,17 +85,16 @@ cp .env.self-hosted.example .env
 sh scripts/generate-supabase-secrets.sh
 ```
 
-The script needs `openssl` (on Windows, run it in Git Bash) and writes a database password, the JWT secret, the anon and service role keys and the Realtime keys into `.env`. It refuses to overwrite existing secrets, because new ones lock you out of an existing database. Kong refuses to start while the anon or service role key is still the placeholder `change-me`.
+The script needs `openssl` (on Windows, run it in Git Bash) and writes a database password, the JWT secret, the anon and service role keys and the Realtime keys into `.env`. It refuses to overwrite existing secrets, because new ones lock you out of an existing database. The app refuses to start while the anon or service role key is still the placeholder `change-me`.
 
 Then edit `.env`:
 
 | Variable | Value |
 |---|---|
-| `PROJEKT_PLANER_URL` | Public URL of the app, for example `https://planner.example.com` |
-| `SUPABASE_PUBLIC_URL` | Public URL of the Supabase API, for example `https://api.planner.example.com` |
+| `PROJEKT_PLANER_URL` | Public URL of the app and its API, without a trailing slash, for example `https://planner.example.com` |
 | `SMTP_*` | Your mail server; sign-up confirmation, password reset and invitations need it |
 
-For a quick test on one machine, keep the defaults `http://localhost:8080` and `http://localhost:8000`.
+For a quick test on one machine, keep the default `http://localhost:8080`.
 
 #### 2. Start
 
@@ -108,7 +106,45 @@ On the first start, Postgres initialises, Auth and Storage create their schemas,
 
 #### 3. Reverse proxy and TLS
 
-Both URLs must be reachable from the browser, over HTTPS in production. Put a reverse proxy (Caddy, Traefik, NGINX) in front of port `8080` (app) and port `8000` (API), and bind the ports to `127.0.0.1` if the proxy runs on the same host. Realtime needs WebSocket support on the API host.
+In production the URL must be served over HTTPS. Put a reverse proxy (Caddy, Traefik, NGINX) in front of port `8080`, and bind the port to `127.0.0.1` if the proxy runs on the same host. The proxy must:
+
+- pass WebSocket upgrades on `/realtime/v1/websocket`
+- pass the `Host` header and set `X-Forwarded-Proto`
+- allow request bodies of up to 50 MB, and responses that take up to 160 seconds below `/functions/v1/`
+
+Caddy does this with `reverse_proxy 127.0.0.1:8080`. NGINX needs:
+
+```nginx
+location / {
+    proxy_pass http://127.0.0.1:8080;
+    proxy_http_version 1.1;
+    proxy_set_header Upgrade $http_upgrade;
+    proxy_set_header Connection $connection_upgrade;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_read_timeout 160s;
+    client_max_body_size 50m;
+}
+```
+
+with `map $http_upgrade $connection_upgrade { default upgrade; '' close; }` in the `http` block.
+
+#### Upgrade from a setup with the Kong gateway
+
+The app container now serves the Supabase API itself, and the `gateway` service is gone. Before you start the stack again:
+
+1. Take the new compose file (`git pull`).
+2. If `PROJEKT_PLANER_VERSION` in `.env` pins a version, set it to the release that contains this file or a newer one. An older image cannot serve the API.
+3. Remove `SUPABASE_API_PORT` from `.env` and choose one of the two URL setups below.
+4. Run `docker compose -f docker-compose.self-hosted.yml pull app`, then `docker compose -f docker-compose.self-hosted.yml up -d --remove-orphans`.
+
+URL setups:
+
+- **One URL:** remove `SUPABASE_PUBLIC_URL` from `.env` and the API host from your reverse proxy. Profile pictures are stored with the address of the old API host and have to be uploaded again.
+- **Keep the API host name:** leave `SUPABASE_PUBLIC_URL` in `.env` and point the API host name at the app port. If the browser reaches the API directly on port `8000`, without a reverse proxy, add `"8000:80"` to the `ports` of `app`.
+
+Either way, links in mails sent before the upgrade use the old address. Requests that only Kong served, such as the S3 protocol of Storage or the OAuth and SSO endpoints of Auth, are no longer available.
 
 #### Updates and backups
 
@@ -120,13 +156,12 @@ Both URLs must be reachable from the browser, over HTTPS in production. Put a re
 
 `docker/entrypoint.sh` runs these steps, each one only when its variables are set:
 
-1. Write `env-config.js` with the Supabase URL and publishable key.
-2. Apply pending migrations with `psql` (`DATABASE_URL`). Applied files are tracked in `public._migrations`.
-3. Set the Supabase auth `site_url` (`PROJEKT_PLANER_URL`, `SUPABASE_ACCESS_TOKEN`, `SUPABASE_PROJECT_REF`).
-4. Copy the Edge Functions into the folder served by a self-hosted edge runtime (`FUNCTIONS_DIR`).
-5. Set the Edge Function secrets and deploy all functions to a hosted project (`SUPABASE_ACCESS_TOKEN`, `SUPABASE_PROJECT_REF`).
-6. Start the reminder trigger in the background (`DATABASE_URL` and `SUPABASE_INTERNAL_URL` or `SUPABASE_PROJECT_URL`).
-7. Start NGINX.
+1. Apply pending migrations with `psql` (`DATABASE_URL`). Applied files are tracked in `public._migrations`.
+2. Set the Supabase auth `site_url` (`PROJEKT_PLANER_URL`, `SUPABASE_ACCESS_TOKEN`, `SUPABASE_PROJECT_REF`).
+3. Copy the Edge Functions into the folder served by a self-hosted edge runtime (`FUNCTIONS_DIR`).
+4. Set the Edge Function secrets and deploy all functions to a hosted project (`SUPABASE_ACCESS_TOKEN`, `SUPABASE_PROJECT_REF`).
+5. Start the reminder trigger in the background (`DATABASE_URL` and `SUPABASE_INTERNAL_URL` or `SUPABASE_PROJECT_URL`).
+6. Start the server (`server/index.js`).
 
 ## Push reminders
 
@@ -145,9 +180,16 @@ printf 'x-reminder-secret: %s\n' "$REMINDER_SECRET" |
   curl -sS -f -H @- -d '' https://<ref>.supabase.co/functions/v1/send-reminders
 ```
 
-## NGINX
+## Server
 
-`docker/nginx.conf` serves the static files and falls back to `index.html` for every path, so React Router handles routes such as `/project/<id>`. The container listens on port 80 only; terminate TLS in a reverse proxy in front of it (Traefik, Caddy, NGINX).
+`server/` is a small Node server without dependencies:
+
+- serves the built app and answers every unknown path with `index.html`, so React Router handles routes such as `/project/<id>`
+- generates `/env-config.js` from `SUPABASE_PROJECT_URL` and `SUPABASE_PUBLISHABLE_KEY`
+- answers `/healthz` with `ok`
+- forwards the Supabase API paths if the five `*_UPSTREAM` variables are set, as in `docker-compose.self-hosted.yml`; see [Security](security.md#self-hosted-api)
+
+It listens on port 80 only and runs as the user `node` once the port is bound. Terminate TLS in a reverse proxy in front of it (Traefik, Caddy, NGINX). It writes no access log.
 
 ## Production checklist
 

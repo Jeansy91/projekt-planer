@@ -81,9 +81,12 @@ test('should_persist_title_when_renamed_as_soon_as_project_is_loaded', async ({ 
   });
 
   // Assert: the title reached the database, so fresh page loads show it
+  // The title is saved 500 ms after the last input, and the invitation can be faster
   await test.step('member sees the new title', async () => {
-    await member.reload();
-    await expect(member.getByRole('button', { name: new RegExp(title) }).first()).toBeVisible({ timeout: 15000 });
+    await expect(async () => {
+      await member.reload();
+      await expect(member.getByRole('button', { name: new RegExp(title) }).first()).toBeVisible({ timeout: 5000 });
+    }).toPass({ timeout: 20000 });
   });
   await test.step('owner keeps the new title after reload', async () => {
     await owner.reload();

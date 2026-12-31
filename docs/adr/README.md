@@ -12,3 +12,4 @@ Short records of decisions that shape the code, with the alternatives that were 
 | [0006](0006-undo-reverts-only-the-own-change.md) | Undo reverts only the own change of a step |
 | [0007](0007-dependencies-on-the-successor.md) | Dependencies live on the successor; conflicts are shown, not resolved |
 | [0008](0008-push-reminders-from-the-app-container.md) | Push reminders are triggered by the app container |
+| [0009](0009-own-server-replaces-nginx-and-kong.md) | An own server in the app container replaces NGINX and Kong |

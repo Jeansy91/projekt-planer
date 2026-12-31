@@ -59,6 +59,15 @@ The application supports TOTP-based multi-factor authentication (Google Authenti
 
 **Critical:** The `SUPABASE_SERVICE_ROLE_KEY` has full database access without RLS restrictions. It must never be embedded in the client build or exposed to the browser.
 
+## Self-hosted API
+
+In the self-hosted stack the app server (`server/`) is the public entry point of the Supabase services:
+
+- Only the paths the app needs are forwarded. Auth and REST require the anon or service role key, except `/auth/v1/verify` (links in mails); Storage and the functions check access themselves. The OpenAPI description at `/rest/v1/` is blocked.
+- Paths with encoded slashes, dot segments or double slashes are rejected.
+- App and API share one origin. Responses from REST, Storage and the functions carry a sandbox Content-Security-Policy, so that an uploaded HTML or SVG file cannot run script or read the session.
+- Keys, `Authorization` headers and query strings are not logged.
+
 ## OWASP Top 10 Checklist
 
 | Risk                                           | Status   | Measure                                                                                                                               |

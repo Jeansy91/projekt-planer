@@ -5,7 +5,8 @@
 #   docker compose -f docker-compose.self-hosted.yml up -d
 #
 # Only the Supabase services Projekt-Planer uses are included: Postgres, Auth,
-# PostgREST, Realtime, Storage, the Edge Runtime and the Kong API gateway.
+# PostgREST, Realtime, Storage and the Edge Runtime. The app container serves
+# the app and the Supabase API on the same URL and port.
 # Service definitions and the files in docker/supabase/ follow the official
 # Supabase Docker setup (Apache-2.0), see docker/supabase/README.md.
 # Full guide: docs/deployment.md#self-hosted-supabase
@@ -27,52 +28,31 @@ services:
         condition: service_healthy
       storage:
         condition: service_healthy
+    healthcheck:
+      # The body is checked because an image older than the server answers every
+      # path with the app
+      test: ["CMD-SHELL", "curl -fsS http://localhost/healthz | grep -qx ok"]
+      interval: 5s
+      timeout: 5s
+      retries: 3
+      # The server starts after the migrations
+      start_period: 120s
     environment:
-      SUPABASE_PROJECT_URL: ${SUPABASE_PUBLIC_URL}
-      # The reminder trigger reaches the API inside the Compose network
-      SUPABASE_INTERNAL_URL: http://gateway:8000
+      SUPABASE_PROJECT_URL: ${SUPABASE_PUBLIC_URL:-${PROJEKT_PLANER_URL}}
+      # The reminder trigger runs in this container
+      SUPABASE_INTERNAL_URL: http://localhost
       SUPABASE_PUBLISHABLE_KEY: ${ANON_KEY}
       DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD}@db:5432/postgres
       FUNCTIONS_DIR: /functions
+      AUTH_UPSTREAM: http://auth:9999
+      REST_UPSTREAM: http://rest:3000
+      REALTIME_UPSTREAM: http://realtime-dev.supabase-realtime:4000
+      STORAGE_UPSTREAM: http://storage:5000
+      FUNCTIONS_UPSTREAM: http://functions:9000
+      ANON_KEY: ${ANON_KEY}
+      SERVICE_ROLE_KEY: ${SERVICE_ROLE_KEY}
     volumes:
       - functions:/functions
-
-  gateway:
-    image: kong/kong:3.9.5
-    restart: unless-stopped
-    ports:
-      - "${SUPABASE_API_PORT:-8000}:8000"
-    healthcheck:
-      test: ["CMD", "kong", "health"]
-      interval: 5s
-      timeout: 5s
-      retries: 5
-    volumes:
-      - ./docker/supabase/kong.yml:/home/kong/temp.yml:ro,z
-      - ./docker/supabase/kong-entrypoint.sh:/home/kong/kong-entrypoint.sh:ro,z
-    environment:
-      KONG_DATABASE: "off"
-      KONG_DECLARATIVE_CONFIG: /usr/local/kong/kong.yml
-      KONG_ROUTER_FLAVOR: expressions
-      KONG_DNS_ORDER: LAST,A,CNAME
-      KONG_DNS_NOT_FOUND_TTL: 1
-      KONG_DNS_VALID_TTL: 5
-      KONG_PLUGINS: request-transformer,cors,key-auth,acl,basic-auth,request-termination,ip-restriction,post-function
-      KONG_NGINX_PROXY_PROXY_BUFFER_SIZE: 160k
-      KONG_NGINX_PROXY_PROXY_BUFFERS: 64 160k
-      KONG_PROXY_ACCESS_LOG: /dev/stdout combined
-      SUPABASE_ANON_KEY: ${ANON_KEY}
-      SUPABASE_SERVICE_KEY: ${SERVICE_ROLE_KEY}
-      # Not used here. Set empty so kong-entrypoint.sh removes their key slots
-      # instead of leaving the placeholders in the config
-      SUPABASE_PUBLISHABLE_KEY: ""
-      SUPABASE_SECRET_KEY: ""
-    entrypoint: ["/bin/sh", "/home/kong/kong-entrypoint.sh"]
-    networks:
-      default:
-        # The Edge Functions reach the API under this host name (SUPABASE_URL)
-        aliases:
-          - kong
 
   db:
     image: supabase/postgres:17.12.0.002
@@ -114,7 +94,7 @@ services:
     environment:
       GOTRUE_API_HOST: 0.0.0.0
       GOTRUE_API_PORT: 9999
-      API_EXTERNAL_URL: ${SUPABASE_PUBLIC_URL}/auth/v1
+      API_EXTERNAL_URL: ${SUPABASE_PUBLIC_URL:-${PROJEKT_PLANER_URL}}/auth/v1
       GOTRUE_DB_DRIVER: postgres
       GOTRUE_DB_DATABASE_URL: postgres://supabase_auth_admin:${POSTGRES_PASSWORD}@db:5432/postgres
       GOTRUE_DB_MAX_POOL_SIZE: 10
@@ -127,7 +107,7 @@ services:
       GOTRUE_JWT_DEFAULT_GROUP_NAME: authenticated
       GOTRUE_JWT_EXP: ${JWT_EXPIRY:-3600}
       GOTRUE_JWT_SECRET: ${JWT_SECRET}
-      GOTRUE_JWT_ISSUER: ${SUPABASE_PUBLIC_URL}/auth/v1
+      GOTRUE_JWT_ISSUER: ${SUPABASE_PUBLIC_URL:-${PROJEKT_PLANER_URL}}/auth/v1
       GOTRUE_EXTERNAL_EMAIL_ENABLED: "true"
       GOTRUE_EXTERNAL_ANONYMOUS_USERS_ENABLED: "false"
       GOTRUE_EXTERNAL_PHONE_ENABLED: "false"
@@ -235,8 +215,7 @@ services:
       SERVICE_KEY: ${SERVICE_ROLE_KEY}
       AUTH_JWT_SECRET: ${JWT_SECRET}
       DATABASE_URL: postgres://supabase_storage_admin:${POSTGRES_PASSWORD}@db:5432/postgres
-      STORAGE_PUBLIC_URL: ${SUPABASE_PUBLIC_URL}
-      REQUEST_ALLOW_X_FORWARDED_PATH: "true"
+      STORAGE_PUBLIC_URL: ${SUPABASE_PUBLIC_URL:-${PROJEKT_PLANER_URL}}
       FILE_SIZE_LIMIT: 52428800
       STORAGE_BACKEND: file
       FILE_STORAGE_BACKEND_PATH: /var/lib/storage
@@ -251,8 +230,9 @@ services:
     image: supabase/edge-runtime:v1.79.3
     mem_limit: ${FUNCTIONS_MEMORY_LIMIT:-1g}
     restart: unless-stopped
+    # The app has copied the functions into the volume once it is healthy
     depends_on:
-      gateway:
+      app:
         condition: service_healthy
     healthcheck:
       test: ["CMD-SHELL", "timeout 1 bash -c '</dev/tcp/127.0.0.1/9000'"]
@@ -267,8 +247,8 @@ services:
       - deno-cache:/root/.cache/deno
     environment:
       JWT_SECRET: ${JWT_SECRET}
-      SUPABASE_URL: http://kong:8000
-      SUPABASE_PUBLIC_URL: ${SUPABASE_PUBLIC_URL}
+      SUPABASE_URL: http://app
+      SUPABASE_PUBLIC_URL: ${SUPABASE_PUBLIC_URL:-${PROJEKT_PLANER_URL}}
       SUPABASE_ANON_KEY: ${ANON_KEY}
       SUPABASE_SERVICE_ROLE_KEY: ${SERVICE_ROLE_KEY}
       SUPABASE_DB_URL: postgresql://postgres:${POSTGRES_PASSWORD}@db:5432/postgres

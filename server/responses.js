@@ -1,0 +1,18 @@
+// Sent with every response the server makes itself
+export const SECURITY_HEADERS = {
+  'x-frame-options': 'DENY',
+  'content-security-policy': "frame-ancestors 'none'",
+  'x-content-type-options': 'nosniff',
+  'referrer-policy': 'strict-origin-when-cross-origin',
+};
+
+export const send = (res, status, headers = {}, body = '') => {
+  res.writeHead(status, { ...SECURITY_HEADERS, 'content-length': Buffer.byteLength(body), ...headers });
+  res.end(body);
+};
+
+export const sendText = (res, status, text, headers) =>
+  send(res, status, { 'content-type': 'text/plain; charset=utf-8', ...headers }, text);
+
+export const sendJson = (res, status, message, headers) =>
+  send(res, status, { 'content-type': 'application/json; charset=utf-8', ...headers }, JSON.stringify({ message }));

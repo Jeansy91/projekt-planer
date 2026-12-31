@@ -13,7 +13,7 @@ The [user guide](user/README.md) explains the planner itself: Gantt chart, swiml
 | [Configuration](configuration.md) | Environment variables for the frontend, the container and the Edge Functions |
 | [Database](database.md) | Schema, Row Level Security, helper functions and migrations |
 | [Edge Functions](edge-functions.md) | Endpoints, request and response formats |
-| [Deployment](deployment.md) | Docker image, container start, nginx and a production checklist |
+| [Deployment](deployment.md) | Docker image, container start, server and a production checklist |
 | [CI/CD](ci-cd.md) | GitHub Actions workflows, releases and dependency updates |
 | [Security](security.md) | Authentication, MFA, secrets and known limitations |
 | [Troubleshooting](troubleshooting.md) | Symptoms, causes and fixes |

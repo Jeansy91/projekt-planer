@@ -1,6 +1,6 @@
 # Architecture
 
-Projekt-Planer is a single-page application built with React and Vite. Without configuration it works entirely in the browser. With a Supabase project it adds accounts, cloud projects and real-time collaboration. There is no custom API server: Supabase provides auth, database, realtime and storage, and a few Edge Functions handle the operations that need the service role.
+Projekt-Planer is a single-page application built with React and Vite. Without configuration it works entirely in the browser. With a Supabase project it adds accounts, cloud projects and real-time collaboration. Apart from a small server that serves the app and, when self-hosted, forwards to Supabase, there is no custom API server: Supabase provides auth, database, realtime and storage, and a few Edge Functions handle the operations that need the service role.
 
 ## Layers
 
@@ -15,7 +15,7 @@ Projekt-Planer is a single-page application built with React and Vite. Without c
 | Realtime | Supabase Realtime | Live updates between collaborators |
 | Storage | Supabase Storage | Avatars (bucket `avatars`) |
 | Edge Functions | Supabase Edge Runtime (Deno) | Change email or password, delete account, MFA enrollment, invitations |
-| Hosting | NGINX in Docker | Static files, SPA fallback, runtime config |
+| Hosting | Own Node server in Docker | Static files, SPA fallback, runtime config, Supabase API paths when self-hosted ([ADR 0009](adr/0009-own-server-replaces-nginx-and-kong.md)) |
 
 ## Data flow
 
@@ -77,4 +77,4 @@ Unit tests sit next to the code they test (`*.test.js`).
 
 ## Runtime configuration
 
-The Docker image contains no environment-specific values. At container start, `docker/entrypoint.sh` writes `env-config.js` with the Supabase URL and publishable key, so one image works for every environment. In development, Vite reads the same variables from `.env`. See [Configuration](configuration.md).
+The Docker image contains no environment-specific values. The server generates `env-config.js` with the Supabase URL and publishable key, so one image works for every environment. In development, Vite reads the same variables from `.env`. See [Configuration](configuration.md).

@@ -11,7 +11,7 @@ export default defineConfig({
     },
   },
   test: {
-    include: ['src/**/*.{test,spec}.{js,jsx}', 'supabase/functions/**/*.test.ts'],
+    include: ['src/**/*.{test,spec}.{js,jsx}', 'server/**/*.test.js', 'supabase/functions/**/*.test.ts'],
     environment: 'node',
   },
 });
