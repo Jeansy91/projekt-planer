@@ -16,6 +16,11 @@ create table auth.users (
   last_sign_in_at timestamptz,
   created_at timestamptz default now()
 );
+create table auth.sessions (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users on delete cascade,
+  not_after timestamptz
+);
 create table auth.mfa_factors (
   id uuid primary key default gen_random_uuid(),
   user_id uuid references auth.users on delete cascade,

@@ -54,6 +54,44 @@ describe('entrypoint migrations (CF-3)', () => {
   });
 });
 
+describe('entrypoint reminder trigger', () => {
+  const script = read('docker/entrypoint.sh');
+  const block = script.slice(script.indexOf('functions_url='), script.indexOf('exec nginx'));
+  // Stubs for the three commands of the loop; it ends at the third sleep
+  const run = (env, { psql = 'echo s3cret', curl = 'true' } = {}) => spawnSync('sh', ['-c', `
+    set -e
+    sleeps=0
+    sleep() { echo "sleep $1"; sleeps=$((sleeps+1)); [ $sleeps -lt 3 ] || exit 0; }
+    psql() { ${psql}; }
+    curl() { echo "curl $* stdin=$(cat)"; ${curl}; }
+    ${block}
+    wait
+  `], { env: { PATH: process.env.PATH, ...env }, encoding: 'utf8' }).stdout;
+  const env = { DATABASE_URL: 'postgresql://db', SUPABASE_PROJECT_URL: 'https://api.example/' };
+
+  it('calls send-reminders after a minute and then every 15, with the secret on stdin only', () => {
+    const call = "curl -sS -f -o /dev/null --max-time 150 -H @- -d  https://api.example/functions/v1/send-reminders stdin=x-reminder-secret: s3cret";
+    expect(run(env).trim().split('\n')).toEqual(['sleep 60', call, 'sleep 900', call, 'sleep 900']);
+  });
+
+  it('prefers the internal URL', () => {
+    expect(run({ ...env, SUPABASE_INTERNAL_URL: 'http://gateway:8000' })).toContain(' http://gateway:8000/functions/v1/send-reminders ');
+    expect(read('docker-compose.self-hosted.yml')).toContain('SUPABASE_INTERNAL_URL: http://gateway:8000');
+  });
+
+  it('keeps running after a failure and does not log the secret', () => {
+    const failing = run(env, { curl: 'return 22' });
+    expect(failing.match(/Warning: send-reminders failed/g)).toHaveLength(2);
+    expect(failing.split('\n').filter(l => l.startsWith('[reminders]')).join()).not.toContain('s3cret');
+    expect(run(env, { psql: 'return 2' }).match(/cannot read the trigger secret/g)).toHaveLength(2);
+  });
+
+  it('does nothing without a database or an API URL', () => {
+    expect(run({ SUPABASE_PROJECT_URL: 'https://api.example' })).toBe('');
+    expect(run({ DATABASE_URL: 'postgresql://db' })).toBe('');
+  });
+});
+
 describe('kong placeholder secret guard (CF-4)', () => {
   // Run only the guard block of the entrypoint (up to the first top-level "done").
   const script = read('docker/supabase/kong-entrypoint.sh');

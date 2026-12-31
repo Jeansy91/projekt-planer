@@ -1,0 +1,12 @@
+{
+  "name": "Projekt-Planer",
+  "short_name": "Projekt-Planer",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f8fafc",
+  "theme_color": "#f8fafc",
+  "icons": [
+    { "src": "/favicon.png", "sizes": "676x676", "type": "image/png", "purpose": "any" }
+  ]
+}

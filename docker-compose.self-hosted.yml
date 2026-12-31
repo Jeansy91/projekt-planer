@@ -29,6 +29,8 @@ services:
         condition: service_healthy
     environment:
       SUPABASE_PROJECT_URL: ${SUPABASE_PUBLIC_URL}
+      # The reminder trigger reaches the API inside the Compose network
+      SUPABASE_INTERNAL_URL: http://gateway:8000
       SUPABASE_PUBLISHABLE_KEY: ${ANON_KEY}
       DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD}@db:5432/postgres
       FUNCTIONS_DIR: /functions

@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { loadLocalProjects, addLocalTask } from '../data/localProjectTasks';
-import { loadPersonalTasks, addPersonalTask } from '../data/personalTasksStorage';
-import { fetchCloudTasks, insertCloudPersonalTask } from '../data/myTasksCloud';
+import { addLocalTask } from '../data/localProjectTasks';
+import { addPersonalTask } from '../data/personalTasksStorage';
+import { insertCloudPersonalTask } from '../data/myTasksCloud';
 import { toItem, createProjectTask, createPersonalTask } from '../utils/myTasksItems';
 import { removePersonalItem } from '../data/myTasksPersist';
+import { loadMyTasks } from '../data/loadMyTasks';
 import { taskHistoryEntries, appendLocalHistory } from '../utils/taskHistory';
 import { useTaskSaveQueue } from './useTaskSaveQueue';
 
@@ -36,29 +37,12 @@ export const useMyTasks = ({ user, sbProject, isCloudAvailable, isReady, isConve
     await flushAll();
     trackChanges();
 
-    const local = loadLocalProjects();
-    let failed = local.failed;
-    let personal = [];
-    try {
-      personal = loadPersonalTasks().map(task => toItem(task, { source: 'personal-local' }));
-    } catch (error) {
-      console.error('Reading personal tasks failed:', error);
-      failed = true;
-    }
-    let cloud = { projects: [], items: [] };
-    if (useCloud) {
-      try {
-        cloud = await fetchCloudTasks(user.id);
-      } catch (error) {
-        console.error('Loading cloud tasks failed:', error);
-        failed = true;
-      }
-    }
+    const loaded = await loadMyTasks(useCloud ? user.id : null);
     // A newer load has started in the meantime
     if (run !== loadRun.current) return;
-    setProjects([...cloud.projects, ...local.projects]);
-    setItems(withChanges([...cloud.items, ...local.items, ...personal]));
-    setLoadFailed(failed);
+    setProjects(loaded.projects);
+    setItems(withChanges(loaded.items));
+    setLoadFailed(loaded.failed);
     setIsLoading(false);
   }, [isReady, useCloud, user?.id, flushAll, trackChanges, withChanges]);
 

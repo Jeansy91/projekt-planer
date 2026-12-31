@@ -125,7 +125,25 @@ Both URLs must be reachable from the browser, over HTTPS in production. Put a re
 3. Set the Supabase auth `site_url` (`PROJEKT_PLANER_URL`, `SUPABASE_ACCESS_TOKEN`, `SUPABASE_PROJECT_REF`).
 4. Copy the Edge Functions into the folder served by a self-hosted edge runtime (`FUNCTIONS_DIR`).
 5. Set the Edge Function secrets and deploy all functions to a hosted project (`SUPABASE_ACCESS_TOKEN`, `SUPABASE_PROJECT_REF`).
-6. Start NGINX.
+6. Start the reminder trigger in the background (`DATABASE_URL` and `SUPABASE_INTERNAL_URL` or `SUPABASE_PROJECT_URL`).
+7. Start NGINX.
+
+## Push reminders
+
+There is nothing to set up: the migration creates a trigger secret, the Edge Functions generate the VAPID keys on first use, and the container calls `send-reminders` one minute after its start and then every 15 minutes. It needs:
+
+- `DATABASE_URL`, to read the trigger secret
+- the app served over HTTPS (browsers allow push notifications only there, and on `localhost`)
+- outgoing HTTPS access from the Edge Functions to the push services: `fcm.googleapis.com`, `*.push.services.mozilla.com`, `*.push.apple.com`, `*.notify.windows.com`
+
+Only data stored in Supabase can be pushed. Failed calls show up in the container log as `[reminders] Warning`.
+
+Without `DATABASE_URL` in the container, call the function from any other scheduler (cron, CI schedule) every 15 minutes. Read the secret once with `select trigger_secret from public.push_config;`, for example in the SQL editor of Supabase:
+
+```bash
+printf 'x-reminder-secret: %s\n' "$REMINDER_SECRET" |
+  curl -sS -f -H @- -d '' https://<ref>.supabase.co/functions/v1/send-reminders
+```
 
 ## NGINX
 
@@ -138,6 +156,7 @@ Both URLs must be reachable from the browser, over HTTPS in production. Put a re
 - `PROJEKT_PLANER_URL` is the public URL, and the Supabase auth redirect URLs include it
 - SMTP tested with an invitation to an unregistered address
 - Edge Functions deployed (check the entrypoint log)
+- No `[reminders] Warning` in the container log, if push reminders are used
 - Email templates from `supabase/email-templates/` set in the Supabase dashboard (Auth, Emails); `docker-compose.self-hosted.yml` does this automatically
 - The `service_role` key is never passed to the frontend
 - AGPL-3.0: if you change the code and run it for others, link your modified source (the footer links to this repository by default, see `SOURCE_CODE_URL` in `src/utils/constants.js`)
