@@ -111,6 +111,14 @@ The database now runs on the official `postgres` image (18) instead of `supabase
 
 **Do not just run `up -d` with the new compose file.** The database then refuses to start and names the script, so that you never get an empty app. This section also applies when you come directly from v4 or v5; the steps of the sections below that change `.env` or your reverse proxy still apply, their `up -d` is replaced by the script.
 
+Before anything else, with your current setup still in place, check that the old database is where the new release looks for it:
+
+```bash
+docker volume ls --filter name=db-data
+```
+
+The list has to show `<project>_db-data`, where `<project>` is `projekt-planer` unless you start the stack with `-p` or `COMPOSE_PROJECT_NAME`; then set `COMPOSE_PROJECT_NAME` to that name for every command below. **If there is no such volume**, for example because you changed the compose file to keep the database in a folder of the host or in a volume of another name, do not upgrade like this: neither the script nor the database can see your data, and the new release would start empty.
+
 1. Back up the database and the pictures with your current setup (see [Updates and backups](#updates-and-backups), with `-U postgres`), and keep your `.env`.
 2. Make sure Docker has free disk space: three times the size of the old database volume plus 500 MB. The script checks this.
 3. Take the new release (`git pull`), keep your `.env`, and set `PROJEKT_PLANER_VERSION` to this release or newer if it pins a version.
@@ -130,9 +138,18 @@ The script reads `COMPOSE_FILE` and `COMPOSE_PROJECT_NAME` like Docker Compose d
 
 The app is down from the stop of the stack until the end. With a database of a few hundred MB this took about half a minute on a test machine; a slow disk or a small server takes longer.
 
-**If it stops with an error**, the old database is untouched and the message says what to do. Fix it and run the script again. If a closed terminal left its containers behind, the script names the command that removes them.
+**If it stops with an error**, the old database is untouched and the message says what to do. Fix it and run the script again.
 
-**Things of your own.** Only what Projekt-Planer uses is moved. If you added tables in other schemas, database roles, secrets in the vault, scheduled jobs or storage buckets, the script lists them and stops. Save what you need, then run it with `MIGRATE_LEAVE_BEHIND=1`. Changes you made to the settings of the old database (files in the volume `db-config`) are not carried over.
+**If the script was killed** (a closed terminal, a reboot), it can leave its lock, the folder `.move-database.lock`, two containers, a network and the volumes `<project>_move-copy`, `<project>_move-work` and `<project>_move-config`. The volumes hold a copy of your database, password hashes included. The next run names them; to remove them by hand:
+
+```bash
+docker rm -f projekt-planer-move-old projekt-planer-move-new
+docker volume rm projekt-planer_move-copy projekt-planer_move-work projekt-planer_move-config
+docker network rm projekt-planer-move
+rmdir .move-database.lock
+```
+
+**Things of your own.** Only what Projekt-Planer uses is moved. The script lists these and stops: tables in other schemas, or of a role of your own in the schemas of the former image, database roles, secrets in the vault, scheduled jobs, storage buckets, large objects and settings of roles or databases. Save what you need, then run it with `MIGRATE_LEAVE_BEHIND=1`. It cannot tell your work from that of the former image in every case, so check these yourself: anything created as a `supabase_*` role (for example in a Studio), functions, views and types outside `auth` and `public`, changed rights or passwords of existing roles, and files you edited in the volume `db-config`. None of them is carried over.
 
 **Way back.** The old volume `db-data` is only read, so the previous release still works with the data as of the move; changes made afterwards are not in it. Take the previous compose file and `docker/` folder, and set `PROJEKT_PLANER_VERSION` to the previous release:
 
@@ -141,7 +158,11 @@ git checkout <previous tag> -- docker-compose.self-hosted.yml docker
 docker compose -f docker-compose.self-hosted.yml up -d --remove-orphans
 ```
 
+No volume of a run of the script may be left: `docker volume ls --filter name=_move-` lists nothing. Otherwise remove them as described above, they hold password hashes.
+
 To upgrade again after that, remove the new volume first (`docker compose -f docker-compose.self-hosted.yml down`, then `docker volume rm projekt-planer_postgres-data`) and run the script again. If you forget it, the database refuses to start, because the old one has changed since the move.
+
+**If the new volume `postgres-data` is lost** and `db-data` still exists, the database refuses to start and names the date the old database was last used. Do not run the script then if you have used the new release since that date: it would bring back the old state. Restore your latest backup instead, see [Updates and backups](#updates-and-backups).
 
 **Delete the old volume** only when you have used the new release for a while and have a backup of it. Nothing does this for you:
 
@@ -246,13 +267,43 @@ docker compose -f docker-compose.self-hosted.yml exec -T db pg_dump -U db_admin 
 docker compose -f docker-compose.self-hosted.yml exec -T app tar -C /avatars -cf - . > avatars.tar
 ```
 
-- Restore the database. This replaces the whole database with the backup. On a new installation, start the database alone first (`up -d --wait db`), which creates the roles:
+- Restore the database. The backup goes into a new database first, which takes the place of the current one only if the whole backup could be read. On a new installation, start the database alone before this (`up -d --wait db`), which creates the roles. Keep the `&&`: each step only runs if the one before succeeded.
 
 ```bash
 docker compose -f docker-compose.self-hosted.yml stop app auth
-docker compose -f docker-compose.self-hosted.yml exec -T db pg_restore -U db_admin --clean --create --if-exists --exit-on-error -d template1 < backup.dump
+docker compose -f docker-compose.self-hosted.yml exec -T db dropdb -U db_admin --if-exists restored &&
+docker compose -f docker-compose.self-hosted.yml exec -T db createdb -U db_admin -T template0 -O postgres restored &&
+docker compose -f docker-compose.self-hosted.yml exec -T db pg_restore -U db_admin --exit-on-error --single-transaction -d restored < backup.dump &&
+docker compose -f docker-compose.self-hosted.yml exec -T db dropdb -U db_admin --if-exists before_restore &&
+docker compose -f docker-compose.self-hosted.yml exec -T db psql -U db_admin -d template1 -v ON_ERROR_STOP=1 --single-transaction -c 'alter database postgres rename to before_restore' -c 'alter database restored rename to postgres'
 docker compose -f docker-compose.self-hosted.yml up -d
 ```
+
+  If it fails, the current database stays as it was. After a successful restore the former one stays as `before_restore` until the next restore; remove it when you no longer need it with `docker compose -f docker-compose.self-hosted.yml exec -T db dropdb -U db_admin before_restore`.
+
+- **A new installation while the old volume `db-data` still exists**, for example after `postgres-data` was lost: the database does not start, because it cannot know that your backup is newer. Keep a copy of the old volume, remove it, then restore as above:
+
+```bash
+docker compose -f docker-compose.self-hosted.yml down
+docker run --rm -v projekt-planer_db-data:/from:ro -v "$PWD":/to postgres:18.7-trixie tar -C /from -czf /to/db-data-before-move.tar.gz .
+docker volume rm projekt-planer_db-data
+docker compose -f docker-compose.self-hosted.yml up -d --wait db
+```
+
+- **A backup from before the move** (made with `-U postgres` on the `supabase/postgres` image) cannot be restored into the new database; the restore above stops and changes nothing. You only need it if the old volume `db-data` is gone or damaged, otherwise [move that volume](#upgrade-to-the-official-postgres-image). To use it, restore it with the previous release and then move:
+
+  1. Take the previous compose file and `docker/` folder and set `PROJEKT_PLANER_VERSION` (see the way back above).
+  2. `docker compose -f docker-compose.self-hosted.yml down`, then remove the volumes `projekt-planer_db-data`, `projekt-planer_db-config` and `projekt-planer_postgres-data` as far as they exist. This deletes those databases: be sure the backup is the state you want.
+  3. Start the old database alone, empty the schema of Auth that its image prepares, and load the backup:
+
+```bash
+docker compose -f docker-compose.self-hosted.yml up -d --wait db
+docker compose -f docker-compose.self-hosted.yml exec -T db psql -h 127.0.0.1 -U supabase_admin -d postgres -c 'drop schema auth cascade'
+docker compose -f docker-compose.self-hosted.yml exec -T db psql -h 127.0.0.1 -U supabase_admin -d postgres < backup.sql
+docker compose -f docker-compose.self-hosted.yml up -d
+```
+
+  4. Errors saying that something in the schemas of the image `already exists` are expected. Check that you can sign in and see your projects, restore the pictures, then upgrade again.
 
 - Restore the pictures with `docker compose -f docker-compose.self-hosted.yml exec -T app tar -C /avatars -xf - < avatars.tar`.
 - A folder in `AVATARS_DIR` should hold nothing else: the container gives its content to the user `node` at start.

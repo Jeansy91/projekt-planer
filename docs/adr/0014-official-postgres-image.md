@@ -6,7 +6,7 @@ The version is 18: the data has to be dumped and restored anyway, so this saves 
 
 The old data directory is not reused. The image of Supabase has its own extensions, preload libraries, settings and owners, so `scripts/move-database.sh` dumps the schemas `auth` and `public` and restores them into a new volume. It runs the old database on a copy, compares both and only then renames the finished data directory into place.
 
-A new compose file without that move would start an empty app that looks as if all data were gone. The entrypoint of the `db` service therefore refuses to start while the old volume holds a database, unless the new one says it was moved from exactly that state: a checksum of the control file of the old cluster, which changes whenever the old database runs. It also catches going back, working on and upgrading again.
+A new compose file without that move would start an empty app that looks as if all data were gone. The entrypoint of the `db` service therefore refuses to start while the old volume holds a database, unless the new one says it was moved from exactly that state: a checksum of the control file of the old cluster, which changes whenever the old database runs. It also catches going back, working on and upgrading again. For the same reason `init.sql` writes a file as its last step, and a data directory without it is refused: a first start that broke off would otherwise come up half set up the next time.
 
 **Alternatives considered:**
 

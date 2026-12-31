@@ -11,7 +11,8 @@ The Postgres schema, Row Level Security, helper functions and the migration hist
 | `db_admin` | only inside the `db` container | Superuser, for backup and restore. Has no password |
 | `postgres` | yes | Owns the database and the tables of `public`: migrations, account functions, reminders, your own queries. `bypassrls`, not a superuser |
 | `authenticator` | yes | The app's login for requests, without rights of its own |
-| `anon`, `authenticated`, `service_role` | no | What a request runs as, by the role of its token. `service_role` bypasses Row Level Security |
+| `anon`, `authenticated` | no | What a request runs as, by the role of its token; `authenticator` can take these two only |
+| `service_role` | no | Bypasses Row Level Security. No request runs as it; `postgres` can take it in psql |
 | `supabase_auth_admin` | yes | Auth, owns its tables in `auth` |
 
 `postgres`, `authenticator` and `supabase_auth_admin` use `POSTGRES_PASSWORD`. New tables and functions of `postgres` in `public` are granted to `anon`, `authenticated` and `service_role`: enable Row Level Security on every table, and revoke what only the server may use. The publication `supabase_realtime` exists because the first migration adds tables to it; nothing reads it.
