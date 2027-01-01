@@ -4,28 +4,29 @@ The Postgres schema, Row Level Security, helper functions and the migration hist
 
 ## Roles
 
-`docker/db/init.sql` creates the roles and the schema `auth` on the first start of an empty database. Auth creates its tables there, the app applies `database/migrations/`.
+`docker/db/init.sql` creates the roles and the schema `auth` on the first start of an empty database, and the app applies `database/migrations/`. The schema `auth` holds the functions the policies read (`auth.uid()` and the like) and tables that releases with GoTrue filled and older migrations refer to; on a new installation they stay empty. The accounts are in the schema `login`, which only `postgres` reaches.
 
 | Role | Logs in | Purpose |
 |---|---|---|
 | `db_admin` | only inside the `db` container | Superuser, for backup and restore. Has no password |
-| `postgres` | yes | Owns the database and the tables of `public`: migrations, account functions, reminders, your own queries. `bypassrls`, not a superuser |
+| `postgres` | yes | Owns the database and the tables of `public` and `login`: migrations, login, account functions, reminders, your own queries. `bypassrls`, not a superuser |
 | `authenticator` | yes | The app's login for requests, without rights of its own |
-| `anon`, `authenticated` | no | What a request runs as, by the role of its token; `authenticator` can take these two only |
+| `anon`, `authenticated` | no | What a request runs as, by the role of its session; `authenticator` can take these two only |
 | `service_role` | no | Bypasses Row Level Security. No request runs as it; `postgres` can take it in psql |
-| `supabase_auth_admin` | yes | Auth, owns its tables in `auth` |
 
-`postgres`, `authenticator` and `supabase_auth_admin` use `POSTGRES_PASSWORD`. New tables and functions of `postgres` in `public` are granted to `anon`, `authenticated` and `service_role`: enable Row Level Security on every table, and revoke what only the server may use. The publication `supabase_realtime` exists because the first migration adds tables to it; nothing reads it.
+`postgres` and `authenticator` use `POSTGRES_PASSWORD`. New tables and functions of `postgres` in `public` are granted to `anon`, `authenticated` and `service_role`: enable Row Level Security on every table, and revoke what only the server may use. The publication `supabase_realtime` exists because the first migration adds tables to it; nothing reads it.
 
 ## Schema Overview
 
+The schema `login` holds `users`, `accounts` (password hashes), `sessions`, `two_factors`, `verifications`, `mail_tokens`, `used_codes` and `limits`, see `database/migrations/20270101000001_own_login.sql`.
+
 ### profiles
 
-Auto-populated on registration via trigger from `auth.users`.
+Auto-populated on registration via trigger from `login.users`.
 
 | Column         | Type        | Default | Description                                         |
 |----------------|-------------|---------|-----------------------------------------------------|
-| `id`           | uuid        | –       | Primary key = `auth.users.id`                       |
+| `id`           | uuid        | –       | Primary key = `login.users.id`                      |
 | `email`        | text        | –       | User's email address                                |
 | `display_name` | text        | –       | Display name (from `user_metadata` or email prefix) |
 | `avatar_url`   | text        | NULL    | Public URL to avatar image in `avatars` bucket      |
@@ -139,7 +140,7 @@ Audit log for task and team changes. Written by the client SDK with debouncing. 
 | `is_project_member()`                        | SQL security definer      | Checks membership without RLS circular dependency |
 | `is_project_editor()`                        | SQL security definer      | Checks editor/admin privileges                    |
 | `get_project_owner()`                        | SQL security definer      | Returns owner_id without RLS circular dependency  |
-| `handle_new_user()` / `on_auth_user_created` | Trigger                   | Auto-creates profile on registration              |
+| `handle_new_login_user()` / `on_login_user_created` | Trigger            | Auto-creates profile on registration              |
 | `invite_member()`                            | PL/pgSQL security definer | Invites user or creates pending invite            |
 | `update_member_role()`                       | PL/pgSQL security definer | Changes member role (owner/admin only)            |
 | `transfer_ownership()`                       | PL/pgSQL security definer | Transfers project ownership                       |
@@ -170,6 +171,7 @@ Audit log for task and team changes. Written by the client SDK with debouncing. 
 | `20261231000002_push_reminders.sql`              | 2026-12-31 | Tables `push_config` and `push_subscriptions`, RPCs for Web Push reminders                        |
 | `20261231000003_milestones_dependencies.sql`     | 2026-12-31 | `milestone` and `depends_on` on tasks                                                             |
 | `20261231000004_live_updates.sql`                | 2026-12-31 | `notify_live_change()` and triggers that announce changes on the channel `live_changes`, ids only |
+| `20270101000001_own_login.sql`                   | 2027-01-01 | Schema `login`; the server moves the references from `auth` to it when it takes the accounts over |
 
 ## Migration Workflow
 

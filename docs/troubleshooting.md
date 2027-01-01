@@ -16,11 +16,13 @@ Symptoms, causes and fixes for migrations, auth, tests, builds, account function
 
 | Symptom                                             | Cause                                                                  | Fix                                                                                                                                                    |
 |-----------------------------------------------------|------------------------------------------------------------------------|--------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `401 Unauthorized` on API requests                  | JWT missing, expired, or invalid                                       | Re-sign in; check JWT expiry (`JWT_EXPIRY`); ensure Supabase SDK is correctly initialized.                                                      |
-| `403 Forbidden: MFA verification required`          | User has MFA enrolled but only AAL1 (no 2FA code entered)              | Expected behavior. User must enter TOTP code and start an AAL2 session.                                                                                |
-| User sees empty project list after MFA verification | Known timing issue: The client still sends the AAL1 token after mfa.verify() | Reload the page. The Supabase SDK updates the token and RLS works correctly after reload. (Reason AAL2 check was removed from RLS.)                    |
-| Email confirmation link does not work               | `PROJEKT_PLANER_URL` is not the URL the users open                     | Set it in `.env` and run `up -d`.                                                                                                                      |
-| New user has no profile after registration          | Trigger `on_auth_user_created` not active or failed                    | Check with `docker compose -f docker-compose.self-hosted.yml exec db psql -U postgres -c "\d auth.users"` and the app log for failed migrations.          |
+| "This address is not the one the server is set up for" | The app is opened at another address than `PROJEKT_PLANER_URL`, or over `http` while that is `https` | Open the address the message names, or correct it. See [The address of the app](deployment.md#the-address-of-the-app). |
+| `401` on API requests | The session has ended (sign-out elsewhere, changed password, 30 days without use) | Sign in again. |
+| "Too many attempts" for everybody at once | The proxy sends no `X-Forwarded-For`, so all users share one address | See [The address of the client](deployment.md#the-address-of-the-client). The limit lifts by itself. |
+| No confirmation or reset mail | SMTP not set up, or the mailbox got 3 such mails in the last 15 minutes | Read the app log (`[login]` lines); [Locked out](deployment.md#locked-out). |
+| A link of a mail is refused | Used already, older than its lifetime (reset 1 hour, confirmation 24 hours), or sent before the update to the own login | Ask for a new one. |
+| 2FA codes are refused | The clock of the server or the phone is off, or `AUTH_SECRET`/`JWT_SECRET` was changed | Correct the clock; restore the secret. |
+| App stops with `This release has its own login` | The compose file is from an older release | Take the new file, see [Upgrade to the own login](deployment.md#upgrade-to-the-own-login-without-gotrue). |
 
 ## E2E Test Errors
 
@@ -37,7 +39,7 @@ Symptoms, causes and fixes for migrations, auth, tests, builds, account function
 | Symptom                                            | Cause                                                    | Fix                                                                                                 |
 |----------------------------------------------------|----------------------------------------------------------|-----------------------------------------------------------------------------------------------------|
 | `Cannot find module 'X'`                           | Dependency not installed                                 | Run `yarn install`; delete `node_modules` and reinstall if needed.                                  |
-| Vite outputs `SUPABASE_PROJECT_URL is not defined` | `.env` file missing or variable name incorrect           | Create `.env` in the project root with `SUPABASE_PROJECT_URL=...`; restart the Vite dev server.     |
+| The dev server offers no sign-in                   | `VITE_CLOUD` is not set                                  | Put `VITE_CLOUD=true` into `.env.local` and restart `yarn dev`.                                     |
 | Docker build fails at `yarn install`               | `yarn.lock` out of date or not in the build context      | Run `yarn install` locally and commit `yarn.lock`; check `.dockerignore`.                            |
 
 ## Account function errors
@@ -47,7 +49,6 @@ Errors of the functions are in the log of the app container (`docker compose -f 
 | Symptom | Cause | Fix |
 |---|---|---|
 | `500 Internal error` | A service or the database did not answer as expected | Read the app log and check `docker compose ps`. |
-| `503 MFA check failed` | Auth not reachable | Check the `auth` service. |
 | `Email service not configured` | `SMTP_HOSTNAME` or `SMTP_FROM` not set | Set them in `.env` and run `up -d`. After an upgrade, take the new compose file. |
 | Uploading a picture does nothing, log says `AVATARS_DIR is not set` | The compose file is from an older version | Take the new compose file and run `up -d --remove-orphans`. |
 | `[avatars] picture of user ... not taken over` | The old file is missing or damaged | Restore it in the old volume and restart, or let the user upload a new one. |
@@ -57,10 +58,9 @@ Errors of the functions are in the log of the app container (`docker compose -f 
 
 | Symptom                                       | Cause                                                             | Fix                                                                                                                                                       |
 |-----------------------------------------------|-------------------------------------------------------------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------|
-| Container starts but app shows blank page     | `window.__ENV` not correctly injected; `env-config.js` not loaded | Check container logs: `docker logs <container-id>`. Ensure `SUPABASE_PROJECT_URL` and `SUPABASE_PUBLISHABLE_KEY` are set as Docker environment variables. |
-| App container stops with `is empty or still the placeholder 'change-me'` | `.env` still has the example secrets | Run `sh scripts/generate-supabase-secrets.sh` and restart. |
-| API calls answer `502 Bad Gateway` (self-hosted) | The Supabase service behind the path is not running | Check `docker compose -f docker-compose.self-hosted.yml ps` and the `[server]` lines in the app log. |
+| Container starts but app shows blank page     | `env-config.js` not loaded                                        | Check container logs: `docker logs <container-id>`. |
+| App container stops with `is empty or still the placeholder 'change-me'` | `.env` still has the example secrets | Run `sh scripts/generate-secrets.sh` and restart. |
 | No live updates behind a reverse proxy | The proxy does not pass WebSocket upgrades | See [Reverse proxy and TLS](deployment.md#3-reverse-proxy-and-tls). |
 | `db` restarts and logs `NOT STARTING THE DATABASE` | The volume `db-data` of an earlier release holds data that was not moved or was used again after the move, or the first start of a new database broke off | Read the message; see [Upgrade to the official Postgres image](deployment.md#upgrade-to-the-official-postgres-image). |
 | `scripts/move-database.sh` stops | A precondition or a check failed; the old database is unchanged | The message names the cause and the next step. Run the script again afterwards. |
-| App container stops with `DATABASE_URL is not set` | The upstreams are set without a database connection | Use the compose file of the repository. |
+| App container stops with `Missing …` | The compose file or `.env` lacks a setting | Use the compose file of the repository. |

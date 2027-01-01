@@ -4,28 +4,30 @@ All settings come from environment variables. [`.env.self-hosted.example`](../.e
 
 ## Frontend
 
-| Variable | Required | Description |
-|---|---|---|
-| `SUPABASE_PROJECT_URL` | For cloud projects | API URL, in the self-hosted stack the URL of the app |
-| `SUPABASE_PUBLISHABLE_KEY` | For cloud projects | Publishable (anon) key. Safe in the browser, access is controlled by Row Level Security |
+The app needs no settings of its own: it talks to the server it was loaded from. The server puts `CLOUD` into `env-config.js` when it has a database; without it the app runs with local projects only. The image contains no environment-specific values.
 
-Without these two values the app runs with local projects only.
-
-In development, Vite reads them from `.env`, `.env.local` or the shell. Vite exposes every variable with the prefix `VITE_` or `SUPABASE_` to the browser (`envPrefix` in `vite.config.js`), so keep secrets out of the environment you run `yarn dev` or `yarn build` in.
-
-In the Docker image, the server (`server/`) puts them into `env-config.js`. The image itself contains no environment-specific values.
+In development, two variables of `.env.local` or the shell switch the backend on: `VITE_CLOUD=true`, and `PROJEKT_PLANER_SERVER` for the address of the stack the dev server passes the API to (default `http://localhost:8080`). Vite puts every variable with the prefix `VITE_` into the browser bundle, so keep secrets out of it.
 
 ## Server
 
 | Variable | Used for |
 |---|---|
-| `DATABASE_URL` | Pending migrations from `database/migrations/` at start (tracked in `public._migrations`), the account functions and the reminders. Required with the upstreams |
-| `PROJEKT_PLANER_URL` | Public URL of the app. Link target of invitation mails (takes precedence over the `Origin` header, which is used only if it is a plain http(s) origin) and contact in push requests, if it is an HTTPS URL |
-| `SMTP_HOSTNAME`, `SMTP_FROM` | Mail server and sender of invitation mails, both required for them |
+| `DATABASE_URL` | Pending migrations from `database/migrations/` at start (tracked in `public._migrations`), the login, the account functions and the reminders. Without it and `API_DATABASE_URL` the server only serves the app |
+| `API_DATABASE_URL` | Connection of the [data API](api.md), logging in as `authenticator`; also used by the live updates. Required with `DATABASE_URL` |
+| `AUTH_SECRET` | Protects the session cookies and encrypts the 2FA secrets, at least 32 characters. Never change it. Installations of releases with GoTrue set `JWT_SECRET` instead, which is used while `AUTH_SECRET` is empty |
+| `PROJEKT_PLANER_URL` | Required with a database: the address the app is opened at. Requests of other origins are refused, and links in mails and reminders point to it ([The address of the app](deployment.md#the-address-of-the-app)) |
+| `TRUSTED_PROXIES` | Reverse proxies whose `X-Forwarded-For` counts: addresses or ranges separated by commas, or `none`. Empty: any in a private network ([The address of the client](deployment.md#the-address-of-the-client)) |
+| `DISABLE_SIGNUP` | `true`: no new accounts. Invitations then only add people who have one |
+| `ENABLE_EMAIL_AUTOCONFIRM` | `true`: new accounts need no confirmation mail |
+| `SMTP_HOSTNAME`, `SMTP_FROM` | Mail server and sender of confirmation, reset and invitation mails, both required for them |
 | `SMTP_PORT` | Default `465`, which uses TLS from the start |
 | `SMTP_USERNAME`, `SMTP_PASSWORD` | Leave out for servers without authentication |
+| `SMTP_SENDER_NAME` | Default `Projekt-Planer` |
 | `AVATARS_DIR` | Folder for the profile pictures, `/avatars` in the compose file. Without it uploads are refused |
 | `OLD_STORAGE_DIR` | Data of the former storage service, to take its pictures over at start. Only read |
+| `PORT`, `WEB_ROOT` | Port and folder of the app, for tests. Default `80` and `public/` next to `server/` |
+
+How long sessions and links last and the limits of sign-in are constants in `server/auth/settings.js`.
 
 ## Docker Compose
 
@@ -34,17 +36,7 @@ In the Docker image, the server (`server/`) puts them into `env-config.js`. The 
 | `PROJEKT_PLANER_VERSION` | `latest` | Image tag of `ghcr.io/jeansy91/projekt-planer` |
 | `PROJEKT_PLANER_PORT` | `8080` | Host port of the app |
 
-The server also reads these variables, which `docker-compose.self-hosted.yml` sets. Without `AUTH_UPSTREAM` the server only serves the app.
-
-| Variable | Effect |
-|---|---|
-| `AUTH_UPSTREAM` | `http://` address of Supabase Auth, which the server forwards to |
-| `ANON_KEY`, `SERVICE_ROLE_KEY` | The API keys the server accepts. Required with `AUTH_UPSTREAM`; `change-me` is refused |
-| `API_DATABASE_URL` | Connection of the [data API](api.md), logging in as `authenticator`; also used by the live updates. Required with `AUTH_UPSTREAM` |
-| `JWT_SECRET` | Secret that signs the access tokens. Required with `AUTH_UPSTREAM`, at least 32 characters |
-| `PORT`, `WEB_ROOT` | Port and folder of the app, for tests. Default `80` and `public/` next to `server/` |
-
-`docker-compose.self-hosted.yml` reads its own set of variables, described in [`.env.self-hosted.example`](../.env.self-hosted.example) and in [Deployment](deployment.md#self-hosted-supabase). There, `AVATARS_DIR` names the folder on the host (default: the volume `avatars`).
+`docker-compose.self-hosted.yml` reads its own set of variables, described in [`.env.self-hosted.example`](../.env.self-hosted.example) and in [Deployment](deployment.md#self-hosted). There, `AVATARS_DIR` names the folder on the host (default: the volume `avatars`).
 
 ## Playwright
 
@@ -52,4 +44,4 @@ The server also reads these variables, which `docker-compose.self-hosted.yml` se
 |---|---|---|
 | `BASE_URL` | `http://localhost:5173` | URL the E2E tests open |
 | `CI` | – | When set, failed tests are retried twice instead of once |
-| `SUPABASE_PROJECT_URL`, `SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_DB_URL` | – | Used by the push reminder test, which talks to the API and the database itself |
+| `E2E_DB_URL` | – | Used by the push reminder test, which talks to the database itself |

@@ -6,13 +6,13 @@ Get your first project up and running in a few steps. This guide explains storag
 
 ![Start page](../images/landing.png)
 
-Three storage modes: LocalStorage (browser cache), File System (JSON file), Cloud (Supabase)
+Three storage modes: LocalStorage (browser cache), File System (JSON file), Cloud (on a server)
 
 | Mode             | Storage location  | Login | Shareable       |
 |------------------|-------------------|-------|-----------------|
 | **LocalStorage** | Browser cache     | No    | No              |
 | **File System**  | Hard drive (JSON) | No    | Via file export |
-| **Cloud**        | Supabase          | Yes   | Yes             |
+| **Cloud**        | Server            | Yes   | Yes             |
 
 ## Create your first project
 

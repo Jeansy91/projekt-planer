@@ -9,7 +9,7 @@ The [user guide](user/README.md) explains the planner itself: Gantt chart, swiml
 | Page | Content |
 |---|---|
 | [Architecture](architecture.md) | Layers, frontend structure, data flow and cloud sync |
-| [Development](development.md) | Local setup, local Supabase, unit and E2E tests, conventions |
+| [Development](development.md) | Local setup with the backend, unit and E2E tests, conventions |
 | [Configuration](configuration.md) | Environment variables for the frontend and the server |
 | [Database](database.md) | Schema, Row Level Security, helper functions and migrations |
 | [Data API](api.md) | Routes of the app server for the Cloud data |

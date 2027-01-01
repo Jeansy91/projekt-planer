@@ -23,14 +23,13 @@ The app runs on `http://localhost:5173` with local projects only (browser and fi
 
 ```bash
 cp .env.self-hosted.example .env
-sh scripts/generate-supabase-secrets.sh
+sh scripts/generate-secrets.sh
 ```
 
 Set these values in `.env`:
 
 ```bash
-PROJEKT_PLANER_URL=http://localhost:5173    # links in mails open the dev server
-SUPABASE_PUBLIC_URL=http://localhost:8080   # the API of the stack
+PROJEKT_PLANER_URL=http://localhost:5173    # the address you open: the dev server
 PROJEKT_PLANER_VERSION=dev                  # the image built from your checkout
 ENABLE_EMAIL_AUTOCONFIRM=true               # no confirmation mail after sign-up
 ```
@@ -40,10 +39,11 @@ Then:
 ```bash
 docker build -t ghcr.io/jeansy91/projekt-planer:dev .
 docker compose -f docker-compose.self-hosted.yml up -d
-echo "SUPABASE_PROJECT_URL=http://localhost:8080" > .env.local
-echo "SUPABASE_PUBLISHABLE_KEY=$(sed -n 's/^ANON_KEY=//p' .env)" >> .env.local
+echo "VITE_CLOUD=true" > .env.local
 yarn dev
 ```
+
+The dev server passes `/api`, `/functions` and `/avatars` on to the stack at `http://localhost:8080` (or `PROJEKT_PLANER_SERVER`).
 
 A stack that you set up before the database moved to the official Postgres image refuses to start: remove it with `down -v` if its data does not matter, or [move it](deployment.md#upgrade-to-the-official-postgres-image). Changes in `docker/db/init.sql` reach only a new database (`down -v`).
 
@@ -55,7 +55,7 @@ To read the mails, start a mail catcher in the network of the stack, set `SMTP_H
 docker run -d --name mailpit --network projekt-planer_default -p 127.0.0.1:8025:8025 axllent/mailpit
 ```
 
-Every `SUPABASE_*` variable in `.env` and `.env.local` ends up in the browser bundle (`envPrefix` in `vite.config.js`). Never put secrets under that prefix.
+Every `VITE_*` variable in `.env` and `.env.local` ends up in the browser bundle. Never put secrets under that prefix.
 
 ## Tests
 
@@ -74,8 +74,7 @@ For the cloud tests, set up the stack and `yarn dev` as described above, publish
 
 ```bash
 docker compose -f docker-compose.self-hosted.yml -f e2e/compose.db-port.yml up -d
-set -a; . ./.env.local; set +a
-export SUPABASE_DB_URL="postgresql://postgres:$(sed -n 's/^POSTGRES_PASSWORD=//p' .env)@127.0.0.1:54322/postgres"
+export E2E_DB_URL="postgresql://postgres:$(sed -n 's/^POSTGRES_PASSWORD=//p' .env)@127.0.0.1:54322/postgres"
 yarn test:e2e:cloud
 ```
 

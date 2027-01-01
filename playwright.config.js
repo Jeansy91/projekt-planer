@@ -11,7 +11,7 @@ export default {
     browserName: 'chromium',
   },
   projects: [
-    // Local projects only, no Supabase needed
+    // Local projects only, no backend needed
     { name: 'local', testDir: './e2e/tests' },
     // Accounts, sharing and live updates against the self-hosted stack (docker-compose.self-hosted.yml)
     { name: 'cloud', testDir: './e2e/cloud', timeout: 60000 },

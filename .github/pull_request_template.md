@@ -12,5 +12,5 @@
 - [ ] `yarn lint` and `yarn test` pass
 - [ ] `yarn test:e2e` passes for UI changes
 - [ ] New user-facing text exists in German and English (`src/locales/de.json`, `src/locales/en.json`)
-- [ ] New Supabase changes come as a migration in `database/migrations/`
+- [ ] New database changes come as a migration in `database/migrations/`
 - [ ] README or docs updated if configuration or behaviour changed

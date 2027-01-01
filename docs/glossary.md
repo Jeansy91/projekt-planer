@@ -1,6 +1,6 @@
 # Glossary
 
-An interactive project planner with a Gantt chart and swimlane view. Users place **Tasks** on a calendar grid, group them under **Teams**, and route them through **Lanes**. State lives locally and optionally syncs to Supabase in real time.
+An interactive project planner with a Gantt chart and swimlane view. Users place **Tasks** on a calendar grid, group them under **Teams**, and route them through **Lanes**. State lives locally and optionally syncs to the server in real time.
 
 ## Language
 
@@ -71,10 +71,10 @@ Per-user, per-project sight settings. Includes the visible window of weeks (`vie
 ### Sync
 
 **Echo**:
-A `postgres_changes` event that Supabase fires back to the originating client after that client's own write. It may arrive long after the write, so it must be recognized then and filtered out, or it would overwrite a newer local change. It is applied after all if a remote event for the same object arrived first: that one was committed before the own write, and only the Echo restores what the DB holds now.
+A `change` message that the server sends back to the originating client after that client's own write. It may arrive long after the write, so it must be recognized then and filtered out, or it would overwrite a newer local change. It is applied after all if a remote event for the same object arrived first: that one was committed before the own write, and only the Echo restores what the DB holds now.
 
 **Pending flush**:
-A local write sent to Supabase whose **Echo** is still to come. Listed per id in send order with the **Fingerprint** of what the DB will return (`pendingFlushRegistry`). An entry is consumed by its Echo (together with older ones, whose Echoes are lost), removed when the write fails, and expires after 30 seconds, or 5 seconds after a Resync. An event that matches no entry is a remote change. It is merged field by field: a field the user changed since the last send stays local.
+A local write sent to the server whose **Echo** is still to come. Listed per id in send order with the **Fingerprint** of what the DB will return (`pendingFlushRegistry`). An entry is consumed by its Echo (together with older ones, whose Echoes are lost), removed when the write fails, and expires after 30 seconds, or 5 seconds after a Resync. An event that matches no entry is a remote change. It is merged field by field: a field the user changed since the last send stays local.
 
 **Fingerprint**:
 A stable hash of a Task/Team/Lane payload, computed identically on send and on receive. Two payloads with the same fields produce the same Fingerprint regardless of object identity. Payloads are first passed through the DB mappers, so that filled in defaults do not matter.
