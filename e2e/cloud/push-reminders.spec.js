@@ -15,8 +15,10 @@ const psql = async (...commands) => {
 // Runs a query as the service role and rolls it back, so that nothing is claimed for real
 const asServiceRole = (query) => psql('begin', 'set local role service_role', query, 'rollback');
 
+// A morning within the life of the session, which ends after 30 days without use
+const TOMORROW = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
 const claimedEndpoints = () =>
-  asServiceRole("select endpoint from public.claim_push_subscriptions('2030-01-01 10:00Z')");
+  asServiceRole(`select endpoint from public.claim_push_subscriptions('${TOMORROW} 10:00Z')`);
 
 test('a signed-in user registers a device for reminders', async ({ request, baseURL }) => {
   // The session cookie stays with `request`; the server wants to know the origin
