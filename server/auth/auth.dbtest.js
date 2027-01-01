@@ -686,6 +686,26 @@ describe('taking over the accounts of GoTrue', () => {
     expect((await fine.api('sign-in/code', { code: codeAt(SECRETS.last) })).status).toBe(200);
   });
 
+  it('does not drop 2FA of another kind', async () => {
+    await addOld(1, 'phone@example.test');
+    await addOld(2, 'both@example.test');
+    const other = (user, type, status = 'verified') => admin.query(
+      'insert into auth.mfa_factors (user_id, factor_type, status) values ($1, $2, $3)', [user, type, status]);
+    await other(uuid(1), 'phone');
+    await other(uuid(2), 'webauthn');
+    await addFactor(uuid(2), SECRETS.last, null);
+
+    expect(await convert()).toMatchObject({ factors: 2, failed: [uuid(1)] });
+    expect(lines.join('\n')).toMatch(new RegExp(`2FA of user ${uuid(1)} \\(phone\\) cannot be taken over`));
+    expect(lines.join('\n')).toMatch(new RegExp(`user ${uuid(2)} also had .*webauthn`));
+    const phone = await signIn('phone@example.test');
+    expect(phone.answer.body).toEqual({ mfaRequired: true });
+    expect((await phone.client.api('sign-in/code', { code: '123456' })).status).toBe(401);
+    expect(await phone.client.who()).toBeNull();
+    const both = (await signIn('both@example.test')).client;
+    expect((await both.api('sign-in/code', { code: codeAt(SECRETS.last) })).status).toBe(200);
+  });
+
   it('changes nothing if it fails, and two at once do it once', async () => {
     await addOld(1, 'plain@example.test');
     await admin.query('alter table login.accounts add constraint refuse check (false)');

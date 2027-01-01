@@ -34,6 +34,35 @@ const FACTORS = `
   where f.status = 'verified' and f.factor_type = 'totp' and u.deleted_at is null
   order by f.user_id, f.last_challenged_at desc nulls last, f.updated_at desc nulls last, f.id`;
 
+// Confirmed factors of another kind, such as a phone, which the app cannot check
+const OTHER_FACTORS = `
+  select f.user_id, string_agg(distinct f.factor_type::text, ', ') as types,
+    bool_or(t.user_id is not null) as has_totp
+  from auth.mfa_factors f join auth.users u on u.id = f.user_id
+  left join (
+    select user_id from auth.mfa_factors where status = 'verified' and factor_type = 'totp'
+  ) t on t.user_id = f.user_id
+  where f.status = 'verified' and f.factor_type <> 'totp' and u.deleted_at is null
+  group by f.user_id
+  order by f.user_id`;
+
+// 2FA stays on: without an authenticator app nobody signs in until it is removed
+const keepOtherFactors = async (client, log) => {
+  const { rows } = await client.query(OTHER_FACTORS);
+  const failed = [];
+  for (const { user_id: userId, types, has_totp: hasTotp } of rows) {
+    if (hasTotp) {
+      log(`user ${userId} also had a second factor of another kind (${types}), only the authenticator app still works`);
+      continue;
+    }
+    await client.query('update login.users set two_factor_enabled = true where id = $1', [userId]);
+    failed.push(userId);
+    log(`2FA of user ${userId} (${types}) cannot be taken over, this account cannot sign in until its 2FA is removed `
+      + '(docs/deployment.md, "Locked out")');
+  }
+  return failed;
+};
+
 const convertFactors = async (client, key, log) => {
   const { rows } = await client.query(FACTORS);
   const failed = [];
@@ -79,6 +108,9 @@ export const convertAccounts = async ({ connectionString, secret, log = (line) =
     await client.query('lock table auth.users, auth.mfa_factors in share mode');
     await client.query(sqlOf('convert-users'));
     const result = await convertFactors(client, secret, log);
+    const others = await keepOtherFactors(client, log);
+    result.factors += others.length;
+    result.failed.push(...others);
     for (const [name, [before, after]] of Object.entries(COMPARE)) {
       const [old, own] = [await summary(client, before), await summary(client, after)];
       if (old.count !== own.count || old.hash !== own.hash) {
