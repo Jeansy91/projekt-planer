@@ -6,6 +6,7 @@ const KEYS = {
   rate_limited: 'auth.rateLimited',
   signup_disabled: 'auth.signupDisabled',
   user_exists: 'auth.userExists',
+  address_taken: 'auth.addressTaken',
   invalid_email: 'auth.invalidEmail',
   weak_password: 'auth.passwordTooShort',
   code_used: 'auth.codeUsed',

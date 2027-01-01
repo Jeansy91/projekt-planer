@@ -202,3 +202,18 @@ export const confirmEmail = async (token, password) => {
   if (data.user) start(data);
   return { error: null, signedIn: !!data.user };
 };
+/**
+ * Confirms a new address with the password of the account. Starts no session:
+ * `signedIn` tells whether this browser has one.
+ */
+export const confirmEmailChange = async (token, password) => {
+  await signingOut;
+  const { error } = await authRequest('confirm-change', { token, password });
+  if (error) return { error, signedIn: false };
+  // A question under way may have been answered before the change
+  version += 1;
+  asking = null;
+  const session = await refreshSession();
+  tellOtherTabs();
+  return { error: null, signedIn: !!session };
+};

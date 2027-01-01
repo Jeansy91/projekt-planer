@@ -172,6 +172,7 @@ Audit log for task and team changes. Written by the client SDK with debouncing. 
 | `20261231000003_milestones_dependencies.sql`     | 2026-12-31 | `milestone` and `depends_on` on tasks                                                             |
 | `20261231000004_live_updates.sql`                | 2026-12-31 | `notify_live_change()` and triggers that announce changes on the channel `live_changes`, ids only |
 | `20270101000001_own_login.sql`                   | 2027-01-01 | Schema `login`; the server moves the references from `auth` to it when it takes the accounts over |
+| `20270101000002_email_change.sql`                | 2027-01-01 | A pending new address with its link in `login.mail_tokens`                                        |
 
 ## Migration Workflow
 

@@ -24,6 +24,7 @@ Requests of older versions of the app, with a token or `apikey`, and the former 
 | `request-reset` | `email` | Sends a reset link, without telling whether there is an account |
 | `reset` | `token`, `password`, `code?` | New password from that link; `code` with 2FA. Ends every session |
 | `confirm` | `token`, `password` | Confirms the address from the link of the confirmation mail and signs in: `{ user, sessionId }`, or `{ confirmed: true }` without a session for an account with 2FA. A wrong password (401 `invalid_password`) leaves the link valid; 10 per account in 15 minutes |
+| `confirm-change` | `token`, `password` | Makes the new address of [change-email](functions.md#change-email) that of the account, from the link mailed to it: `{ changed: true }`. Never starts a session; that of the browser stays if it is of this account, every other one ends. A wrong password (401 `invalid_password`) leaves the link valid, with the limit of `confirm`. 422 `address_taken` if another account has the address by now, 400 `invalid_token` for a used, replaced or expired link |
 
 Links in mails carry the token behind `#` and open the app, where a button sends it: a mail scanner that follows links uses nothing up. Limits answer 429 `rate_limited`; their values are in `server/auth/settings.js`. Better Auth runs in the process and its own HTTP handler is not mounted ([ADR 0015](adr/0015-own-login.md)).
 

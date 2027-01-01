@@ -164,9 +164,43 @@ describe('SecuritySection password confirmation', () => {
   });
 });
 
+describe('SecuritySection email change', () => {
+  const change = async (overrides) => {
+    await setup(overrides);
+    fireEvent.change(screen.getByPlaceholderText('settings.security.newEmailPlaceholder'), { target: { value: 'new@example.com' } });
+    await click(button('settings.security.updateEmail'));
+    fireEvent.change(screen.getByPlaceholderText('settings.security.currentPassword'), { target: { value: 'pw' } });
+    await click(button('settings.security.confirm'));
+  };
+
+  it('should say that a mail is on its way, and keep showing the old address', async () => {
+    await change({ onUpdateEmail: vi.fn(async () => ({ error: null, confirmationSent: true })) });
+    expect(screen.getByRole('status').textContent).toBe('settings.security.emailChangeSent');
+    expect(screen.queryByText('settings.security.emailUpdated')).toBeNull();
+    expect(screen.queryByText('old@example.com')).not.toBeNull();
+    expect(screen.getByPlaceholderText('settings.security.newEmailPlaceholder').value).toBe('');
+  });
+
+  it('should say when the address is changed at once', async () => {
+    await change();
+    expect(screen.queryByText('settings.security.emailUpdated')).not.toBeNull();
+    expect(screen.queryByRole('status')).toBeNull();
+  });
+
+  it('should say when the server can send no mails', async () => {
+    await change({ onUpdateEmail: vi.fn(async () => ({ error: { message: 'mail_unavailable' } })) });
+    expect(screen.queryByText('settings.security.emailChangeUnavailable')).not.toBeNull();
+    expect(screen.queryByRole('status')).toBeNull();
+  });
+});
+
 describe.each([['de', de], ['en', en]])('email change message (%s)', (_lang, locale) => {
-  // change-email sets the address directly and sends no mail
+  // Shown where the address is set directly, without a mail
   it('should not promise a confirmation link', () => {
     expect(locale.settings.security.emailUpdated).not.toMatch(/link/i);
+  });
+
+  it('should say which mailbox to look into', () => {
+    expect(locale.settings.security.emailChangeSent).toContain('{{email}}');
   });
 });

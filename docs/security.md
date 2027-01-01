@@ -11,21 +11,22 @@ The app server handles the login itself, on Better Auth called in process (`serv
 3. The data API, the functions, the pictures and the live updates read the session from the database, so ending it takes effect at once; open live connections are closed.
 4. The data API hands the claims of the user to the database, where RLS decides.
 
-A session ends after 30 days without use, at sign-out (on every device), and when the password is reset. Changing the password or the address and switching 2FA on end all other sessions.
+A session ends after 30 days without use, at sign-out (on every device), and when the password is reset. Changing the password or the address (once confirmed) and switching 2FA on end all other sessions.
 
 - Passwords: scrypt. Hashes taken over from GoTrue are bcrypt and are replaced at the next sign-in.
 - 2FA: TOTP. The secret is encrypted with `AUTH_SECRET` and shown during setup only. A code that was accepted is not accepted again. After 10 wrong codes the account is locked for 15 minutes; only somebody who knows the password can cause that.
 - Change of password, address, deletion of the account and switching 2FA off ask for the password again.
-- Mail links work once, are stored as hashes, and expire (reset 1 hour, confirmation 24 hours). They only open the app; a button uses them. A link alone never signs in.
+- Mail links work once, are stored as hashes, and expire (reset 1 hour, confirmation and new address 24 hours). They only open the app; a button uses them. A link alone never signs in.
 - Confirming an address takes the link and the password of the sign-up. Somebody who signs up with the address of another gets no account: the owner of the mailbox does not know that password, and "Forgot password?" replaces it and ends all sessions.
-- Limits per client address for sign-in, code, sign-up and links, per account for the password of a confirmation, and per address and mailbox for mails, reset and confirmation each on their own (`server/auth/settings.js`). Which address of a client counts: [The address of the client](deployment.md#the-address-of-the-client).
+- A new address counts only once the link mailed to it is confirmed with the password of the account. Until then nobody gets the invitations of that address, and its owner cannot be made to hand it to a foreign account with one click.
+- Limits per client address for sign-in, code, sign-up and links, per account for the password of a confirmation and for mails to new addresses, and per address and mailbox for mails, each kind on its own (`server/auth/settings.js`). Which address of a client counts: [The address of the client](deployment.md#the-address-of-the-client).
 - Requests that change something and the WebSocket need the origin of the app ([The address of the app](deployment.md#the-address-of-the-app)).
 - Only the paths listed in [the login API](api.md#login) exist, with exactly their fields; a test fails if the library adds a way in.
 
 Known limits:
 
-- A change of the address is not confirmed by a mail to the new one, as before.
-- Where no mails confirm addresses (`ENABLE_EMAIL_AUTOCONFIRM=true`), whoever signs up first with an address has the account.
+- Where no mails confirm addresses (`ENABLE_EMAIL_AUTOCONFIRM=true`), whoever signs up first with an address has the account. A change of the address takes effect at once as well, so a signed-in user can take an address that was invited and get its invitations.
+- The old address gets no mail about a change.
 - A stranger who asks for mails to an address uses up its budget: no further mail of that kind goes out for up to 15 minutes. Links already sent stay valid.
 - Addresses with characters such as `#`, `/`, `!` or `{` are refused. An account that has one from GoTrue cannot sign in until an administrator changes it ([Locked out](deployment.md#locked-out)).
 - The tables of GoTrue keep the old TOTP secrets in plain text and the bcrypt hashes after the upgrade, see [Going back](deployment.md#going-back).

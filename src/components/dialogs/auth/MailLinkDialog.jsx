@@ -1,5 +1,5 @@
-// What the links of the mails open: a new password, the confirmation of an
-// address, or the notice for a link of an earlier version. Opening a link
+// What the links of the mails open: a new password, the confirmation of the
+// address of a new account or of a new address, or the notice for a link of an earlier version. Opening a link
 // changes nothing, so mail scanners do not use it up: only a click does.
 import { useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
@@ -10,10 +10,10 @@ import NewPasswordStep from './NewPasswordStep';
 import ConfirmStep from './ConfirmStep';
 import ResetPasswordStep from './ResetPasswordStep';
 import Notice from './Notice';
-import { confirmEmail, requestReset, resetPassword } from '../../../data/authClient';
+import { confirmEmail, confirmEmailChange, requestReset, resetPassword } from '../../../data/authClient';
 import { authErrorMessage } from '../../../utils/authErrorMessage';
 
-const LINK = /^#(?:(reset|confirm)=([\w-]+)|(link-expired))$/;
+const LINK = /^#(?:(reset|confirm|change)=([\w-]+)|(link-expired))$/;
 
 const linkOf = (hash) => {
   const match = LINK.exec(hash);
@@ -29,6 +29,7 @@ const LinkContent = ({ kind, token, onSignIn, onClose }) => {
   const [error, setError] = useState(null);
   const [loading, setLoading] = useState(false);
   const [done, setDone] = useState(false);
+  const [signedIn, setSignedIn] = useState(false);
   // Instead of confirming: a reset link for who does not know the password
   const [forgot, setForgot] = useState(false);
   const [resetSent, setResetSent] = useState(false);
@@ -41,6 +42,7 @@ const LinkContent = ({ kind, token, onSignIn, onClose }) => {
     setLoading(false);
     if (!refusal) setDone(true);
     else if (refusal.code === 'code_required') setCode('');
+    else if (refusal.code === 'wrong_password') setError(t('settings.security.wrongPassword'));
     else setError(authErrorMessage(refusal, t));
   };
 
@@ -63,6 +65,18 @@ const LinkContent = ({ kind, token, onSignIn, onClose }) => {
     });
   };
 
+  const handleChange = (e) => {
+    e.preventDefault();
+    if (!password) return;
+    send(async () => {
+      const result = await confirmEmailChange(token, password);
+      setSignedIn(result.signedIn);
+      // The account's own password, nothing about a registration
+      if (result.error?.code === 'invalid_password') return { code: 'wrong_password' };
+      return result.error;
+    });
+  };
+
   const handleResetRequest = async (e) => {
     e.preventDefault();
     if (!email.trim()) return;
@@ -80,6 +94,10 @@ const LinkContent = ({ kind, token, onSignIn, onClose }) => {
   };
 
   if (kind === 'link-expired') return <Notice text={t('auth.linkExpired')} onClose={onClose} />;
+  if (done && kind === 'change') {
+    return signedIn ? <Notice text={t('auth.emailChanged')} onClose={onClose} />
+      : <Notice text={t('auth.emailChanged')} onClose={onSignIn} closeLabel={t('auth.login')} />;
+  }
   if (done) {
     return <Notice text={t(kind === 'reset' ? 'auth.passwordChanged' : 'auth.emailConfirmed')}
       onClose={onSignIn} closeLabel={t('auth.login')} />;
@@ -87,6 +105,10 @@ const LinkContent = ({ kind, token, onSignIn, onClose }) => {
   if (kind === 'reset') {
     return <NewPasswordStep password={password} setPassword={setPassword} passwordConfirm={passwordConfirm}
       setPasswordConfirm={setPasswordConfirm} code={code} setCode={setCode} error={error} loading={loading} onSubmit={handleReset} />;
+  }
+  if (kind === 'change') {
+    return <ConfirmStep password={password} setPassword={setPassword} error={error} loading={loading}
+      onSubmit={handleChange} description="auth.changeEmailDesc" />;
   }
   if (forgot) {
     return <ResetPasswordStep email={email} setEmail={setEmail} error={error} loading={loading} sent={resetSent}
@@ -96,7 +118,7 @@ const LinkContent = ({ kind, token, onSignIn, onClose }) => {
     onSubmit={handleConfirm} onForgotPassword={() => showForgot(true)} />;
 };
 
-const TITLES = { reset: 'auth.setNewPassword', confirm: 'auth.confirmEmailTitle', 'link-expired': 'auth.login' };
+const TITLES = { reset: 'auth.setNewPassword', confirm: 'auth.confirmEmailTitle', change: 'auth.changeEmailTitle', 'link-expired': 'auth.login' };
 
 const MailLinkDialog = ({ onSignIn }) => {
   const { t } = useTranslation();

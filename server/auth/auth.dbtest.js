@@ -115,7 +115,7 @@ const enable2fa = async (client) => {
   return { factorId, secret, code: second };
 };
 
-const linkIn = (mail) => /#(confirm|reset)=([\w-]+)/.exec(mail.html);
+const linkIn = (mail) => /#(confirm|reset|change)=([\w-]+)/.exec(mail.html);
 const mailed = async (target = app) => {
   await target.login.settled();
   return target.mails;
@@ -559,7 +559,11 @@ describe('changes to an account', () => {
   it.each([
     ['switching 2FA on', (client) => enable2fa(client)],
     ['a new password', (client) => client.fn('change-password', { oldPassword: PASSWORD, newPassword: 'a-new-password' })],
-    ['a new address', (client) => client.fn('change-email', { newEmail: 'b@example.test', password: PASSWORD })],
+    ['a new address, once confirmed,', async (client, target) => {
+      await client.fn('change-email', { newEmail: 'b@example.test', password: PASSWORD });
+      const [, , token] = linkIn((await mailed(target)).at(-1));
+      expect((await client.api('confirm-change', { token, password: PASSWORD })).status).toBe(200);
+    }],
   ])('%s ends every other session and its live updates', async (_name, change) => {
     const target = await start({ live: {} });
     const [own, other] = await devices();
@@ -577,7 +581,7 @@ describe('changes to an account', () => {
     // The change is made on the server of the socket
     const client = browser(target);
     own.cookies.forEach((v, k) => client.cookies.set(k, v));
-    await change(client);
+    await change(client, target);
     expect(await closed).toBe(4001);
     expect(await other.who()).toBeNull();
     expect(await client.who()).not.toBeNull();
@@ -611,6 +615,217 @@ describe('changes to an account', () => {
       "select 1 from public.profiles where email = 'a@example.test'", "select 1 from public.projects where title = 'Mine'"]) {
       expect(await rows(sql)).toEqual([]);
     }
+  });
+});
+
+describe('a new address', () => {
+  const OLD = 'a@example.test';
+  const NEW = 'b@example.test';
+  // seed() invites this address into P1, nobody has it
+  const INVITED = 'new@example.test';
+  let id;
+  let own;
+
+  beforeEach(async () => {
+    id = await addUser(OLD);
+    await admin.query('insert into public.profiles (id, email) values ($1, $2) on conflict (id) do nothing', [id, OLD]);
+    own = (await signIn(OLD)).client;
+  });
+
+  const ask = (newEmail = NEW, client = own, password = PASSWORD) => client.fn('change-email', { newEmail, password });
+  const newest = async (target = app) => linkIn((await mailed(target)).at(-1))[2];
+  const confirm = (token, { client = browser(), password = PASSWORD } = {}) =>
+    client.api('confirm-change', { token, password });
+  const account = async () => (await rows(
+    `select u.email, u.email_verified as verified, p.email as profile from login.users u
+     join public.profiles p on p.id = u.id where u.id = $1`, [id]))[0];
+  const unchanged = { email: OLD, verified: true, profile: OLD };
+  const changed = (email = NEW) => ({ email, verified: true, profile: email });
+  const pending = () => rows(`select email from login.mail_tokens where user_id = $1 and kind = 'change'`, [id]);
+  const resolve = (client, email) => client.send('/api/v1/invitations/resolve', { user_id: id, email });
+  const memberships = () => rows('select project_id from public.project_members where user_id = $1', [id]);
+
+  it('gives no claim to its invitations before it is confirmed', async () => {
+    const answer = await ask(INVITED);
+    expect(answer.body).toEqual({ success: true, confirmationSent: true });
+    expect(await account()).toEqual(unchanged);
+    await resolve(own, INVITED);
+    expect(await memberships()).toEqual([]);
+    expect(await rows('select 1 from public.pending_invites where email = $1', [INVITED])).toHaveLength(1);
+    // Also an invitation made now waits for whoever has the address
+    const owner = (await signIn(OLD)).client;
+    await admin.query('update public.projects set owner_id = $1 where title = $2', [id, 'Other']);
+    const [{ id: other }] = await rows(`select id from public.projects where title = 'Other'`);
+    await admin.query('delete from public.project_members where project_id = $1', [other]);
+    await owner.send(`/api/v1/projects/${other}/invitations`, { email: INVITED });
+    expect(await rows('select 1 from public.pending_invites where email = $1', [INVITED])).toHaveLength(2);
+    // The link alone, or with a password that is not the account's, does nothing
+    const token = await newest();
+    expect((await browser().api('confirm-change', { token })).status).toBe(400);
+    expect((await confirm(token, { password: 'a-guess-of-mine' })).body.error).toBe('invalid_password');
+    expect(await account()).toEqual(unchanged);
+  });
+
+  it('is mailed to it, while the old one stays in use', async () => {
+    await ask('B@Example.test');
+    const [mail] = await mailed();
+    expect([mail.to, mail.subject]).toEqual([NEW, 'Neue E-Mail-Adresse bestätigen']);
+    expect(mail.html).toContain('http://planner.test/#change=');
+    expect(mail.html).not.toContain('{{');
+    expect((await signIn(OLD)).answer.status).toBe(200);
+    expect((await signIn(NEW)).answer.status).toBe(401);
+    expect(await own.who()).toBe(OLD);
+    await browser().api('request-reset', { email: OLD });
+    expect((await mailed()).at(-1).to).toBe(OLD);
+  });
+
+  it('counts once confirmed, and keeps only the session of the browser that did it', async () => {
+    const other = (await signIn(OLD)).client;
+    await ask(INVITED);
+    const token = await newest();
+    const answer = await confirm(token, { client: own });
+    expect([answer.status, answer.body, answer.setCookies]).toEqual([200, { changed: true }, []]);
+    expect(await account()).toEqual(changed(INVITED));
+    expect([await own.who(), await other.who()]).toEqual([INVITED, null]);
+    expect((await signIn(OLD)).answer.status).toBe(401);
+    expect((await signIn(INVITED)).answer.status).toBe(200);
+    // Now the invitation is the account's
+    await resolve(own, INVITED);
+    expect(await memberships()).toHaveLength(1);
+    expect((await confirm(token)).body.error).toBe('invalid_token');
+  });
+
+  it('can be confirmed without being signed in, which signs nobody in', async () => {
+    await ask();
+    const elsewhere = browser();
+    const answer = await confirm(await newest(), { client: elsewhere });
+    expect([answer.status, answer.setCookies]).toEqual([200, []]);
+    expect(await account()).toEqual(changed());
+    expect([await elsewhere.who(), await own.who()]).toEqual([null, null]);
+  });
+
+  it('leaves the session of another account alone', async () => {
+    await ask();
+    await addUser('c@example.test');
+    const stranger = (await signIn('c@example.test')).client;
+    await confirm(await newest(), { client: stranger });
+    expect([await stranger.who(), await own.who()]).toEqual(['c@example.test', null]);
+  });
+
+  it('gives an account with 2FA no session, and leaves 2FA on', async () => {
+    const { secret } = await enable2fa(own);
+    await ask();
+    const elsewhere = browser();
+    const answer = await confirm(await newest(), { client: elsewhere });
+    expect([answer.status, answer.setCookies]).toEqual([200, []]);
+    expect(await elsewhere.who()).toBeNull();
+    const { client, answer: first } = await signIn(NEW);
+    expect(first.body).toEqual({ mfaRequired: true });
+    await admin.query('delete from login.used_codes');
+    expect((await client.api('sign-in/code', { code: codeAt(secret) })).status).toBe(200);
+  });
+
+  it('keeps the link after a wrong password, with a limit per account', async () => {
+    await ask();
+    const token = await newest();
+    for (let i = 0; i < 9; i += 1) {
+      expect((await confirm(token, { password: 'a-guess' })).status).toBe(401);
+    }
+    expect((await confirm(token)).status).toBe(200);
+    // The tenth guess was the right one, further links give no further attempts
+    await ask('d@example.test', (await signIn(NEW)).client);
+    expect((await confirm(await newest())).body.error).toBe('rate_limited');
+    expect(await account()).toEqual(changed());
+  });
+
+  it('is not changed by a link after its time, a replaced one or one of another kind', async () => {
+    await ask('first@example.test');
+    const first = await newest();
+    await ask();
+    const second = await newest();
+    expect(await pending()).toEqual([{ email: NEW }]);
+    expect((await confirm(first)).body.error).toBe('invalid_token');
+    await browser().api('request-reset', { email: OLD });
+    const reset = await newest();
+    expect((await confirm(reset)).body.error).toBe('invalid_token');
+    expect((await browser().api('confirm', { token: second, password: PASSWORD })).body.error).toBe('invalid_token');
+    expect((await browser().api('reset', { token: second, password: 'a-new-password' })).body.error).toBe('invalid_token');
+    const [{ hours }] = await rows(`select extract(epoch from expires_at - now()) / 3600 as hours
+      from login.mail_tokens where kind = 'change'`);
+    expect(Math.round(Number(hours))).toBe(24);
+    await admin.query(`update login.mail_tokens set expires_at = now() where kind = 'change'`);
+    expect((await confirm(second)).body.error).toBe('invalid_token');
+    expect(await account()).toEqual(unchanged);
+  });
+
+  it('says so if another account has it by now, and changes nothing', async () => {
+    await ask();
+    const token = await newest();
+    await addUser(NEW);
+    const answer = await confirm(token, { client: own });
+    expect([answer.status, answer.body.error]).toEqual([422, 'address_taken']);
+    expect(await account()).toEqual(unchanged);
+    expect(await pending()).toEqual([{ email: NEW }]);
+    expect(await own.who()).toBe(OLD);
+  });
+
+  it.each([
+    ['a new password', () => own.fn('change-password', { oldPassword: PASSWORD, newPassword: PASSWORD })],
+    ['a password reset', async () => {
+      await browser().api('request-reset', { email: OLD });
+      await browser().api('reset', { token: await newest(), password: PASSWORD });
+    }],
+    ['an address set by the administrator', () => runAdmin({
+      connectionString: connectionString('postgres'), appUrl: 'http://planner.test', secret: SECRET,
+      command: 'change-address', email: OLD, newEmail: 'admin-set@example.test',
+    })],
+  ])('is forgotten with %s', async (_name, change) => {
+    await ask();
+    const token = await newest();
+    await change();
+    expect(await pending()).toEqual([]);
+    expect((await confirm(token)).body.error).toBe('invalid_token');
+  });
+
+  it('takes few mails per account, and a refused request keeps the link before', async () => {
+    for (let i = 0; i < 5; i += 1) expect((await ask(`n${i}@example.test`)).status).toBe(200);
+    const token = await newest();
+    const refused = await ask('n5@example.test');
+    expect([refused.status, refused.body.error]).toEqual([429, 'rate_limited']);
+    expect(await mailed()).toHaveLength(5);
+    expect((await confirm(token)).status).toBe(200);
+    expect(await account()).toEqual(changed('n4@example.test'));
+  });
+
+  it('takes few mails per mailbox, whoever asks', async () => {
+    const answers = [];
+    for (let i = 0; i < 5; i += 1) {
+      await addUser(`s${i}@example.test`);
+      answers.push((await ask(NEW, (await signIn(`s${i}@example.test`)).client)).status);
+    }
+    expect(answers).toEqual([200, 200, 200, 429, 429]);
+    expect(await mailed()).toHaveLength(3);
+    expect(await rows(`select 1 from login.mail_tokens where kind = 'change'`)).toHaveLength(3);
+  });
+
+  it('is set at once where no mails confirm addresses', async () => {
+    const target = await start({ login: { autoConfirm: true } });
+    const client = (await signIn(OLD, PASSWORD, target)).client;
+    const answer = await ask(NEW, client);
+    expect([answer.status, answer.body]).toEqual([200, { success: true }]);
+    expect(await account()).toEqual(changed());
+    expect([await client.who(), await own.who()]).toEqual([NEW, null]);
+    expect((await ask(USERS.owner.email, client)).status).toBe(422);
+    expect(await mailed(target)).toEqual([]);
+  });
+
+  it('is refused where no mail can go out, and nothing is stored', async () => {
+    const target = await start({ login: { smtp: {} } });
+    const client = (await signIn(OLD, PASSWORD, target)).client;
+    const answer = await ask(NEW, client);
+    expect([answer.status, answer.body.error]).toEqual([503, 'mail_unavailable']);
+    expect(await account()).toEqual(unchanged);
+    expect(await pending()).toEqual([]);
   });
 });
 

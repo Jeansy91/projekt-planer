@@ -38,7 +38,9 @@ See [Notifications](notifications.md) for details and limits.
 
 ### Change email
 
-Enter the new address under **New Email Address** and click **Update Email**, then confirm with your current password. The new address takes effect immediately; no confirmation email is sent. Use it the next time you sign in.
+Enter the new address under **New Email Address** and click **Update Email**, then confirm with your current password. We then send an email to the **new** address. Open the link in it within 24 hours and enter the password of your account: only then is the address changed. Until then your current address stays in use for signing in, emails and invitations. The link also works on another device or when you are signed out. Once confirmed, your other devices are signed out; sign in with the new address from then on. Changing or resetting your password cancels a pending change, and so does asking for another address.
+
+On a server that sends no confirmation emails, the new address takes effect immediately.
 
 ### Change password
 

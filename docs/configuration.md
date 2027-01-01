@@ -18,8 +18,8 @@ In development, two variables of `.env.local` or the shell switch the backend on
 | `PROJEKT_PLANER_URL` | Required with a database: the address the app is opened at. Requests of other origins are refused, and links in mails and reminders point to it ([The address of the app](deployment.md#the-address-of-the-app)) |
 | `TRUSTED_PROXIES` | Reverse proxies whose `X-Forwarded-For` counts: addresses or ranges separated by commas, or `none`. Empty: the host and the networks the app container is attached to ([The address of the client](deployment.md#the-address-of-the-client)) |
 | `DISABLE_SIGNUP` | `true`: no new accounts. Invitations then only add people who have one |
-| `ENABLE_EMAIL_AUTOCONFIRM` | `true`: new accounts need no confirmation mail |
-| `SMTP_HOSTNAME`, `SMTP_FROM` | Mail server and sender of confirmation, reset and invitation mails, both required for them |
+| `ENABLE_EMAIL_AUTOCONFIRM` | `true`: new accounts need no confirmation mail, and a changed address counts at once. For installations without mail: anyone can then take an address they do not own, with its invitations ([Known limits](security.md#authentication-flow)) |
+| `SMTP_HOSTNAME`, `SMTP_FROM` | Mail server and sender of confirmation, reset, new-address and invitation mails, both required for them |
 | `SMTP_PORT` | Default `465`, which uses TLS from the start |
 | `SMTP_USERNAME`, `SMTP_PASSWORD` | Leave out for servers without authentication |
 | `SMTP_SENDER_NAME` | Default `Projekt-Planer` |

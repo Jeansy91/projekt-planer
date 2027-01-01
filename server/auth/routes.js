@@ -38,6 +38,7 @@ const readFields = async (c, names) => {
 
 export const ROUTES = [
   'session', 'sign-in', 'sign-in/code', 'sign-up', 'sign-out', 'request-reset', 'reset', 'confirm',
+  'confirm-change',
 ];
 
 export const createAuthRoutes = ({ login, origins, clientAddress }) => {
@@ -117,6 +118,11 @@ export const createAuthRoutes = ({ login, origins, clientAddress }) => {
   post('confirm', async (c, request) => {
     await limit('token', request.address);
     return answer(c, await login.confirm(await readFields(c, ['token', 'password']), request));
+  });
+
+  post('confirm-change', async (c, request) => {
+    await limit('token', request.address);
+    return c.json(await login.confirmChange(await readFields(c, ['token', 'password']), request));
   });
 
   app.notFound((c) => c.json({ error: 'not_found' }, 404));

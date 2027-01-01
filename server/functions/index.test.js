@@ -48,7 +48,7 @@ describe('functions', () => {
 
 // The checks before any write, shared by the functions that ask for the password again
 describe.each([
-  ['change-email', { newEmail: 'new@x.de', password: 'pw' }, ['acceptsEmail', 'query', 'revoke']],
+  ['change-email', { newEmail: 'new@x.de', password: 'pw' }, ['acceptsEmail', 'changeEmail']],
   ['change-password', { oldPassword: 'pw', newPassword: 'next-password' }, ['setPassword']],
   ['delete-account', { password: 'pw' }, ['query', 'revoke', 'removeAvatar']],
   ['enroll-mfa', { action: 'unenroll', factorId: '33333333-3333-4333-8333-333333333333', password: 'pw' }, ['remove']],
@@ -66,7 +66,8 @@ describe.each([
   const checked = ['sessionOf', 'take', 'passwordMatches'];
 
   it('should check session, limit and password in this order, then write', async () => {
-    expect(await call()).toEqual({ answer: reply(200, { success: true }), log: [...checked, ...writes] });
+    const success = { success: true, ...(name === 'change-email' && { confirmationSent: true }) };
+    expect(await call()).toEqual({ answer: reply(200, success), log: [...checked, ...writes] });
   });
 
   it('should stop at the limit', async () => {

@@ -67,7 +67,8 @@ Then edit `.env`:
 | Variable | Value |
 |---|---|
 | `PROJEKT_PLANER_URL` | The address the app is opened at, exactly as the browser shows it, without a trailing slash, for example `https://planner.example.com`. See [The address of the app](#the-address-of-the-app) |
-| `SMTP_*` | Your mail server; sign-up confirmation, password reset and invitations need it |
+| `SMTP_*` | Your mail server; sign-up confirmation, password reset, a change of the email address and invitations need it |
+| `ENABLE_EMAIL_AUTOCONFIRM` | Only without a mail server: `true` lets new accounts and changed addresses count without a confirmation. Anyone can then take an address they do not own, with its invitations |
 
 For a quick test on one machine, keep the default `http://localhost:8080`.
 
