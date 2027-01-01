@@ -36,15 +36,23 @@ Accounts, passwords and factors are those of the [login](api.md#login) in the sc
 ### Flow
 
 1.  `reauthenticate`
-2.  Change the address of account and profile in one statement, and delete open mail links
-3.  End the other sessions
+2.  Refuse an address that is not valid, or that another account has
+3.  Store the wanted address with a one-time link (24 hours) and send the mail to the **new** address. Nothing else changes: the old address stays in use for sign-in, mails and invitations. A new request replaces the pending one. Limits: 3 mails per mailbox in 15 minutes, 5 per account in an hour
+4.  The link opens the app (`/#change=<token>`), which asks for the password of the account and calls [`confirm-change`](api.md#login). Only that changes the address of account and profile, marks it confirmed, deletes the open mail links and ends the other sessions
+
+Where no mails confirm addresses (`ENABLE_EMAIL_AUTOCONFIRM=true`) there is no mail: the address of account and profile changes at once, open mail links are deleted and the other sessions end.
+
+A pending change is also dropped when the password is changed or reset, and when an administrator changes the address.
 
 ### Response
 
-    { "success": true }
+    { "success": true, "confirmationSent": true }  // the link is on its way
+    { "success": true }                            // changed at once (autoconfirm)
     { "error": "invalid_password" }  // 403
     { "error": "Unauthorized" }      // 401
     { "error": "A user with this email address has already been registered" }  // 422
+    { "error": "rate_limited" }      // 429
+    { "error": "mail_unavailable" }  // 503, no SMTP and no autoconfirm; nothing is stored
 
 ## change-password
 

@@ -4,6 +4,7 @@
 import pg from 'pg';
 import { logError } from '../log.js';
 import { sendMail } from '../mail.js';
+import { CHANGE_ADDRESS_SQL, CHANGE_BY_LINK_SQL } from './address.js';
 import { LoginError } from './errors.js';
 import { createLibrary } from './library.js';
 import { createLimits } from './limits.js';
@@ -12,6 +13,9 @@ import { checkPassword, hashPassword, isOutdated } from './passwords.js';
 import { MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH } from './settings.js';
 import { checkCode, isSecret, newSecret, openSecret, sealSecret, uriOf } from './totp.js';
 import { isValidEmail } from '../functions/validate.js';
+
+// The address belongs to another account
+const UNIQUE_VIOLATION = '23505';
 
 const clientUser = (user) => ({ id: user.id, email: user.email, user_metadata: { display_name: user.name } });
 
@@ -230,25 +234,30 @@ export const createLogin = ({
     await revoke(userId);
   };
 
+  /** The account of a link that also asks for its password. Nothing is used up. */
+  const accountOfLink = async (kind, token, password) => {
+    const link = await findLink(kind, token);
+    if (!link) throw new LoginError(400, 'invalid_token');
+    // Per account, so that further links give no further attempts
+    if (!await limits.take('confirmPassword', link.user_id)) throw new LoginError(429, 'rate_limited');
+    if (!await passwordMatches(link.user_id, password)) throw new LoginError(401, 'invalid_password');
+    return link.user_id;
+  };
+
   /**
    * Confirms the address of a new account. The link proves the mailbox, the
    * password that the account is one's own: anyone can sign up with the address
    * of somebody else. Signs in, unless the account has 2FA.
    */
   const confirm = async ({ token, password }, request) => {
-    const invalid = () => new LoginError(400, 'invalid_token');
-    const link = await findLink('confirm', token);
-    if (!link) throw invalid();
-    // Per account, so that further links give no further attempts
-    if (!await limits.take('confirmPassword', link.user_id)) throw new LoginError(429, 'rate_limited');
-    if (!await passwordMatches(link.user_id, password)) throw new LoginError(401, 'invalid_password');
+    await accountOfLink('confirm', token, password);
     const [user] = await db.query(
       `with link as (
          delete from login.mail_tokens where token_hash = $1 and kind = 'confirm' and expires_at > now() returning user_id
        )
        update login.users set email_verified = true, updated_at = now() where id in (select user_id from link)
        returning id, email, two_factor_enabled`, [hashToken(token)]);
-    if (!user) throw invalid();
+    if (!user) throw new LoginError(400, 'invalid_token');
     await db.query(`delete from login.mail_tokens where user_id = $1 and kind = 'confirm'`, [user.id]);
     const confirmed = { confirmed: true, cookies: [] };
     // The normal sign-in asks for the code
@@ -260,6 +269,54 @@ export const createLogin = ({
       if (!(error instanceof LoginError)) logError('[login] signing in after the confirmation failed:', error);
       return confirmed;
     }
+  };
+
+  /**
+   * The address a signed-in user wants. It counts once the link sent there is
+   * confirmed; only where no mails confirm addresses (autoConfirm) at once.
+   * Returns 'changed', 'sent', 'taken', 'no_mail' or 'limited'.
+   */
+  const changeEmail = async (userId, sessionId, newEmail) => {
+    const email = newEmail.toLowerCase();
+    if (autoConfirm) {
+      try {
+        await db.query(CHANGE_ADDRESS_SQL, [email, userId]);
+      } catch (error) {
+        if (error.code === UNIQUE_VIOLATION) return 'taken';
+        throw error;
+      }
+      await revoke(userId, sessionId);
+      return 'changed';
+    }
+    if (!mails.configured()) return 'no_mail';
+    if ((await db.query('select 1 from login.users where email = $1 and id <> $2', [email, userId])).length) {
+      return 'taken';
+    }
+    if (!await limits.take('changeMail', userId) || !await mails.sendChange(userId, email)) return 'limited';
+    return 'sent';
+  };
+
+  /**
+   * Makes the address of the link that of the account. As in `confirm`, the
+   * password is asked: whoever owns the mailbox must not hand the address to
+   * somebody else's account with one click. Starts no session; that of the
+   * browser stays if it is of this account, every other one ends.
+   */
+  const confirmChange = async ({ token, password }, request) => {
+    const userId = await accountOfLink('change', token, password);
+    const session = await sessionOf(request.cookie);
+    let done;
+    try {
+      [done] = await db.query(CHANGE_BY_LINK_SQL, [hashToken(token)]);
+    } catch (error) {
+      if (error.code === UNIQUE_VIOLATION) {
+        throw new LoginError(422, 'address_taken', 'Another account has this address by now');
+      }
+      throw error;
+    }
+    if (!done) throw new LoginError(400, 'invalid_token');
+    await revoke(userId, session?.user.id === userId ? session.sessionId : null);
+    return { changed: true };
   };
 
   /** Whether the library can sign in with this address. It is stricter than isValidEmail. */
@@ -337,6 +394,8 @@ export const createLogin = ({
     requestReset,
     reset,
     confirm,
+    changeEmail,
+    confirmChange,
     acceptsEmail,
     revoke,
     onRevoke: (listener) => {

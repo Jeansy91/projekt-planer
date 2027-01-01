@@ -88,8 +88,10 @@ export const useAuth = () => {
 
   const updateEmail = useCallback(async (newEmail, password) => {
     if (!isSupabaseConfigured) return NOT_CONFIGURED;
-    const { errorCode } = await invokeFunction('change-email', { newEmail, password });
+    const { data, errorCode } = await invokeFunction('change-email', { newEmail, password });
     if (errorCode) return { error: { message: errorCode } };
+    // The address counts once the link in the mail is confirmed
+    if (data?.confirmationSent) return { error: null, confirmationSent: true };
     await authClient.refreshSession();
     return { error: null };
   }, []);

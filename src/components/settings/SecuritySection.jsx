@@ -24,6 +24,8 @@ const SecuritySection = ({
   const [newEmail, setNewEmail] = useState('');
   const [emailError, setEmailError] = useState('');
   const [emailSuccess, setEmailSuccess] = useState(false);
+  // The address a confirmation mail went to
+  const [emailSentTo, setEmailSentTo] = useState('');
 
   // Password
   const [newPassword, setNewPassword] = useState('');
@@ -91,16 +93,22 @@ const SecuritySection = ({
   const handleUpdateEmail = useCallback(async () => {
     setEmailError('');
     setEmailSuccess(false);
+    setEmailSentTo('');
     if (!newEmail.trim() || newEmail.trim() === user?.email) return;
     const password = await requirePassword(t('settings.security.changeEmail'));
     if (password === null) return;
-    const { error } = await onUpdateEmail(newEmail.trim(), password);
+    const { error, confirmationSent } = await onUpdateEmail(newEmail.trim(), password);
     if (error) {
       setEmailError(securityErrorMessage(error.message, t));
       return;
     }
-    setEmailSuccess(true);
     setNewEmail('');
+    if (confirmationSent) {
+      // Stays: the address is not changed yet
+      setEmailSentTo(newEmail.trim());
+      return;
+    }
+    setEmailSuccess(true);
     setTimeout(() => setEmailSuccess(false), 5000);
   }, [newEmail, user, onUpdateEmail, requirePassword, t]);
 
@@ -205,6 +213,7 @@ const SecuritySection = ({
             />
             {emailError && <p className="text-xs text-red-500">{emailError}</p>}
             {emailSuccess && <p className="text-xs text-emerald-600 flex items-center gap-1"><Check size={12} /> {t('settings.security.emailUpdated')}</p>}
+            {emailSentTo && <p role="status" className="text-xs text-emerald-600">{t('settings.security.emailChangeSent', { email: emailSentTo })}</p>}
             <button
               type="submit"
               disabled={!newEmail.trim() || newEmail.trim() === user?.email}

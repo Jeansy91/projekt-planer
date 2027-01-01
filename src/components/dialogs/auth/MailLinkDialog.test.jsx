@@ -4,7 +4,7 @@ import { act, render, screen, fireEvent, cleanup } from '@testing-library/react'
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import MailLinkDialog from './MailLinkDialog';
 
-const client = vi.hoisted(() => ({ resetPassword: vi.fn(), confirmEmail: vi.fn(), requestReset: vi.fn() }));
+const client = vi.hoisted(() => ({ resetPassword: vi.fn(), confirmEmail: vi.fn(), confirmEmailChange: vi.fn(), requestReset: vi.fn() }));
 
 vi.mock('../../../data/authClient', () => client);
 vi.mock('react-i18next', () => {
@@ -16,6 +16,7 @@ beforeEach(() => {
   client.resetPassword.mockReset().mockResolvedValue(null);
   client.confirmEmail.mockReset().mockResolvedValue({ error: null, signedIn: true });
   client.requestReset.mockReset().mockResolvedValue(null);
+  client.confirmEmailChange.mockReset().mockResolvedValue({ error: null, signedIn: true });
 });
 afterEach(cleanup);
 
@@ -84,6 +85,45 @@ describe('MailLinkDialog', () => {
     await click(button('auth.sendResetLink'));
     expect(client.requestReset).toHaveBeenCalledWith('a@b.de');
     expect(screen.queryByText('auth.resetLinkSent')).not.toBeNull();
+  });
+
+  it('should change the address with the password, only after a click', async () => {
+    const onSignIn = await open('#change=tok_1-a');
+    expect(screen.getByText('auth.changeEmailTitle')).not.toBeNull();
+    expect(screen.getByText('auth.changeEmailDesc')).not.toBeNull();
+    expect(button('auth.forgotPassword')).toBeNull();
+    expect(client.confirmEmailChange).not.toHaveBeenCalled();
+    await confirm('secret-1');
+    expect(client.confirmEmailChange).toHaveBeenCalledWith('tok_1-a', 'secret-1');
+    expect(client.confirmEmail).not.toHaveBeenCalled();
+    expect(screen.queryByText('auth.emailChanged')).not.toBeNull();
+    expect(button('auth.login')).toBeNull();
+    await click(button('auth.close'));
+    expect(screen.queryByTestId('mail-link-dialog')).toBeNull();
+    expect(onSignIn).not.toHaveBeenCalled();
+    expect(hash).toBe('');
+  });
+
+  it('should lead to the sign-in after a change in a browser that is signed out', async () => {
+    client.confirmEmailChange.mockResolvedValue({ error: null, signedIn: false });
+    const onSignIn = await open('#change=tok');
+    await confirm('secret-1');
+    await click(button('auth.login'));
+    expect(onSignIn).toHaveBeenCalled();
+    expect(hash).toBe('');
+  });
+
+  it.each([
+    ['invalid_password', 'settings.security.wrongPassword'],
+    ['invalid_token', 'auth.linkInvalid'],
+    ['address_taken', 'auth.addressTaken'],
+    ['rate_limited', 'auth.rateLimited'],
+  ])('should say why an address is not changed (%s)', async (code, text) => {
+    client.confirmEmailChange.mockResolvedValue({ error: { code }, signedIn: false });
+    await open('#change=tok');
+    await confirm('secret-1');
+    expect(screen.getByRole('alert').textContent).toBe(text);
+    expect(screen.queryByText('auth.emailChanged')).toBeNull();
   });
 
   it('should set a new password with the token of the link', async () => {

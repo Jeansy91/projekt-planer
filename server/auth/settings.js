@@ -15,6 +15,8 @@ export const CODE_LOCK_SECONDS = 15 * 60;
 
 export const RESET_LINK_SECONDS = 60 * 60;
 export const CONFIRM_LINK_SECONDS = 24 * 60 * 60;
+// To a new address of an account
+export const CHANGE_LINK_SECONDS = 24 * 60 * 60;
 
 // [attempts, seconds]. Fixed windows: a refusal ends by itself after at most the
 // window, also when everybody shares the address of a proxy
@@ -25,11 +27,13 @@ export const LIMITS = {
   signUp: [10, 60],
   token: [20, 60],
   mailAddress: [20, 10 * 60],
-  // Per mailbox, reset and confirmation mails each on their own
+  // Per mailbox, each kind of mail on its own
   mailbox: [3, 15 * 60],
   // Per account: the password asked again for a change, and the code of a reset
   password: [10, 10 * 60],
   resetCode: [10, 15 * 60],
   // Per account: the password that confirms a new address
   confirmPassword: [10, 15 * 60],
+  // Per account: mails to new addresses
+  changeMail: [5, 60 * 60],
 };

@@ -1,10 +1,16 @@
-import { CHANGE_ADDRESS_SQL } from '../auth/address.js';
 import { readJson } from './readJson.js';
 import { reauthenticate } from './reauth.js';
 import { isValidEmail } from './validate.js';
 
-// Taken by another account
-const UNIQUE_VIOLATION = '23505';
+// What to answer for each outcome of login.changeEmail
+const ANSWERS = {
+  changed: [200, { success: true }],
+  // Nothing has changed yet: the link in the mail does it
+  sent: [200, { success: true, confirmationSent: true }],
+  taken: [422, { error: 'A user with this email address has already been registered' }],
+  no_mail: [503, { error: 'mail_unavailable' }],
+  limited: [429, { error: 'rate_limited' }],
+};
 
 export const changeEmail = async (c, services, session) => {
   const { newEmail, password } = await readJson(c);
@@ -14,19 +20,9 @@ export const changeEmail = async (c, services, session) => {
   const refusal = await reauthenticate(c, password, services, session);
   if (refusal) return refusal;
 
-  const { login, db } = services;
-  const { id } = session.user;
+  const { login } = services;
   // Nobody could sign in with it
   if (!await login.acceptsEmail(newEmail)) return c.json({ error: 'Invalid email' }, 400);
-  try {
-    await db.query(CHANGE_ADDRESS_SQL, [newEmail.toLowerCase(), id]);
-  } catch (error) {
-    if (error.code === UNIQUE_VIOLATION) {
-      return c.json({ error: 'A user with this email address has already been registered' }, 422);
-    }
-    throw error;
-  }
-  await login.revoke(id, session.sessionId);
-
-  return c.json({ success: true });
+  const [status, body] = ANSWERS[await login.changeEmail(session.user.id, session.sessionId, newEmail)];
+  return c.json(body, status);
 };

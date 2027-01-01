@@ -388,6 +388,16 @@ describe('useAuth updateEmail', () => {
     expect(renders.every((auth) => auth.isAuthenticated && !auth.loading)).toBe(true);
   });
 
+  it('should say that a mail is on its way and leave the session alone', async () => {
+    server.signedIn('u1', 'old@b.c');
+    const { result } = await setup();
+    server.functions = async () => answer({ success: true, confirmationSent: true });
+    const before = server.count('session');
+    expect(await call(result, update)).toStrictEqual({ error: null, confirmationSent: true });
+    expect(server.count('session')).toBe(before);
+    expect(result.current.user.email).toBe('old@b.c');
+  });
+
   it('should still succeed when the session cannot be read again', async () => {
     server.signedIn();
     const { result } = await setup();
