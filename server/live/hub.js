@@ -1,7 +1,7 @@
 // Live updates and presence: one WebSocket per open project (docs/api.md,
-// "Live updates"). Nothing is sent before the token is checked and the project
-// is visible under the row level security policies.
-import { createTokenVerifier } from '../api/token.js';
+// "Live updates"). Nothing is sent before the session of the cookie is checked
+// and the project is visible under the row level security policies. A session
+// that ends closes its connections.
 import { logError } from '../log.js';
 import { readChanges, readSelf } from './reads.js';
 import { createTransport } from './transport.js';
@@ -10,7 +10,7 @@ export const LIMITS = {
   messageBytes: 20 * 1024,
   connections: 1000,
   connectionsPerUser: 20,
-  // Without a token yet
+  // Not yet signed in to a project
   unauthenticated: 100,
   authMs: 5000,
   pingMs: 30_000,
@@ -24,6 +24,8 @@ export const LIMITS = {
   quietMaxMs: 3000,
   // Reads of the hub at once, so that requests keep connections of the pool
   reads: 4,
+  // How often the sessions behind the connections are checked
+  sessionMs: 60_000,
   // Rows per connection whose last version is remembered
   versions: 5000,
 };
@@ -33,17 +35,15 @@ export const CLOSE = {
   policy: [1008, 'Invalid message'],
   failed: [1011, 'Could not read'],
   busy: [1013, 'Too many connections'],
-  unauthorized: [4001, 'Token missing, invalid or expired'],
+  unauthorized: [4001, 'Not signed in, or the session has ended'],
   forbidden: [4003, 'No access to this project'],
   deleted: [4004, 'Project deleted'],
-  timeout: [4008, 'No token in time'],
+  timeout: [4008, 'No project in time'],
 };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const EVENTS = ['INSERT', 'UPDATE', 'DELETE'];
 const TABLES = ['projects', 'teams', 'lanes', 'tasks', 'project_members'];
-// Longer timeouts fire at once
-const MAX_TIMER_MS = 2 ** 31 - 1;
 
 const limiter = (size) => {
   let running = 0;
@@ -61,8 +61,7 @@ const limiter = (size) => {
   };
 };
 
-export const createHub = ({ database, jwtSecret, limits = LIMITS }) => {
-  const verify = createTokenVerifier(jwtSecret);
+export const createHub = ({ database, login, limits = LIMITS }) => {
   const upgrade = createTransport({ maxMessageBytes: limits.messageBytes });
   const limited = limiter(limits.reads);
   const connections = new Set();
@@ -94,7 +93,6 @@ export const createHub = ({ database, jwtSecret, limits = LIMITS }) => {
   const leave = (conn) => {
     if (!connections.delete(conn)) return;
     clearTimeout(conn.authTimer);
-    clearTimeout(conn.expiry);
     if (!conn.userId) unauthenticated -= 1;
     else {
       const rest = ofUser.get(conn.userId) - 1;
@@ -116,22 +114,6 @@ export const createHub = ({ database, jwtSecret, limits = LIMITS }) => {
     conn.socket.close(code, reason);
   };
 
-  const expireWith = (conn, claims) => {
-    conn.claims = claims;
-    clearTimeout(conn.expiry);
-    // With the leeway the check of the token allows
-    const left = (claims.exp + 30) * 1000 - Date.now();
-    conn.expiry = setTimeout(() => close(conn, CLOSE.unauthorized), Math.min(left, MAX_TIMER_MS));
-  };
-
-  const claimsOf = (token) => {
-    try {
-      return typeof token === 'string' ? verify(token) : null;
-    } catch {
-      return null;
-    }
-  };
-
   const selfOf = async (claims) => {
     const profile = await limited(() => readSelf(database, claims));
     return {
@@ -142,9 +124,14 @@ export const createHub = ({ database, jwtSecret, limits = LIMITS }) => {
     };
   };
 
-  const join = async (conn, { token, projectId }) => {
-    const claims = claimsOf(token);
-    if (!claims) return close(conn, CLOSE.unauthorized);
+  const join = async (conn, { projectId }) => {
+    if (conn.authenticating) return close(conn, CLOSE.policy);
+    conn.authenticating = true;
+    const session = await conn.session;
+    // Closed while the session was read
+    if (!connections.has(conn)) return undefined;
+    if (!session) return close(conn, CLOSE.unauthorized);
+    const { claims } = session;
     if (typeof projectId !== 'string' || !UUID.test(projectId)) return close(conn, CLOSE.policy);
     const count = ofUser.get(claims.sub) ?? 0;
     if (count >= limits.connectionsPerUser) return close(conn, CLOSE.busy);
@@ -152,9 +139,10 @@ export const createHub = ({ database, jwtSecret, limits = LIMITS }) => {
     clearTimeout(conn.authTimer);
     unauthenticated -= 1;
     conn.userId = claims.sub;
+    conn.sessionId = session.sessionId;
+    conn.claims = claims;
     conn.projectId = projectId.toLowerCase();
     ofUser.set(conn.userId, count + 1);
-    expireWith(conn, claims);
 
     // In the room before the check: a removal of the member meanwhile is noticed
     const room = rooms.get(conn.projectId) ?? { members: new Set(), pending: new Map() };
@@ -178,18 +166,6 @@ export const createHub = ({ database, jwtSecret, limits = LIMITS }) => {
     return undefined;
   };
 
-  const renew = (conn, { token }) => {
-    const claims = claimsOf(token);
-    if (!claims || claims.sub !== conn.userId) return close(conn, CLOSE.unauthorized);
-    expireWith(conn, claims);
-    // About once an hour, in case the event of a removal was missed
-    if (!conn.checking) {
-      conn.checking = true;
-      checkAccess(conn.projectId, conn.userId).finally(() => { conn.checking = false; });
-    }
-    return undefined;
-  };
-
   const refreshProfile = async (conn) => {
     if (conn.joining || Date.now() < conn.profileAfter) return;
     conn.profileAfter = Date.now() + limits.profileMs;
@@ -210,7 +186,6 @@ export const createHub = ({ database, jwtSecret, limits = LIMITS }) => {
 
     if (message.type === 'ping') return send(conn, { type: 'pong' });
     if (!conn.userId) return message.type === 'auth' ? join(conn, message) : close(conn, CLOSE.policy);
-    if (message.type === 'token') return renew(conn, message);
     if (message.type === 'profile') return refreshProfile(conn);
     return close(conn, CLOSE.policy);
   };
@@ -232,9 +207,11 @@ export const createHub = ({ database, jwtSecret, limits = LIMITS }) => {
     }
   };
 
-  const accept = (socket) => {
+  const accept = (socket, session) => {
     evict();
-    const conn = { socket, userId: null, versions: new Map(), windowStart: Date.now(), received: 0, profileAfter: 0 };
+    const conn = {
+      socket, session, userId: null, versions: new Map(), windowStart: Date.now(), received: 0, profileAfter: 0,
+    };
     connections.add(conn);
     unauthenticated += 1;
     conn.authTimer = setTimeout(() => close(conn, CLOSE.timeout), limits.authMs);
@@ -394,6 +371,22 @@ export const createHub = ({ database, jwtSecret, limits = LIMITS }) => {
     }
   };
 
+  // ─── Sessions ───────────────────────────────────────────────────────
+
+  // Closes the connections whose session has ended, of one user or of all
+  const checkSessions = async (userId) => {
+    const signedIn = [...connections].filter((conn) => conn.sessionId && (!userId || conn.userId === userId));
+    if (!signedIn.length) return;
+    const alive = await login.alive([...new Set(signedIn.map((conn) => conn.sessionId))]);
+    signedIn.filter((conn) => !alive.has(conn.sessionId)).forEach((conn) => close(conn, CLOSE.unauthorized));
+    // In case the event of a removal was missed
+    if (!userId) for (const conn of signedIn) if (connections.has(conn)) await checkAccess(conn.projectId, conn.userId);
+  };
+  const stopListening = login.onRevoke((userId) => { checkSessions(userId).catch(log); });
+  // Also for sessions that expired, or were removed in the database by hand
+  const sessionChecks = setInterval(() => { checkSessions().catch(log); }, limits.sessionMs);
+  sessionChecks.unref();
+
   // ─── Server ─────────────────────────────────────────────────────────
 
   const heartbeat = setInterval(() => {
@@ -411,7 +404,12 @@ export const createHub = ({ database, jwtSecret, limits = LIMITS }) => {
     handleUpgrade: (req, socket, head) => {
       // Full of signed-in users: only then there is nothing to drop
       if (stopped || (connections.size >= limits.connections && !unauthenticated)) return false;
-      upgrade(req, socket, head, accept);
+      // Read once, from the cookie the browser sent with the upgrade
+      const session = login.sessionOf(req.headers.cookie).catch((error) => {
+        log(error);
+        return null;
+      });
+      upgrade(req, socket, head, (ws) => accept(ws, session));
       return true;
     },
     onNotification,
@@ -422,6 +420,8 @@ export const createHub = ({ database, jwtSecret, limits = LIMITS }) => {
     stop: () => {
       stopped = true;
       clearInterval(heartbeat);
+      clearInterval(sessionChecks);
+      stopListening();
       [...connections].forEach((conn) => close(conn, CLOSE.going));
     },
   };

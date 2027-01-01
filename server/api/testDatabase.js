@@ -5,6 +5,8 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pg from 'pg';
+import { createLogin } from '../auth/index.js';
+import { createDatabase } from '../db.js';
 import { createServer } from '../server.js';
 import { close, listen } from '../testServers.js';
 import { createLive } from '../live/index.js';
@@ -15,12 +17,6 @@ if (!host || !port) throw new Error('Run these tests with `yarn test:db`.');
 
 export const connectionString = (user) => `postgresql://${user}@/app_test_api?host=${encodeURIComponent(host)}&port=${port}`;
 export const SECRET = 'test-secret-of-32-characters-or-more';
-
-const encode = (value) => Buffer.from(JSON.stringify(value)).toString('base64url');
-export const sign = (claims, header = { alg: 'HS256', typ: 'JWT' }, secret = SECRET) => {
-  const data = `${encode(header)}.${encode(claims)}`;
-  return `${data}.${createHmac('sha256', secret).update(data).digest('base64url')}`;
-};
 
 const id = (kind, n) => `${kind}0000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 export const ACTORS = ['owner', 'admin', 'editor', 'viewer', 'stranger'];
@@ -34,10 +30,13 @@ export const IDS = {
 export const PERSONAL = Object.fromEntries(ACTORS.map((name, i) => [name, id(7, i + 1)]));
 export const ENDPOINT = 'https://push.example.test/send/owner';
 
-export const tokenOf = (name, extra) => sign({
-  sub: USERS[name].id, email: USERS[name].email, role: 'authenticated', aud: 'authenticated',
-  session_id: USERS[name].session, exp: Math.floor(Date.now() / 1000) + 3600, ...extra,
-});
+/** The cookie of a session with this token, signed as the server does. */
+export const cookieFor = (token, secret = SECRET) => `better-auth.session_token=${encodeURIComponent(
+  `${token}.${createHmac('sha256', secret).update(token).digest('base64')}`)}`;
+
+export const sessionTokenOf = (name) => `session-of-${name}`;
+/** The cookie of the seeded session of an actor. */
+export const cookieOf = (name) => cookieFor(sessionTokenOf(name));
 
 // The superuser of the test cluster, as db_admin in the self-hosted stack
 export const createAdmin = async () => {
@@ -51,12 +50,13 @@ export const seed = async (admin) => {
   const { P1, P2, T1, T2, T3, L1, K1, K2, H1, I1, I2 } = IDS;
   const u = Object.fromEntries(ACTORS.map((name) => [name, USERS[name].id]));
   await admin.query('begin');
-  await admin.query('delete from auth.users');
+  await admin.query('delete from login.users');
   for (const name of ACTORS) {
     const { id: userId, email, session } = USERS[name];
-    await admin.query('insert into auth.users (id, email, raw_user_meta_data, email_confirmed_at) values ($1, $2, $3, now())',
-      [userId, email, { display_name: name }]);
-    await admin.query('insert into auth.sessions (id, user_id) values ($1, $2)', [session, userId]);
+    await admin.query('insert into login.users (id, email, name, email_verified) values ($1, $2, $3, true)',
+      [userId, email, name]);
+    await admin.query(`insert into login.sessions (id, user_id, token, expires_at) values ($1, $2, $3, now() + interval '1 hour')`,
+      [session, userId, sessionTokenOf(name)]);
     await admin.query(`insert into public.personal_tasks (id, user_id, title, due_date) values ($1, $2, $3, '2026-03-01')`,
       [PERSONAL[name], userId, `personal ${name}`]);
     await admin.query('insert into public.user_settings (user_id, density) values ($1, 2)', [userId]);
@@ -96,24 +96,28 @@ export const startApp = async (options) => {
   const root = mkdtempSync(join(tmpdir(), 'web-root-'));
   writeFileSync(join(root, 'index.html'), '<html>app</html>');
   const database = createApiDatabase(options?.url ?? connectionString('authenticator'), options);
-  const unused = new URL('http://127.0.0.1:1');
+  const db = createDatabase(connectionString('postgres'));
+  const appUrl = options?.appUrl ?? 'http://planner.test';
+  const smtp = { host: 'mail.test', from: 'planner@planner.test' };
+  const mails = [];
+  const login = createLogin({
+    db, connectionString: connectionString('postgres'), secret: SECRET, appUrl, smtp,
+    send: async (_smtp, message) => { mails.push(message); }, ...options?.login,
+  });
   const live = options?.live && createLive({
-    database, connectionString: connectionString('authenticator'), jwtSecret: SECRET, ...options.live,
+    database, login, connectionString: connectionString('authenticator'), ...options.live,
   });
   const server = createServer({
-    webRoot: root,
-    publicEnv: {},
-    gateway: {
-      upstreams: { auth: unused }, anonKey: 'anon-key', serviceRoleKey: 'service-key',
-      jwtSecret: SECRET, smtp: {},
-    },
-  }, null, null, database, live || null);
+    webRoot: root, publicEnv: {}, backend: { appUrl, smtp: {}, trustedProxies: options?.trustedProxies ?? null },
+  }, { login, db, avatars: options?.avatars, apiDatabase: database, live: live || null });
   const at = await listen(server);
+  const origin = `http://127.0.0.1:${at}`;
 
+  // `token` is the cookie of the session
   const request = async (method, path, { token, body, raw, headers, signal } = {}) => {
-    const response = await fetch(`http://127.0.0.1:${at}/api/v1${path}`, {
+    const response = await fetch(`${origin}/api/v1${path}`, {
       method,
-      headers: { ...(token && { authorization: `Bearer ${token}` }), ...headers },
+      headers: { origin, ...(token && { cookie: token }), ...headers },
       body: raw ?? (body === undefined ? undefined : JSON.stringify(body)),
       signal,
     });
@@ -123,8 +127,8 @@ export const startApp = async (options) => {
   const stop = async () => {
     live?.stop();
     close(server);
-    await database.end();
+    await Promise.all([database.end(), db.end(), login.end()]);
     rmSync(root, { recursive: true });
   };
-  return { database, live, request, stop, url: `http://127.0.0.1:${at}/api/v1`, port: at };
+  return { database, db, login, live, mails, request, stop, origin, url: `${origin}/api/v1`, port: at };
 };

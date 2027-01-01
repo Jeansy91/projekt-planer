@@ -59,13 +59,13 @@ create function t.setup() returns void language plpgsql as $$
 declare n text;
 begin
   foreach n in array array['A','B','C','D','E','F','H','U'] loop
-    insert into auth.users (id, email, email_confirmed_at)
-    values (t.uid(n), t.email(n), case when n = 'U' then null else now() end);
+    insert into login.users (id, email, email_verified)
+    values (t.uid(n), t.email(n), n <> 'U');
   end loop;
   -- invite emails of the future invitees
-  update auth.users set email = 'v@x.test' where id = t.uid('H');
+  update login.users set email = 'v@x.test' where id = t.uid('H');
   update public.profiles set email = 'v@x.test' where id = t.uid('H');
-  update auth.users set email = 'u@x.test' where id = t.uid('U');
+  update login.users set email = 'u@x.test' where id = t.uid('U');
   update public.profiles set email = 'u@x.test' where id = t.uid('U');
   insert into public.projects (id, title, owner_id) values (t.pid(), 'P', t.uid('A'));
   insert into public.project_members values

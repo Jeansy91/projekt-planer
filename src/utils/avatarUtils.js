@@ -5,8 +5,7 @@ export const getInitials = (name) => {
   return name.slice(0, 2).toUpperCase();
 };
 
-const getSupabaseProjectUrl = () =>
-  globalThis.window?.__ENV?.SUPABASE_PROJECT_URL || import.meta.env?.SUPABASE_PROJECT_URL || '';
+const appOrigin = () => globalThis.window?.location?.origin || '';
 
 // The server names every picture like this (server/avatars/store.js)
 const UUID = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
@@ -14,8 +13,8 @@ const PICTURE = new RegExp(`^/avatars/v1/${UUID}/${UUID}\\.(png|jpg|gif|webp|avi
 
 // Only render pictures our own server stores. profiles.avatar_url and presence
 // payloads are user-controlled, so arbitrary URLs would act as tracking pixels.
-// They hold a path, which is resolved against the API. Returns the URL or null.
-export const safeAvatarUrl = (url, projectUrl = getSupabaseProjectUrl()) => {
+// They hold a path, which is resolved against the server. Returns the URL or null.
+export const safeAvatarUrl = (url, projectUrl = appOrigin()) => {
   if (typeof url !== 'string' || !PICTURE.test(url) || !projectUrl) return null;
   try {
     const base = new URL(projectUrl);

@@ -148,8 +148,8 @@ say "Getting the images"
 for image in "$OLD_IMAGE" "$new_image"; do
   docker image inspect "$image" >/dev/null 2>&1 || docker pull "$image" || die "Cannot pull $image."
 done
-# The app and Auth have to be there before anything stops
-docker compose pull --quiet --ignore-pull-failures app auth >/dev/null 2>&1 || true
+# The app has to be there before anything stops
+docker compose pull --quiet --ignore-pull-failures app >/dev/null 2>&1 || true
 for image in $(docker compose config --images); do
   docker image inspect "$image" >/dev/null 2>&1 || die "The image $image is missing and cannot be pulled."
 done
@@ -310,7 +310,7 @@ docker compose run -d --no-deps --name "$project-move-new" -e "PGDATA=$STAGING" 
 wait_for "$project-move-new"
 
 # .env has to be the one of this installation: it becomes the password of the new
-# database, and Auth and the app log in with it
+# database, and the app logs in with it
 step="checking the password in .env"
 docker network connect "$project-move" "$project-move-new"
 docker exec "$project-move-new" sh -c \
@@ -342,8 +342,16 @@ step="restoring into the new database"
 say "Restoring into the new database"
 # Grants to a role of the former image would fail without it. Removed below
 new_sql -c 'create role dashboard_user nologin'
-# init.sql prepares this table for a fresh Auth; here it comes from the dump
-new_sql -c 'drop table auth.schema_migrations'
+# The tables of GoTrue belong to its role. It cannot log in: GoTrue is gone, the
+# app takes the accounts over at its first start
+new_sql -c 'create role supabase_auth_admin nologin noinherit'
+# The schema auth comes from the dump, init.sql made one without accounts
+new_sql -c 'drop schema auth cascade' -c 'create schema auth' \
+  -c 'grant usage on schema auth to anon, authenticated, service_role, postgres' \
+  -c 'grant usage, create on schema auth to supabase_auth_admin' \
+  -c 'alter default privileges for role supabase_auth_admin in schema auth grant all on tables to postgres' \
+  -c 'alter default privileges for role supabase_auth_admin in schema auth grant all on sequences to postgres' \
+  -c 'alter default privileges for role supabase_auth_admin in schema auth grant all on functions to postgres'
 # The schemas and their grants come from docker/db/init.sql
 docker exec "$project-move-new" sh -c \
   "pg_restore -l /work/database.dump > /work/all && grep -Ev ' (SCHEMA|ACL - SCHEMA|COMMENT - SCHEMA|DEFAULT ACL) ' /work/all > /work/contents"

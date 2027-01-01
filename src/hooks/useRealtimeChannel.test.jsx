@@ -5,21 +5,10 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, cleanup, renderHook } from '@testing-library/react';
 import { useRealtimeChannel } from './useRealtimeChannel';
 
-const live = vi.hoisted(() => ({ sockets: [], token: 'token-1', authListeners: [], refreshed: 0 }));
+const live = vi.hoisted(() => ({ sockets: [], refreshed: 0 }));
 
-vi.mock('../data/supabase', () => ({
-  supabaseUrl: 'https://app.example/',
-  supabase: {
-    auth: {
-      getSession: async () => ({ data: { session: live.token ? { access_token: live.token } : null }, error: null }),
-      refreshSession: async () => { live.refreshed += 1; return { data: {} }; },
-      onAuthStateChange: (listener) => {
-        live.authListeners.push(listener);
-        return { data: { subscription: { unsubscribe: () => live.authListeners.splice(live.authListeners.indexOf(listener), 1) } } };
-      },
-    },
-  },
-}));
+vi.mock('../data/supabase', () => ({ isSupabaseConfigured: true }));
+vi.mock('../data/authClient', () => ({ refreshSession: async () => { live.refreshed += 1; } }));
 
 class FakeSocket {
   constructor(url) {
@@ -88,9 +77,8 @@ beforeEach(() => {
   vi.stubGlobal('WebSocket', FakeSocket);
   // The longest delay the jitter allows
   vi.spyOn(Math, 'random').mockReturnValue(1);
-  Object.assign(live, { token: 'token-1', refreshed: 0 });
+  live.refreshed = 0;
   live.sockets.length = 0;
-  live.authListeners.length = 0;
   Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
 });
 
@@ -237,27 +225,16 @@ describe('useRealtimeChannel', () => {
     expect(live.sockets).toHaveLength(1);
   });
 
-  it('proves itself with the token in its first message, not in the address', async () => {
+  it('says only which project it is for, the cookie of the browser proves the rest', async () => {
     await join();
     await connect();
-
-    expect(current().url).toBe('wss://app.example/api/v1/live');
-    expect(current().sent).toEqual([{ type: 'auth', token: 'token-1', projectId: 'p1' }]);
-  });
-
-  it('hands over a renewed token', async () => {
-    await join();
-    await connect();
-
-    await act(async () => live.authListeners[0]('TOKEN_REFRESHED', { access_token: 'token-2' }));
-    live.token = 'token-3';
     await wait(25_000);
 
-    expect(current().sent.filter((m) => m.type === 'token').map((m) => m.token)).toEqual(['token-2', 'token-3']);
-    expect(live.sockets).toHaveLength(1);
+    expect(current().url).toBe(`${window.location.origin.replace(/^http/, 'ws')}/api/v1/live`);
+    expect(current().sent).toEqual([{ type: 'auth', projectId: 'p1' }, { type: 'ping' }]);
   });
 
-  it('renews the session after a refusal of the token', async () => {
+  it('asks who is signed in after a refusal of the session, then connects again', async () => {
     const { on } = await join();
     await connect();
 

@@ -1,34 +1,37 @@
-import { logError } from '../log.js';
 import { readJson } from './readJson.js';
 import { reauthenticate } from './reauth.js';
+import { isValidEmail } from './validate.js';
 
-export const changeEmail = async (c, services) => {
-  if (!c.req.header('authorization')) return c.json({ error: 'Missing authorization' }, 401);
+// Taken by another account
+const UNIQUE_VIOLATION = '23505';
 
+export const changeEmail = async (c, services, session) => {
   const { newEmail, password } = await readJson(c);
   if (!newEmail || !password) return c.json({ error: 'newEmail and password required' }, 400);
+  if (!isValidEmail(newEmail)) return c.json({ error: 'Invalid email' }, 400);
 
-  const { user, response } = await reauthenticate(c, password, services);
-  if (response) return response;
+  const refusal = await reauthenticate(c, password, services, session);
+  if (refusal) return refusal;
 
-  const { auth, db } = services;
-  const updateError = await auth.updateUser(user.id, { email: newEmail });
-  if (updateError) return c.json({ error: updateError }, 500);
-
-  // Also update email in profiles table
-  const updateProfile = () => db.query('update public.profiles set email = $1 where id = $2', [newEmail, user.id]);
+  const { login, db } = services;
+  const { id } = session.user;
   try {
-    await updateProfile().catch(updateProfile);
+    // One statement, so that the account and the profile stay in step
+    await db.query(
+      `with account as (
+         update login.users set email = $1, updated_at = now() where id = $2 returning id
+       ), links as (
+         delete from login.mail_tokens where user_id in (select id from account)
+       )
+       update public.profiles set email = $1 where id in (select id from account)`,
+      [newEmail.toLowerCase(), id]);
   } catch (error) {
-    logError(`Updating the profile email failed: ${user.id}`, error);
-    // Undo the change, so both stay in step and the user can try again
-    const revertError = await auth.updateUser(user.id, { email: user.email });
-    if (revertError) {
-      logError(`Restoring the old email failed: ${user.id}`, revertError);
-      return c.json({ error: 'Email changed, but the profile could not be updated' }, 500);
+    if (error.code === UNIQUE_VIOLATION) {
+      return c.json({ error: 'A user with this email address has already been registered' }, 422);
     }
-    return c.json({ error: 'Internal error' }, 500);
+    throw error;
   }
+  await login.revoke(id, session.sessionId);
 
   return c.json({ success: true });
 };

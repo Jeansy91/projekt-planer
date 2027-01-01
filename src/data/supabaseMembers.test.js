@@ -1,58 +1,37 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { inviteMember, resendInvite } from './supabaseMembers';
 
-const sb = vi.hoisted(() => ({ getSession: vi.fn(), invoke: vi.fn(), invite: vi.fn() }));
+const sb = vi.hoisted(() => ({ invite: vi.fn() }));
 
-vi.mock('./supabase', () => ({
-  supabase: {
-    auth: { getSession: sb.getSession },
-    functions: { invoke: sb.invoke },
-  },
-  isSupabaseConfigured: true,
-}));
-
+vi.mock('./supabase', () => ({ isSupabaseConfigured: true }));
+vi.mock('./authClient', () => ({ refreshSession: async () => {} }));
 vi.mock('./api', () => ({ inviteMember: sb.invite }));
 
-const withSession = () => sb.getSession.mockResolvedValue({ data: { session: { access_token: 'tok' } } });
-const withoutSession = () => sb.getSession.mockResolvedValue({ data: { session: null } });
+let fetchMock;
+const answer = (body, status = 200) => fetchMock.mockImplementation(async () => new Response(JSON.stringify(body), { status }));
 
-const succeed = () => sb.invoke.mockResolvedValue({ data: { success: true }, error: null });
-const dataError = () => sb.invoke.mockResolvedValue({ data: { error: 'code_from_data' }, error: null });
-const non2xx = () => {
-  const json = vi.fn(async () => ({ error: 'code_from_context' }));
-  const error = { message: 'non-2xx', context: { json } };
-  sb.invoke.mockResolvedValue({ data: null, error });
-  return { json, error };
-};
+const succeed = () => answer({ success: true });
+const dataError = () => answer({ error: 'code_from_data' });
+const non2xx = () => answer({ error: 'code_from_context' }, 403);
 
 beforeEach(() => {
   vi.restoreAllMocks();
-  sb.getSession.mockReset();
-  sb.invoke.mockReset();
+  fetchMock = vi.fn();
+  vi.stubGlobal('fetch', fetchMock);
   sb.invite.mockReset();
   sb.invite.mockResolvedValue({ data: { success: true, pending: true }, error: null });
-  withSession();
 });
 
 describe.each([
   ['inviteMember', () => inviteMember('p1', 'a@b.c', 'viewer')],
   ['resendInvite', () => resendInvite('p1', 'a@b.c')],
-])('%s edge function call', (_label, run) => {
-  const body = { email: 'a@b.c', projectId: 'p1' };
-
-  it('sends the session token', async () => {
+])('%s function call', (_label, run) => {
+  it('sends the address and the project to invite-user', async () => {
     succeed();
     await run();
-    expect(sb.invoke.mock.calls).toStrictEqual([
-      ['invite-user', { body, headers: { Authorization: 'Bearer tok' } }],
-    ]);
-  });
-
-  it('sends no authorization header without a session', async () => {
-    withoutSession();
-    succeed();
-    await run();
-    expect(sb.invoke.mock.calls).toStrictEqual([['invite-user', { body, headers: {} }]]);
+    expect(fetchMock.mock.calls).toStrictEqual([['/functions/v1/invite-user', {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"email":"a@b.c","projectId":"p1"}',
+    }]]);
   });
 });
 
@@ -75,16 +54,15 @@ describe('inviteMember result', () => {
     const log = vi.spyOn(console, 'error').mockImplementation(() => {});
     dataError();
     expect(await inviteMember('p1', 'a@b.c')).toStrictEqual({ success: false, error: 'email_failed' });
-    expect(log.mock.calls).toStrictEqual([['Invite prep error:', 'code_from_data']]);
+    expect(log.mock.calls).toStrictEqual([['Function invite-user failed:', 'code_from_data']]);
     expect(sb.invite).not.toHaveBeenCalled();
   });
 
   it('returns email_failed for a non-2xx response without calling the RPC', async () => {
     const log = vi.spyOn(console, 'error').mockImplementation(() => {});
-    const { json, error } = non2xx();
+    non2xx();
     expect(await inviteMember('p1', 'a@b.c')).toStrictEqual({ success: false, error: 'email_failed' });
-    expect(log.mock.calls).toStrictEqual([['Edge function invite-user failed:', error]]);
-    expect(json).toHaveBeenCalledTimes(1);
+    expect(log.mock.calls).toStrictEqual([['Function invite-user failed:', 'code_from_context']]);
     expect(sb.invite).not.toHaveBeenCalled();
   });
 });

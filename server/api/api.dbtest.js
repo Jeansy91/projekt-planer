@@ -2,7 +2,8 @@ import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vites
 import pg from 'pg';
 import { createDataApi } from './index.js';
 import {
-  ACTORS, ENDPOINT, IDS, PERSONAL, SECRET, USERS, connectionString, createAdmin, seed, sign, snapshot, startApp, tokenOf,
+  ACTORS, ENDPOINT, IDS, PERSONAL, USERS, connectionString, cookieFor, cookieOf, createAdmin, seed, sessionTokenOf, snapshot,
+  startApp,
 } from './testDatabase.js';
 
 const { P1, P2, T1, T2, T3, L1, K1, K2, H1, I1, NEW } = IDS;
@@ -121,17 +122,17 @@ const call = (route, path, body, actor) => {
   const [method] = route.split(' ');
   const name = actor ?? 'owner';
   return app.request(method, typeof path === 'function' ? path(name) : path, {
-    token: actor && tokenOf(actor),
+    token: actor && cookieOf(actor),
     body: typeof body === 'function' ? body(name) : body ?? undefined,
   });
 };
 
 describe('rights matrix', () => {
   it('covers every route', () => {
-    const routes = createDataApi({ database: {}, jwtSecret: SECRET }).routes
+    const routes = createDataApi({ database: {}, login: {}, origins: {} }).routes
       .filter(({ method }) => method !== 'ALL')
       .map(({ method, path }) => `${method} ${path.replace('/api/v1', '')}`);
-    const covered = [...MATRIX.map(([route]) => route), 'GET /status', 'POST /email-exists'];
+    const covered = [...MATRIX.map(([route]) => route), 'GET /status'];
 
     expect([...new Set(routes)].sort()).toEqual([...new Set(covered)].sort());
   });
@@ -152,59 +153,90 @@ describe('rights matrix', () => {
     expect(await snapshot(admin)).toBe(before);
   });
 
-  it('answers the two routes without a session', async () => {
+  it('answers the one route without a session', async () => {
     await seed(admin);
     expect(await app.request('GET', '/status')).toMatchObject({ status: 200, body: { ok: true } });
-    expect((await app.request('GET', '/status', { token: 'x.y.z' })).status).toBe(401);
-    expect((await app.request('POST', '/email-exists', { body: { email: USERS.owner.email } })).body).toBe(true);
-    expect((await app.request('POST', '/email-exists', { body: { email: "' or '1'='1" } })).body).toBe(false);
+    // Told anyone whether an address has an account
+    expect((await app.request('POST', '/email-exists', { body: { email: USERS.owner.email } })).status).toBe(404);
   });
 });
 
-describe('forged tokens', () => {
-  const claims = () => ({ sub: me('owner'), role: 'authenticated', exp: Math.floor(Date.now() / 1000) + 600 });
+describe('forged sessions', () => {
   const forged = () => {
-    const [header, , signature] = tokenOf('stranger').split('.');
-    const encode = (value) => Buffer.from(JSON.stringify(value)).toString('base64url');
+    const token = sessionTokenOf('owner');
+    const [name, value] = cookieOf('stranger').split('=');
     return {
-      'alg none': `${encode({ alg: 'none' })}.${encode(claims())}.`,
-      'a wrong secret': sign(claims(), undefined, 'x'.repeat(40)),
-      'an expired token': sign({ ...claims(), exp: 1 }),
-      'the service_role key': sign({ role: 'service_role', exp: claims().exp }),
-      'the anon key': sign({ role: 'anon', exp: claims().exp }),
-      'service_role with a subject': sign({ ...claims(), role: 'service_role' }),
-      'a changed subject': `${header}.${encode(claims())}.${signature}`,
-      'a changed role': `${header}.${encode({ ...claims(), role: 'service_role' })}.${signature}`,
-      'no role': sign({ sub: me('owner'), exp: claims().exp }),
+      'no signature': `${name}=${token}`,
+      'a wrong secret': cookieFor(token, 'x'.repeat(40)),
+      'the signature of another session': `${name}=${token}.${value.split('.').slice(1).join('.')}`,
+      'a session that does not exist': cookieFor('session-of-nobody'),
+      'an old token': cookieFor('a.b.c'),
     };
+  };
+
+  const refused = async (cookie, name) => {
+    expect((await app.request('GET', `/projects/${P1}/tasks`, { token: cookie })).status, name).toBe(401);
+    expect((await app.request('DELETE', `/projects/${P1}`, { token: cookie })).status, name).toBe(401);
   };
 
   it('are refused and change nothing', async () => {
     await seed(admin);
     const before = await snapshot(admin);
-    for (const [name, token] of Object.entries(forged())) {
-      expect((await app.request('GET', `/projects/${P1}/tasks`, { token })).status, name).toBe(401);
-      expect((await app.request('DELETE', `/projects/${P1}`, { token })).status, name).toBe(401);
-    }
+    for (const [name, cookie] of Object.entries(forged())) await refused(cookie, name);
     expect((await app.request('GET', '/projects', { headers: { authorization: 'Basic abc' } })).status).toBe(401);
     expect(await snapshot(admin)).toBe(before);
   });
 
+  it('end with the session', async () => {
+    await seed(admin);
+    await admin.query("update login.sessions set expires_at = now() - interval '1 second' where id = $1", [USERS.owner.session]);
+    await refused(cookieOf('owner'), 'expired');
+    await admin.query('delete from login.sessions where id = $1', [USERS.editor.session]);
+    await refused(cookieOf('editor'), 'removed');
+  });
+
+  // Tokens were what GoTrue signed: a tab of an older version has to see an error
+  it('tells a request with a token to reload, also with a session', async () => {
+    await seed(admin);
+    for (const headers of [{ authorization: 'Bearer a.b.c' }, { apikey: 'key' }]) {
+      const answer = await app.request('GET', '/projects', { token: cookieOf('owner'), headers });
+      expect([answer.status, answer.body.code]).toEqual([410, 'outdated']);
+    }
+  });
+
+  it('change nothing from another site', async () => {
+    await seed(admin);
+    const before = await snapshot(admin);
+    for (const headers of [
+      { origin: 'https://evil.example' }, { origin: 'null' }, { origin: '' },
+      { origin: '', 'sec-fetch-site': 'same-site' },
+    ]) {
+      const answer = await app.request('DELETE', `/projects/${P1}`, { token: cookieOf('owner'), headers });
+      expect([answer.status, answer.body.code], JSON.stringify(headers)).toEqual([403, 'invalid_origin']);
+      expect(answer.body.message).toContain('http://planner.test');
+    }
+    expect(await snapshot(admin)).toBe(before);
+    // The configured address, and a browser that sends no Origin for the app itself
+    for (const headers of [{ origin: 'http://planner.test' }, { origin: '', 'sec-fetch-site': 'same-origin' }]) {
+      expect((await app.request('GET', '/projects', { token: cookieOf('owner'), headers })).status).toBe(200);
+      expect((await app.request('PATCH', `/projects/${P1}`, { token: cookieOf('owner'), headers, body: { title: 'x' } })).status)
+        .toBe(204);
+    }
+  });
+
   it('hand strange claims to the policies as plain data', async () => {
     await seed(admin);
-    const token = tokenOf('stranger', {
-      email: "x' or '1'='1", session_id: 'not-a-uuid', sub_: me('owner'), __proto__x: { role: 'service_role' },
-      note: '"}; reset role; --', 'request.jwt.claim.sub': me('owner'),
-    });
+    await admin.query('update login.users set email = $1, name = $2 where id = $3',
+      ["x' or '1'='1", '"}; reset role; --', me('stranger')]);
+    const token = cookieOf('stranger');
     expect((await app.request('GET', '/projects', { token })).body.map((p) => p.id)).toEqual([P2]);
     expect((await app.request('GET', `/projects/${P1}/pending-invites`, { token })).body).toEqual([]);
-    expect((await app.request('GET', '/projects', { token: tokenOf('owner', { sub: NEW }) })).body).toEqual([]);
   });
 });
 
 describe('input', () => {
   beforeEach(() => seed(admin));
-  const owner = () => tokenOf('owner');
+  const owner = () => cookieOf('owner');
   const attack = "x'); drop table public.tasks; --";
 
   it('stores attacks as the text they are', async () => {
@@ -265,7 +297,7 @@ describe('input', () => {
 
 describe('answers', () => {
   beforeEach(() => seed(admin));
-  const owner = () => tokenOf('owner');
+  const owner = () => cookieOf('owner');
 
   it('keep all columns and formats of the database', async () => {
     const [row] = (await app.request('GET', `/projects/${P1}/tasks`, { token: owner() })).body.filter((t) => t.id === K1);
@@ -280,12 +312,12 @@ describe('answers', () => {
       const { headers } = await app.request('GET', path, { token: owner() });
       expect(headers.get('cache-control')).toBe('no-store');
       expect(headers.get('content-security-policy')).toContain('sandbox');
-      expect(headers.get('access-control-allow-origin')).toBe('*');
+      expect(headers.get('access-control-allow-origin')).toBeNull();
     }
   });
 
   it('pass the messages of our functions', async () => {
-    const answer = await app.request('PATCH', `/projects/${P1}/members/${me('admin')}`, { token: tokenOf('admin'), body: { role: 'viewer' } });
+    const answer = await app.request('PATCH', `/projects/${P1}/members/${me('admin')}`, { token: cookieOf('admin'), body: { role: 'viewer' } });
     expect(answer).toMatchObject({ status: 400, body: { code: 'P0001', message: 'Cannot change own role' } });
     const push = await app.request('POST', '/push-subscriptions', { token: owner(), body: { ...subscription('x'), language: 'fr' } });
     expect(push).toMatchObject({ status: 400, body: { message: 'Invalid language' } });
@@ -293,7 +325,7 @@ describe('answers', () => {
 
   it('hide every other message and do not log what a client got wrong', async () => {
     console.error.mockClear();
-    const answer = await app.request('PUT', `/tasks/${NEW}`, { token: tokenOf('viewer'), body: task({ id: NEW }) });
+    const answer = await app.request('PUT', `/tasks/${NEW}`, { token: cookieOf('viewer'), body: task({ id: NEW }) });
     expect(answer).toMatchObject({ status: 403, body: { code: '42501', message: 'Not allowed' } });
     await app.request('PUT', `/tasks/${NEW}`, { token: owner(), body: task({ id: NEW, due_date: 'secret@example.test' }) });
     await app.request('GET', `/projects/${encodeURIComponent('x\n[api] forged')}`, { token: owner() });
@@ -304,9 +336,10 @@ describe('answers', () => {
     console.error.mockClear();
     const failing = createDataApi({
       database: { run: async () => { throw new Error(`boom secret@example.test ${owner()}\n[api] forged`); } },
-      jwtSecret: SECRET,
+      login: { sessionOf: async () => ({ claims: { role: 'authenticated', sub: me('owner') } }) },
+      origins: {},
     });
-    const answer = await failing.request('/api/v1/projects', { headers: { authorization: `Bearer ${owner()}` } });
+    const answer = await failing.request('/api/v1/projects', { headers: { cookie: owner() } });
     expect(answer.status).toBe(500);
     const log = console.error.mock.calls.join('\n');
     expect(log).toContain('[api] GET /api/v1/projects');
@@ -324,7 +357,7 @@ describe('answers', () => {
 
 describe('upload of a local project', () => {
   beforeEach(() => seed(admin));
-  const owner = () => tokenOf('owner');
+  const owner = () => cookieOf('owner');
   const uuid = (kind, n) => `${kind}0000000-0000-4000-9000-${String(n).padStart(12, '0')}`;
   const large = (count = 3000) => ({
     project: { id: NEW, title: 'Large', view_start_date: '2026-01-05', weeks_shown: 8, density: 1, unassigned_group_collapsed: true },
@@ -378,7 +411,6 @@ describe('upload of a local project', () => {
   it('refuses too large bodies, however they are framed', async () => {
     const big = JSON.stringify({ title: 'x'.repeat(11 * 1024 * 1024) });
     expect((await app.request('PATCH', `/projects/${P1}`, { token: owner(), raw: big })).status).toBe(413);
-    expect((await app.request('POST', '/email-exists', { body: { email: 'x'.repeat(20_000) } })).status).toBe(413);
     const many = JSON.stringify({ ids: Array.from({ length: 100_001 }, () => H1) });
     expect((await app.request('POST', '/history/delete', { token: owner(), raw: many })).status).toBe(413);
   });
@@ -394,7 +426,7 @@ describe('users on shared connections', () => {
     const results = await Promise.all(Array.from({ length: count }, async (_, i) => {
       // Both users take every kind of request
       const name = (i + Math.floor(i / 14)) % 2 ? 'stranger' : 'owner';
-      const token = tokenOf(name);
+      const token = cookieOf(name);
       const { project, other } = OWN[name];
       const own = (answer, check) => {
         expect(answer.status).toBe(200);
@@ -459,7 +491,7 @@ describe('users on shared connections', () => {
   const timingOut = async (target) => {
     await lockedTasks(async () => {
       const answers = await Promise.all(Array.from({ length: 6 }, (_, i) =>
-        target.request('GET', '/tasks', { token: tokenOf(i % 2 ? 'stranger' : 'owner') })));
+        target.request('GET', '/tasks', { token: cookieOf(i % 2 ? 'stranger' : 'owner') })));
       expect(answers.map((a) => a.status)).toEqual(Array(6).fill(504));
     });
     await hammer(target, 140);
@@ -489,7 +521,7 @@ describe('users on shared connections', () => {
     const terminate = () => admin.query("select pg_terminate_backend(pid) from pg_stat_activity where usename = 'authenticator'");
     try {
       await lockedTasks(async () => {
-        const waiting = target.request('GET', '/tasks', { token: tokenOf('owner') });
+        const waiting = target.request('GET', '/tasks', { token: cookieOf('owner') });
         // Not on the admin connection: a transaction keeps its first view of the statistics
         const watcher = await createAdmin();
         await vi.waitFor(async () => {
@@ -556,7 +588,7 @@ describe('the connection of the data API', () => {
     const target = await startApp({ url: 'postgresql://authenticator@127.0.0.1:1/app_test_api' });
     try {
       expect((await target.request('GET', '/status')).status).toBe(503);
-      expect((await target.request('GET', '/projects', { token: tokenOf('owner') })).status).toBe(503);
+      expect((await target.request('GET', '/projects', { token: cookieOf('owner') })).status).toBe(503);
     } finally {
       await target.stop();
     }
@@ -594,7 +626,7 @@ describe('what one client can take', () => {
   };
 
   it('allows one upload per user and two at once', async () => {
-    const send = (name, n) => app.request('POST', '/uploads', { token: tokenOf(name), body: uploadOf(n, 1_000_000) });
+    const send = (name, n) => app.request('POST', '/uploads', { token: cookieOf(name), body: uploadOf(n, 1_000_000) });
     const first = [];
     await lockedProjects(async () => {
       first.push(send('owner', 1), send('stranger', 2));
@@ -619,37 +651,35 @@ describe('what one client can take', () => {
         },
       });
       const request = fetch(`${app.url}/uploads`, {
-        method: 'POST', headers: { authorization: `Bearer ${tokenOf('owner')}` }, body, duplex: 'half', signal: abort.signal,
+        method: 'POST', headers: { cookie: cookieOf('owner'), origin: app.origin }, body, duplex: 'half', signal: abort.signal,
       });
       request.catch(() => {});
       setTimeout(() => resolve(abort), 200);
     });
-    expect((await app.request('POST', '/uploads', { token: tokenOf('owner'), body: uploadOf(1) })).status).toBe(429);
+    expect((await app.request('POST', '/uploads', { token: cookieOf('owner'), body: uploadOf(1) })).status).toBe(429);
     at.abort();
     await vi.waitFor(async () => {
-      expect((await app.request('POST', '/uploads', { token: tokenOf('owner'), body: uploadOf(1) })).status).toBe(200);
+      expect((await app.request('POST', '/uploads', { token: cookieOf('owner'), body: uploadOf(1) })).status).toBe(200);
     });
   });
 
   it('takes many saves of one user at once', async () => {
     const answers = await Promise.all(Array.from({ length: 500 }, (_, i) => app.request('PUT', `/tasks/${K1}`, {
-      token: tokenOf('owner'), body: task({ title: `t${i}`, notes: 'x'.repeat(2000) }),
+      token: cookieOf('owner'), body: task({ title: `t${i}`, notes: 'x'.repeat(2000) }),
     })));
     expect(new Set(answers.map((a) => a.status))).toEqual(new Set([204]));
   });
 
   it('keeps serving users while requests without a session flood it', async () => {
-    const flood = Array.from({ length: 600 }, (_, i) => (i % 2
-      ? app.request('POST', '/email-exists', { body: { email: USERS.owner.email } })
-      : app.request('GET', '/status')));
-    const own = Array.from({ length: 30 }, () => app.request('GET', '/projects', { token: tokenOf('owner') }));
+    const anonymous = () => app.database.run({ claims: { role: 'anon' }, readOnly: true }, (query) => query('select 1'))
+      .then(() => 200, (error) => error.code);
+    const flood = Array.from({ length: 600 }, (_, i) => (i % 2 ? anonymous() : app.request('GET', '/status').then((a) => a.status)));
+    const own = Array.from({ length: 30 }, () => app.request('GET', '/projects', { token: cookieOf('owner') }));
     expect(new Set((await Promise.all(own)).map((a) => a.status))).toEqual(new Set([200]));
     const answers = await Promise.all(flood);
-    expect(new Set(answers.filter((_, i) => i % 2 === 0).map((a) => a.status))).toEqual(new Set([200]));
-    const asked = answers.filter((_, i) => i % 2);
-    expect(new Set(asked.map((a) => a.status))).toEqual(new Set([200, 503]));
-    expect(asked.find((a) => a.status === 503).body.code).toBe('server_busy');
-    expect((await app.request('POST', '/email-exists', { body: { email: USERS.owner.email } })).body).toBe(true);
+    expect(new Set(answers.filter((_, i) => i % 2 === 0))).toEqual(new Set([200]));
+    expect(new Set(answers.filter((_, i) => i % 2))).toEqual(new Set([200, 'server_busy']));
+    expect(await anonymous()).toBe(200);
   });
 
   it('notices within seconds that the database stopped answering', async () => {
@@ -674,7 +704,7 @@ describe('what one client can take', () => {
   it('creates a profile only for the user and address of the token', async () => {
     await admin.query('delete from public.profiles where id = $1', [me('stranger')]);
     const body = { id: me('owner'), email: USERS.owner.email, display_name: 'mine' };
-    const answered = await app.request('POST', '/profiles', { token: tokenOf('stranger'), body });
+    const answered = await app.request('POST', '/profiles', { token: cookieOf('stranger'), body });
     expect(answered).toMatchObject({ status: 200, body: { id: me('stranger'), email: USERS.stranger.email, display_name: 'mine' } });
   });
 });

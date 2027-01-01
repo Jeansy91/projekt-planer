@@ -1,7 +1,7 @@
 import { createReadStream } from 'node:fs';
 import { open, rm, stat } from 'node:fs/promises';
 import { pipeline } from 'node:stream';
-import { ALLOW_ORIGIN, preflightHeaders } from '../cors.js';
+import { originHeaders } from '../auth/request.js';
 import { logError } from '../log.js';
 import { SANDBOX_CSP, SECURITY_HEADERS, send } from '../responses.js';
 import { PREFIX, readType } from './store.js';
@@ -10,7 +10,7 @@ import { UPLOADABLE } from './types.js';
 export const MAX_AVATAR_BYTES = 10 * 1024 * 1024;
 
 const reply = (res, status, body, headers) => send(res, status, {
-  ...ALLOW_ORIGIN, 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...headers,
+  'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...headers,
 }, JSON.stringify(body));
 
 // What is left of a refused body is read and dropped, so that the answer arrives
@@ -23,14 +23,12 @@ const refuse = (req, res, status, error) => {
  * Profile pictures below /avatars/v1/: POST and DELETE change the picture of
  * the signed-in user, GET is public. `store` is null without a folder.
  */
-export const createAvatarHandler = ({ store, auth, db, maxBytes = MAX_AVATAR_BYTES }) => {
+export const createAvatarHandler = ({ store, login, origins, db, maxBytes = MAX_AVATAR_BYTES }) => {
   // The user comes from the session, never from the request
   const sessionUser = async (req, res) => {
-    const { authorization } = req.headers;
-    if (!authorization) return refuse(req, res, 401, 'Missing authorization');
-    const user = await auth.getUser(authorization.replace('Bearer ', ''));
-    if (!user?.id) return refuse(req, res, 401, 'Unauthorized');
-    return user;
+    const session = await login.sessionOf(req.headers.cookie);
+    if (!session) return refuse(req, res, 401, 'Unauthorized');
+    return session.user;
   };
 
   // Writes the body to `file`; false if it is larger than allowed
@@ -73,6 +71,9 @@ export const createAvatarHandler = ({ store, auth, db, maxBytes = MAX_AVATAR_BYT
   };
 
   const change = async (req, res) => {
+    if (!origins.allows(originHeaders((name) => req.headers[name]))) {
+      return refuse(req, res, 403, 'invalid_origin');
+    }
     // Refused rather than written where it would be lost with the container
     if (!store) {
       console.error('[avatars] AVATARS_DIR is not set, see docs/deployment.md');
@@ -94,7 +95,6 @@ export const createAvatarHandler = ({ store, auth, db, maxBytes = MAX_AVATAR_BYT
     if (!stats) return reply(res, 404, { error: 'Not found' });
     res.writeHead(200, {
       ...SECURITY_HEADERS,
-      ...ALLOW_ORIGIN,
       // An SVG opened as a page must not run script
       'content-security-policy': SANDBOX_CSP,
       'content-type': picture.type,
@@ -113,8 +113,7 @@ export const createAvatarHandler = ({ store, auth, db, maxBytes = MAX_AVATAR_BYT
 
     const own = path === PREFIX;
     const methods = own ? ['POST', 'DELETE'] : ['GET', 'HEAD'];
-    if (req.method === 'OPTIONS') send(res, 204, preflightHeaders(req));
-    else if (!methods.includes(req.method)) refuse(req, res, 405, 'Method not allowed');
+    if (!methods.includes(req.method)) refuse(req, res, 405, 'Method not allowed');
     else {
       (own ? change(req, res) : serve(req, res, path)).catch((error) => {
         // An upload the client gave up needs no answer

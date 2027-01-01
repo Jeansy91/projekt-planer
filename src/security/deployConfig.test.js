@@ -50,16 +50,17 @@ describe('entrypoint migrations (CF-3)', () => {
 describe('self-hosted placeholder secret guard (CF-4)', () => {
   const compose = read('docker-compose.self-hosted.yml');
 
-  // The guard of the server (server/config.js) only applies with all of these set
-  it('gives the server every upstream and both keys', () => {
-    expect(compose).toContain('AUTH_UPSTREAM: http://');
-    expect(compose).toContain('ANON_KEY: ${ANON_KEY}\n      SERVICE_ROLE_KEY: ${SERVICE_ROLE_KEY}');
+  // The guard of the server (server/config.js) only applies with the databases set
+  it('has two services, the app and the database', () => {
+    const services = compose.slice(compose.indexOf('\nservices:'), compose.indexOf('\nvolumes:'));
+    expect(services.match(/^ {2}[a-z]+:$/gm)).toEqual(['  app:', '  db:']);
+    expect(compose.replace(/^\s*#.*$/gm, '')).not.toMatch(/gotrue|supabase\/|AUTH_UPSTREAM|ANON_KEY|SERVICE_ROLE_KEY/);
   });
 
-  // Without them there are no invitation mails and the reminders have no link
+  // Without them there are no mails and the reminders have no link
   it('gives the server the database, the mail settings and the URL of the app', () => {
     const app = compose.slice(compose.indexOf('\n  app:'), compose.indexOf('\n  db:'));
-    for (const name of ['DATABASE_URL', 'API_DATABASE_URL', 'JWT_SECRET', 'SMTP_HOSTNAME', 'SMTP_PORT', 'SMTP_USERNAME', 'SMTP_PASSWORD', 'SMTP_FROM', 'PROJEKT_PLANER_URL']) {
+    for (const name of ['DATABASE_URL', 'API_DATABASE_URL', 'AUTH_SECRET', 'JWT_SECRET', 'SMTP_HOSTNAME', 'SMTP_PORT', 'SMTP_USERNAME', 'SMTP_PASSWORD', 'SMTP_FROM', 'SMTP_SENDER_NAME', 'PROJEKT_PLANER_URL', 'DISABLE_SIGNUP', 'ENABLE_EMAIL_AUTOCONFIRM', 'TRUSTED_PROXIES']) {
       expect(app).toMatch(new RegExp(`^ {6}${name}: \\S`, 'm'));
     }
   });
@@ -74,18 +75,21 @@ describe('self-hosted placeholder secret guard (CF-4)', () => {
     expect(compose).toContain('- storage-data:/old-storage:ro\n');
   });
 
+  const example = Object.fromEntries(read('.env.self-hosted.example').match(/^[A-Z_]+=.*$/gm).map((line) => line.split('=')));
+  const database = { DATABASE_URL: 'd', API_DATABASE_URL: 'd' };
+
   it('refuses the placeholders of the example file', () => {
-    const example = Object.fromEntries(read('.env.self-hosted.example').match(/^[A-Z_]+=.*$/gm).map((line) => line.split('=')));
-    const upstreams = Object.fromEntries([...compose.matchAll(/([A-Z]+_UPSTREAM): (\S+)/g)].map(([, name, url]) => [name, url]));
-    expect(() => readConfig({ ...upstreams, ...example })).toThrow('ANON_KEY is empty or still the placeholder');
-    const keys = { ANON_KEY: 'a', SERVICE_ROLE_KEY: 's', DATABASE_URL: 'd', API_DATABASE_URL: 'd' };
-    expect(() => readConfig({ ...upstreams, ...example, ...keys })).toThrow('JWT_SECRET is the placeholder');
+    expect(example.AUTH_SECRET).toBe('change-me');
+    expect(() => readConfig({ ...example, ...database })).toThrow('AUTH_SECRET is empty, the placeholder');
+    expect(readConfig({ ...example, ...database, AUTH_SECRET: 's'.repeat(40) }).backend).not.toBeNull();
+    // An installation of an earlier release has no AUTH_SECRET
+    expect(readConfig({ ...database, PROJEKT_PLANER_URL: 'http://a', JWT_SECRET: 's'.repeat(40) }).backend.secret)
+      .toBe('s'.repeat(40));
   });
 
   // Only a role without rights of its own lets the policies decide every query
   it('connects the data API as authenticator', () => {
     expect(compose).toContain('API_DATABASE_URL: postgresql://authenticator:${POSTGRES_PASSWORD}@db:5432/postgres\n');
-    expect(compose).toContain('JWT_SECRET: ${JWT_SECRET}\n');
   });
 });
 

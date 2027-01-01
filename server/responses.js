@@ -20,3 +20,9 @@ export const sendText = (res, status, text, headers) =>
 
 export const sendJson = (res, status, message, headers) =>
   send(res, status, { 'content-type': 'application/json; charset=utf-8', ...headers }, JSON.stringify({ message }));
+
+export const rejectUpgrade = (socket, status, message) => {
+  const headers = Object.entries({ ...SECURITY_HEADERS, connection: 'close', 'content-length': 0 });
+  const head = [`HTTP/1.1 ${status} ${message}`, ...headers.map(([name, value]) => `${name}: ${value}`)];
+  socket.end(`${head.join('\r\n')}\r\n\r\n`, () => socket.destroy());
+};

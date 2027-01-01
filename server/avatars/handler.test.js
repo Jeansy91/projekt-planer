@@ -4,6 +4,7 @@ import { existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { close, listen, send } from '../testServers.js';
+import { createOriginCheck } from '../auth/origin.js';
 import { SANDBOX_CSP } from '../responses.js';
 import { createAvatarHandler, MAX_AVATAR_BYTES } from './handler.js';
 import { createAvatarStore } from './store.js';
@@ -28,11 +29,20 @@ const db = {
     return [{ id }];
   },
 };
-// The token is the id of the user
-const auth = { getUser: async (token) => (token in profiles || token === 'ghost' ? { id: token === 'ghost' ? '33333333-3333-4333-8333-333333333333' : token } : null) };
+// The session token is the id of the user
+const GHOST = '33333333-3333-4333-8333-333333333333';
+const login = {
+  sessionOf: async (cookie) => {
+    const token = /^session=(.+)$/.exec(cookie ?? '')?.[1];
+    const id = token === 'ghost' ? GHOST : token;
+    return id && (id in profiles || id === GHOST) ? { user: { id } } : null;
+  },
+};
+const APP_URL = 'https://app.example';
+const origins = createOriginCheck(APP_URL);
 
 const start = async (options) => {
-  const handler = createAvatarHandler({ store, auth, db, ...options });
+  const handler = createAvatarHandler({ store, login, origins, db, ...options });
   const instance = createServer((req, res) => {
     if (!handler(req, res)) res.writeHead(418).end();
   });
@@ -53,7 +63,7 @@ afterEach(() => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-const as = (user) => ({ authorization: `Bearer ${user}` });
+const as = (user) => ({ cookie: `session=${user}`, origin: APP_URL });
 const upload = (body, user = ME, headers = {}) => send(port, '/avatars/v1/', { method: 'POST', body, headers: { ...as(user), ...headers } });
 const files = (user = ME) => (existsSync(join(dir, user)) ? readdirSync(join(dir, user)) : []);
 const temps = () => (existsSync(join(dir, '.tmp')) ? readdirSync(join(dir, '.tmp')) : []);
@@ -67,7 +77,7 @@ describe('upload', () => {
     expect(profiles[ME]).toBe(url);
     expect(files()).toEqual([url.split('/').pop()]);
     expect(temps()).toEqual([]);
-    expect(r.headers['access-control-allow-origin']).toBe('*');
+    expect(r.headers['access-control-allow-origin']).toBeUndefined();
   });
 
   it('should replace the old picture under a new name', async () => {
@@ -95,7 +105,8 @@ describe('upload', () => {
   });
 
   it.each([
-    [{}, 'Missing authorization'],
+    [{ origin: APP_URL }, 'Unauthorized'],
+    [{ origin: APP_URL, authorization: `Bearer ${ME}` }, 'Unauthorized'],
     [as('nobody'), 'Unauthorized'],
   ])('should need a session: %o', async (headers, error) => {
     for (const method of ['POST', 'DELETE']) {
@@ -195,7 +206,6 @@ describe('GET', () => {
       'content-security-policy': SANDBOX_CSP,
       'x-content-type-options': 'nosniff',
       'cache-control': 'public, max-age=31536000, immutable',
-      'access-control-allow-origin': '*',
     });
     expect((await send(port, url, { method: 'HEAD' })).body).toBe('');
   });
@@ -226,11 +236,25 @@ describe('GET', () => {
     }
   });
 
-  it('should answer the preflight of another origin', async () => {
-    const r = await send(port, '/avatars/v1/', { method: 'OPTIONS', headers: { 'access-control-request-headers': 'authorization, content-type' } });
-    expect(r.status).toBe(204);
-    expect(r.headers['access-control-allow-origin']).toBe('*');
-    expect(r.headers['access-control-allow-methods']).toContain('DELETE');
-    expect(r.headers['access-control-allow-headers']).toBe('authorization, content-type');
+  it('should give other origins no permission to write', async () => {
+    const r = await send(port, '/avatars/v1/', { method: 'OPTIONS', headers: { origin: 'https://evil.example', 'access-control-request-method': 'DELETE' } });
+    expect(r.headers['access-control-allow-origin']).toBeUndefined();
+    expect(r.headers['access-control-allow-methods']).toBeUndefined();
+  });
+
+  it.each([
+    [{ origin: 'https://evil.example' }],
+    [{ origin: 'null' }],
+    [{ 'sec-fetch-site': 'cross-site' }],
+    [{}],
+  ])('should refuse a write from another origin: %o', async (headers) => {
+    await upload(PNG);
+    const before = profiles[ME];
+    for (const method of ['POST', 'DELETE']) {
+      const r = await send(port, '/avatars/v1/', { method, body: method === 'POST' ? SVG : undefined, headers: { cookie: `session=${ME}`, ...headers } });
+      expect([r.status, JSON.parse(r.body)]).toEqual([403, { error: 'invalid_origin' }]);
+    }
+    expect(profiles[ME]).toBe(before);
+    expect(files()).toHaveLength(1);
   });
 });

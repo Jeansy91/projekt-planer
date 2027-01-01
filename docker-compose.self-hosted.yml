@@ -1,16 +1,16 @@
-# Projekt-Planer with its own Supabase backend, fully self-hosted.
+# Projekt-Planer with accounts, sharing and live updates, fully self-hosted.
 #
 #   cp .env.self-hosted.example .env
-#   sh scripts/generate-supabase-secrets.sh     # writes fresh secrets into .env
+#   sh scripts/generate-secrets.sh     # writes fresh secrets into .env
 #   docker compose -f docker-compose.self-hosted.yml up -d
 #
-# Only the Supabase services Projekt-Planer uses are included: Postgres and Auth.
-# The app container serves the app, the data API with the live updates and the
-# Supabase API on the same URL and port, runs the account functions, stores the
-# profile pictures and sends the reminders.
-# Coming from an earlier release with the supabase/postgres image? Move the data
-# first: sh scripts/move-database.sh (docs/deployment.md).
-# Full guide: docs/deployment.md#self-hosted-supabase
+# Two containers: the app and Postgres. The app serves the app itself, the login,
+# the data API with the live updates and the account functions on one URL and
+# port, stores the profile pictures and sends the mails and reminders.
+# Coming from a release with GoTrue? Its accounts are taken over at the first
+# start (docs/deployment.md). From one with the supabase/postgres image, move the
+# data first: sh scripts/move-database.sh.
+# Full guide: docs/deployment.md#self-hosted
 
 name: projekt-planer
 
@@ -23,9 +23,6 @@ services:
     depends_on:
       db:
         condition: service_healthy
-      # The migrations reference auth.users, which Auth creates on its first start
-      auth:
-        condition: service_healthy
     healthcheck:
       # The body is checked because an image older than the server answers every
       # path with the app
@@ -36,24 +33,32 @@ services:
       # The server starts after the migrations
       start_period: 120s
     environment:
-      SUPABASE_PROJECT_URL: ${SUPABASE_PUBLIC_URL:-${PROJEKT_PLANER_URL}}
-      SUPABASE_PUBLISHABLE_KEY: ${ANON_KEY}
+      # Accounts, sessions and the migrations
       DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD}@db:5432/postgres
       # The data API and the live updates. authenticator has no rights of its own:
-      # each request takes the role of its token, so the row level security
+      # each request takes the role of its session, so the row level security
       # policies decide
       API_DATABASE_URL: postgresql://authenticator:${POSTGRES_PASSWORD}@db:5432/postgres
-      JWT_SECRET: ${JWT_SECRET}
-      AUTH_UPSTREAM: http://auth:9999
-      ANON_KEY: ${ANON_KEY}
-      SERVICE_ROLE_KEY: ${SERVICE_ROLE_KEY}
-      # Invitation mails and the links in them and in the reminders
+      # Protects sessions and the secrets of 2FA. Installations of releases with
+      # GoTrue keep their JWT_SECRET instead. Never change the one in use
+      AUTH_SECRET: ${AUTH_SECRET:-}
+      JWT_SECRET: ${JWT_SECRET:-}
+      # The address the app is opened at: requests of other origins are refused,
+      # and the links in mails and reminders point to it
+      PROJEKT_PLANER_URL: ${PROJEKT_PLANER_URL}
+      # Only allow invited users / skip the mail that confirms an address
+      DISABLE_SIGNUP: ${DISABLE_SIGNUP:-false}
+      ENABLE_EMAIL_AUTOCONFIRM: ${ENABLE_EMAIL_AUTOCONFIRM:-false}
+      # Which reverse proxies tell the address of the client, see
+      # docs/configuration.md. Empty: any in a private network
+      TRUSTED_PROXIES: ${TRUSTED_PROXIES:-}
+      # Confirmation, reset and invitation mails
       SMTP_HOSTNAME: ${SMTP_HOSTNAME}
       SMTP_PORT: ${SMTP_PORT}
       SMTP_USERNAME: ${SMTP_USERNAME}
       SMTP_PASSWORD: ${SMTP_PASSWORD}
       SMTP_FROM: ${SMTP_FROM}
-      PROJEKT_PLANER_URL: ${PROJEKT_PLANER_URL}
+      SMTP_SENDER_NAME: ${SMTP_SENDER_NAME:-Projekt-Planer}
       AVATARS_DIR: /avatars
       # Pictures of the former storage service are taken over from here
       OLD_STORAGE_DIR: /old-storage
@@ -78,7 +83,7 @@ services:
       # scripts/move-database.sh; stays empty on a new installation
       - db-data:/old-db:ro
       - ./docker/db:/projekt-planer:ro,z
-      # Roles and the schema of Auth, on the first start only
+      # Roles and what the migrations expect, on the first start only
       - ./docker/db/init.sql:/docker-entrypoint-initdb.d/10-projekt-planer.sql:ro,z
     healthcheck:
       test: ["CMD", "pg_isready", "-U", "postgres", "-h", "localhost"]
@@ -94,62 +99,6 @@ services:
       # Sorts text as the database of earlier releases did
       POSTGRES_INITDB_ARGS: --encoding=UTF8 --locale=en_US.utf8 --locale-provider=icu --icu-locale=en-US
       PGDATA: /var/lib/postgresql/18/docker
-
-  auth:
-    image: supabase/gotrue:v2.198.0
-    restart: unless-stopped
-    depends_on:
-      db:
-        condition: service_healthy
-    healthcheck:
-      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:9999/health"]
-      timeout: 5s
-      interval: 5s
-      retries: 3
-    environment:
-      GOTRUE_API_HOST: 0.0.0.0
-      GOTRUE_API_PORT: 9999
-      API_EXTERNAL_URL: ${SUPABASE_PUBLIC_URL:-${PROJEKT_PLANER_URL}}/auth/v1
-      GOTRUE_DB_DRIVER: postgres
-      GOTRUE_DB_DATABASE_URL: postgres://supabase_auth_admin:${POSTGRES_PASSWORD}@db:5432/postgres
-      GOTRUE_DB_MAX_POOL_SIZE: 10
-      GOTRUE_DB_MAX_IDLE_POOL_SIZE: 10
-      GOTRUE_SITE_URL: ${PROJEKT_PLANER_URL}
-      GOTRUE_URI_ALLOW_LIST: ${PROJEKT_PLANER_URL}/**
-      GOTRUE_DISABLE_SIGNUP: ${DISABLE_SIGNUP:-false}
-      GOTRUE_JWT_ADMIN_ROLES: service_role
-      GOTRUE_JWT_AUD: authenticated
-      GOTRUE_JWT_DEFAULT_GROUP_NAME: authenticated
-      GOTRUE_JWT_EXP: ${JWT_EXPIRY:-3600}
-      GOTRUE_JWT_SECRET: ${JWT_SECRET}
-      GOTRUE_JWT_ISSUER: ${SUPABASE_PUBLIC_URL:-${PROJEKT_PLANER_URL}}/auth/v1
-      GOTRUE_EXTERNAL_EMAIL_ENABLED: "true"
-      GOTRUE_EXTERNAL_ANONYMOUS_USERS_ENABLED: "false"
-      GOTRUE_EXTERNAL_PHONE_ENABLED: "false"
-      GOTRUE_MAILER_AUTOCONFIRM: ${ENABLE_EMAIL_AUTOCONFIRM:-false}
-      GOTRUE_SMTP_ADMIN_EMAIL: ${SMTP_FROM}
-      GOTRUE_SMTP_HOST: ${SMTP_HOSTNAME}
-      GOTRUE_SMTP_PORT: ${SMTP_PORT}
-      GOTRUE_SMTP_USER: ${SMTP_USERNAME}
-      GOTRUE_SMTP_PASS: ${SMTP_PASSWORD}
-      GOTRUE_SMTP_SENDER_NAME: ${SMTP_SENDER_NAME:-Projekt-Planer}
-      GOTRUE_MAILER_URLPATHS_INVITE: /auth/v1/verify
-      GOTRUE_MAILER_URLPATHS_CONFIRMATION: /auth/v1/verify
-      GOTRUE_MAILER_URLPATHS_RECOVERY: /auth/v1/verify
-      GOTRUE_MAILER_URLPATHS_EMAIL_CHANGE: /auth/v1/verify
-      # Email templates served by the app container
-      GOTRUE_MAILER_TEMPLATES_CONFIRMATION: http://app/email-templates/confirm-signup.html
-      GOTRUE_MAILER_TEMPLATES_INVITE: http://app/email-templates/invite.html
-      GOTRUE_MAILER_TEMPLATES_RECOVERY: http://app/email-templates/recovery.html
-      GOTRUE_MAILER_TEMPLATES_MAGIC_LINK: http://app/email-templates/magic-link.html
-      GOTRUE_MAILER_TEMPLATES_EMAIL_CHANGE: http://app/email-templates/email-change.html
-      GOTRUE_MAILER_SUBJECTS_CONFIRMATION: E-Mail bestätigen
-      GOTRUE_MAILER_SUBJECTS_INVITE: Du wurdest eingeladen
-      GOTRUE_MAILER_SUBJECTS_RECOVERY: Passwort zurücksetzen
-      GOTRUE_MAILER_SUBJECTS_MAGIC_LINK: Dein Anmeldelink
-      GOTRUE_MAILER_SUBJECTS_EMAIL_CHANGE: E-Mail-Adresse ändern
-      GOTRUE_MFA_TOTP_ENROLL_ENABLED: "true"
-      GOTRUE_MFA_TOTP_VERIFY_ENABLED: "true"
 
 volumes:
   postgres-data:

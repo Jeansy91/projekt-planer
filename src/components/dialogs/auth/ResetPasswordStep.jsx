@@ -1,7 +1,9 @@
 import { Mail, ArrowLeft, Loader2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
-const ResetPasswordStep = ({ email, error, loading, sent, onSubmit, onBack, onClose }) => {
+const INPUT_CLASS = "w-full pl-10 pr-3 py-2 border border-slate-200 dark:border-slate-700 rounded-lg text-sm bg-white dark:bg-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-300 dark:focus:ring-blue-700";
+
+const ResetPasswordStep = ({ email, setEmail, error, loading, sent, onSubmit, onBack, onClose }) => {
   const { t } = useTranslation();
 
   if (sent) {
@@ -11,7 +13,7 @@ const ResetPasswordStep = ({ email, error, loading, sent, onSubmit, onBack, onCl
           <Mail size={24} className="text-emerald-600 dark:text-emerald-400" />
         </div>
         <div className="font-semibold text-slate-700 dark:text-slate-200">{t('auth.resetLinkSent')}</div>
-        <div className="text-sm text-slate-500 dark:text-slate-400">{t('auth.resetLinkSentDesc', { email })}</div>
+        <div className="text-sm text-slate-500 dark:text-slate-400">{t('auth.resetSentIfKnown', { email })}</div>
         <button onClick={onClose} className="text-sm text-blue-500 hover:text-blue-700 font-medium">
           {t('auth.close')}
         </button>
@@ -25,11 +27,22 @@ const ResetPasswordStep = ({ email, error, loading, sent, onSubmit, onBack, onCl
         <ArrowLeft size={12} /> {t('auth.back')}
       </button>
       <div className="text-sm text-slate-500 dark:text-slate-400">{t('auth.resetPasswordDesc')}</div>
-      <div className="flex items-center gap-2 p-2.5 bg-slate-50 dark:bg-slate-800 rounded-lg">
-        <Mail size={14} className="text-slate-400 dark:text-slate-500 shrink-0" />
-        <span className="text-sm text-slate-600 dark:text-slate-300 truncate">{email}</span>
+      <div className="relative">
+        <Mail size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 dark:text-slate-500" aria-hidden="true" />
+        <input
+          data-testid="auth-email-input"
+          type="email"
+          value={email}
+          onChange={(e) => setEmail(e.target.value)}
+          placeholder={t('auth.emailPlaceholder')}
+          aria-label={t('auth.emailPlaceholder')}
+          className={INPUT_CLASS}
+          autoComplete="email"
+          required
+          autoFocus={!email}
+        />
       </div>
-      {error && <div className="text-xs text-red-500">{error}</div>}
+      {error && <div role="alert" className="text-xs text-red-500">{error}</div>}
       <button
         type="submit"
         disabled={loading}

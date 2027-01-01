@@ -10,7 +10,7 @@ import { toItem } from '../utils/myTasksItems';
 import { toDateKey } from '../utils/dateUtils';
 
 vi.mock('../data/loadMyTasks', () => ({ loadMyTasks: vi.fn() }));
-vi.mock('../data/supabase', () => ({ supabase: null, isSupabaseConfigured: false }));
+vi.mock('../data/supabase', () => ({ isSupabaseConfigured: false }));
 
 const userA = { id: 'a' };
 const signedIn = (user) => ({ user, isAuthenticated: true, loading: false });

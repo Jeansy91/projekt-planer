@@ -1,5 +1,5 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { createApp, post, json, seen, reply, preflight, AUTH_URL, ME, VICTIM, PROJECT } from './testServices.js';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { createApp, post, seen, reply, APP_URL, ME, VICTIM, PROJECT } from './testServices.js';
 
 vi.mock('nodemailer', () => ({
   default: {
@@ -15,18 +15,19 @@ vi.mock('nodemailer', () => ({
 const SMTP = { host: 'smtp', port: 465, from: 'noreply@x.de' };
 let project, membership, users;
 let mails, deleted, steps;
-let session;
 
 const db = {
   query: async (sql, values) => {
-    if (sql.startsWith('delete from public.profiles')) {
-      steps.push('delete profiles');
+    if (sql.includes('delete from login.users')) {
+      deleted.push(values[0]);
+      steps.push('delete user');
       return [];
     }
     if (sql.includes('from public.projects')) return project ? [project] : [];
     if (sql.includes('from public.project_members')) return membership ? [membership] : [];
-    expect(sql).toContain('from auth.users where lower(email) = lower($1)');
-    return users.filter((u) => u.email.toLowerCase() === values[0].toLowerCase());
+    // The login keeps addresses in lower case
+    expect(sql).toContain('from login.users u where email = $1');
+    return users.filter((u) => u.email === values[0]);
   },
 };
 
@@ -37,27 +38,16 @@ beforeEach(() => {
   mails = [];
   deleted = [];
   steps = [];
-  session = () => json({ id: ME });
   globalThis.__sendMail = async (m) => { mails.push(m); steps.push('send'); };
-  vi.stubGlobal('fetch', async (input, opts = {}) => {
-    const url = String(input);
-    if (url === `${AUTH_URL}/user`) return session();
-    expect(opts.method).toBe('DELETE');
-    deleted.push(url.split('/').pop());
-    steps.push('delete user');
-    return json({});
-  });
 });
-
-afterEach(() => vi.unstubAllGlobals());
 
 const call = (body, { appUrl, smtp = {}, origin } = {}) => post(
   createApp({ db, appUrl, smtp: { ...SMTP, ...smtp } }),
   'invite-user',
-  { body: JSON.stringify(body), headers: origin ? { origin } : {} },
+  { body: JSON.stringify(body), origin: origin ?? appUrl ?? APP_URL },
 );
 const ok = { email: 'a@b.de', projectId: PROJECT };
-const URLENV = { appUrl: 'https://app.example' };
+const URLENV = { appUrl: APP_URL };
 
 describe('invite-user', () => {
   it('positive: owner invites, mail goes out with configured URL', async () => {
@@ -103,13 +93,16 @@ describe('invite-user', () => {
 
   it('EF-5: unauthorized caller cannot delete a never-signed-in account', async () => {
     project = { title: 'Fremd', owner_id: VICTIM };
-    users = [{ id: VICTIM, email: 'a@b.de', last_sign_in_at: null, email_confirmed_at: null }];
+    users = [{ id: VICTIM, email: 'a@b.de', signed_in: false, email_verified: false }];
     expect((await call(ok, URLENV)).status).toBe(403);
     expect(deleted).toEqual([]);
   });
 
-  it('EF-5: confirmed but never-signed-in account is treated as registered', async () => {
-    users = [{ id: VICTIM, email: 'a@b.de', last_sign_in_at: null, email_confirmed_at: '2026-01-01' }];
+  it.each([
+    ['confirmed but never signed in', { email_verified: true, signed_in: false }],
+    ['signed in', { email_verified: false, signed_in: true }],
+  ])('EF-5: an account that is %s is treated as registered', async (_name, state) => {
+    users = [{ id: VICTIM, email: 'a@b.de', ...state }];
     const res = await call(ok, URLENV);
     expect(await res.json()).toEqual({ success: true, registered: true });
     expect(deleted).toEqual([]);
@@ -117,26 +110,24 @@ describe('invite-user', () => {
   });
 
   it('EF-5: authorized caller cleans up unconfirmed ghost (case-insensitive match)', async () => {
-    users = [{ id: VICTIM, email: 'A@B.de', last_sign_in_at: null, email_confirmed_at: null }];
-    const res = await call(ok, URLENV);
+    users = [{ id: VICTIM, email: 'a@b.de', signed_in: false, email_verified: false }];
+    const res = await call({ ...ok, email: 'A@B.de' }, URLENV);
     expect(res.status).toBe(200);
     expect(deleted).toEqual([VICTIM]);
     expect(mails).toHaveLength(1);
   });
 
-  const ghost = { id: VICTIM, email: 'a@b.de', last_sign_in_at: null, email_confirmed_at: null };
+  const ghost = { id: VICTIM, email: 'a@b.de', signed_in: false, email_verified: false };
 
   it('should delete a ghost only after the mail is sent', async () => {
     users = [ghost];
     expect((await call(ok, URLENV)).status).toBe(200);
-    expect(steps).toEqual(['send', 'delete user', 'delete profiles']);
+    expect(steps).toEqual(['send', 'delete user']);
   });
 
   it('should keep a ghost when no mail can be sent', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     users = [ghost];
-    expect((await call(ok)).status).toBe(400);
-    expect((await call(ok, { origin: 'https://x.de/path' })).status).toBe(400);
     expect((await call(ok, { ...URLENV, smtp: { host: '' } })).status).toBe(500);
     expect((await call(ok, { ...URLENV, smtp: { from: '' } })).status).toBe(500);
     globalThis.__sendMail = async () => { throw new Error('smtp down'); };
@@ -144,27 +135,19 @@ describe('invite-user', () => {
     expect(steps).toEqual([]);
   });
 
-  it('EF-3: configured URL wins over a hostile Origin header', async () => {
-    await call(ok, { ...URLENV, origin: 'https://evil.example' });
-    expect(mails[0].html).not.toContain('evil.example');
-    expect(mails[0].html).toContain('https://app.example');
-  });
-
-  it('EF-3: without configured URL a non-origin Origin header gets 400', async () => {
-    for (const origin of ['https://x.de"><script>', 'javascript:alert(1)', 'https://x.de/path']) {
-      expect((await call(ok, { origin })).status, origin).toBe(400);
-    }
-    expect(mails).toEqual([]);
-  });
-
-  it('EF-3: plain https Origin is accepted as fallback', async () => {
-    const res = await call(ok, { origin: 'https://ok.example' });
+  // PROJEKT_PLANER_URL is required, so the Origin header never becomes the link
+  it('EF-3: a second name of the server does not end up in the mail', async () => {
+    const app = createApp({ db, appUrl: APP_URL, smtp: SMTP });
+    const res = await post(app, 'invite-user', {
+      body: JSON.stringify(ok), origin: 'https://second.example', headers: { host: 'second.example' },
+    });
     expect(res.status).toBe(200);
-    expect(mails[0].html).toContain('https://ok.example/?project=');
+    expect(mails[0].html).not.toContain('second.example');
+    expect(mails[0].html).toContain(`${APP_URL}/?project=`);
   });
 
   it('EF-3: template escapes origin and URL', async () => {
-    await call(ok, { appUrl: `https://a.de/"'<b>` });
+    await call(ok, { appUrl: `https://a.de/"'<b>`, origin: 'https://a.de' });
     expect(mails[0].html).not.toContain(`"'<b>`);
     expect(mails[0].html).toContain('&quot;&#39;&lt;b&gt;');
   });
@@ -174,25 +157,10 @@ describe('invite-user', () => {
     expect(deleted).toEqual([]);
     expect(mails).toEqual([]);
   };
-  const raw = async (body, { method = 'POST', auth } = {}) =>
-    seen(await post(createApp({ db, ...URLENV, smtp: SMTP }), 'invite-user', { method, auth, body }));
-
-  it('should answer the preflight', async () => {
-    expect(await raw(undefined, { method: 'OPTIONS', auth: null })).toEqual(preflight);
-  });
-
-  it('should reject a missing header and a bad token', async () => {
-    expect(await raw(JSON.stringify(ok), { auth: null })).toEqual(reply(401, { error: 'Missing authorization' }));
-    for (const result of [() => json(null), () => json({ msg: 'x' }, 401)]) {
-      session = result;
-      // the token is checked before the body is read
-      expect(await raw('{nope')).toEqual(reply(401, { error: 'Unauthorized' }));
-    }
-    nothingWritten();
-  });
+  const raw = async (body) => seen(await post(createApp({ db, ...URLENV, smtp: SMTP }), 'invite-user', { body }));
 
   it('should answer every rejected request with exactly these responses', async () => {
-    users = [{ id: VICTIM, email: 'a@b.de' }];
+    users = [{ id: VICTIM, email: 'a@b.de', signed_in: true }];
     expect(await answer({ projectId: PROJECT })).toEqual(reply(400, { error: 'Email required' }));
     expect(await answer({ email: 'nope', projectId: PROJECT })).toEqual(reply(400, { error: 'Invalid email' }));
     expect(await answer({ email: 'a@b.de' })).toEqual(reply(400, { error: 'Valid projectId required' }));
@@ -203,14 +171,12 @@ describe('invite-user', () => {
 
   it('should answer every accepted request with exactly these responses', async () => {
     expect(await answer(ok, URLENV)).toEqual(reply(200, { success: true, emailSent: true }));
-    users = [{ id: VICTIM, email: 'a@b.de', last_sign_in_at: '2026-01-01' }];
+    users = [{ id: VICTIM, email: 'a@b.de', signed_in: true }];
     expect(await answer(ok, URLENV)).toEqual(reply(200, { success: true, registered: true }));
   });
 
-  it('should refuse to send without a usable app URL or SMTP', async () => {
+  it('should refuse to send without SMTP', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
-    expect(await answer(ok, { origin: 'https://x.de/path' })).toEqual(reply(400, { error: 'Invalid origin' }));
-    expect(await answer(ok)).toEqual(reply(400, { success: false, error: 'Unknown app URL' }));
     expect(await answer(ok, { ...URLENV, smtp: { from: '' } }))
       .toEqual(reply(500, { success: false, error: 'Email service not configured' }));
     expect(console.error).toHaveBeenCalledWith('SMTP not configured');

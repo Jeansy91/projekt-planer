@@ -5,15 +5,22 @@ export const PASSWORD = 'e2e-Password-123';
 export const uniqueEmail = (label) =>
   `e2e-${label}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}@example.com`;
 
+// The tests create more accounts and sign-ins per minute than one address may.
+// The stack is reached through the gateway of Docker, which counts as a proxy
+export const randomClient = () => ({
+  'x-forwarded-for': `198.18.${Math.floor(Math.random() * 256)}.${Math.floor(Math.random() * 256)}`,
+});
+
 export const openSignIn = async (page) => {
+  await page.context().setExtraHTTPHeaders(randomClient());
   await page.goto('/');
   await page.click('[data-testid="landing-sign-in-btn"]');
 };
 
 export const register = async (page, email, displayName) => {
   await openSignIn(page);
+  await page.click('[data-testid="auth-create-account-btn"]');
   await page.fill('[data-testid="auth-email-input"]', email);
-  await page.click('[data-testid="auth-submit-btn"]');
   await page.fill('[data-testid="auth-display-name-input"]', displayName);
   await page.fill('[data-testid="auth-password-input"]', PASSWORD);
   await page.fill('[data-testid="auth-password-confirm-input"]', PASSWORD);
@@ -24,7 +31,6 @@ export const register = async (page, email, displayName) => {
 export const login = async (page, email) => {
   await openSignIn(page);
   await page.fill('[data-testid="auth-email-input"]', email);
-  await page.click('[data-testid="auth-submit-btn"]');
   await page.fill('[data-testid="auth-password-input"]', PASSWORD);
   await page.click('[data-testid="auth-login-btn"]');
   await expect(page.locator('[data-testid="dashboard-new-project"]')).toBeVisible();

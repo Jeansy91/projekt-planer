@@ -1,9 +1,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
-vi.mock('./supabase', () => ({
-  supabaseUrl: 'https://planner.example/',
-  supabase: { auth: { getSession: async () => ({ data: { session: { access_token: 'tok' } } }) } },
-}));
+const client = vi.hoisted(() => ({ refreshSession: vi.fn() }));
+
+vi.mock('./authClient', () => client);
 
 const { MAX_AVATAR_BYTES, removeAvatarFile, uploadAvatarFile } = await import('./avatars');
 
@@ -14,11 +13,15 @@ beforeEach(() => vi.stubGlobal('fetch', answer(200, '{"url":"/avatars/v1/a/b.png
 afterEach(() => vi.unstubAllGlobals());
 
 describe('profile picture requests', () => {
-  it('uploads the file with the token of the session', async () => {
+  it('uploads the file with nothing but the cookie of the browser', async () => {
     expect(await uploadAvatarFile(file)).toEqual({ error: null, url: '/avatars/v1/a/b.png' });
-    expect(fetch).toHaveBeenCalledWith('https://planner.example/avatars/v1/', {
-      method: 'POST', headers: { Authorization: 'Bearer tok' }, body: file,
-    });
+    expect(fetch).toHaveBeenCalledWith('/avatars/v1/', { method: 'POST', body: file });
+  });
+
+  it('asks who is signed in when it is refused without a session', async () => {
+    vi.stubGlobal('fetch', answer(401, '{"error":"Unauthorized"}'));
+    expect(await removeAvatarFile()).toEqual({ error: 'Unauthorized' });
+    expect(client.refreshSession).toHaveBeenCalled();
   });
 
   it('removes the picture', async () => {

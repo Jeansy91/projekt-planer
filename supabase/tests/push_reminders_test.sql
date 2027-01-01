@@ -3,12 +3,13 @@
 \set ON_ERROR_STOP on
 begin;
 
-insert into auth.users (id, email, email_confirmed_at) values
-  ('00000000-0000-0000-0000-0000000000b1', 'owner@r.test', now()),
-  ('00000000-0000-0000-0000-0000000000b2', 'other@r.test', now());
+insert into login.users (id, email, email_verified) values
+  ('00000000-0000-0000-0000-0000000000b1', 'owner@r.test', true),
+  ('00000000-0000-0000-0000-0000000000b2', 'other@r.test', true);
 
 -- One login per user, with the user id as session id
-insert into auth.sessions (id, user_id) select id, id from auth.users where email like '%@r.test';
+insert into login.sessions (id, user_id, token, expires_at)
+select id, id, id::text, '2099-01-01' from login.users where email like '%@r.test';
 
 create function pg_temp.login(p_sub text) returns void language plpgsql as $$
 begin
@@ -195,14 +196,14 @@ begin
   assert not exists (select 1 from public.claim_push_subscriptions('2026-03-11 09:00Z')
     where endpoint in ('UTC', 'Europe/Berlin')), 'no session';
   update public.push_subscriptions set claimed_at = null;
-  update auth.sessions set not_after = '2026-03-11 08:00Z' where id = owner_id;
+  update login.sessions set expires_at = '2026-03-11 08:00Z' where id = owner_id;
   assert not exists (select 1 from public.claim_push_subscriptions('2026-03-11 09:00Z')), 'expired session';
-  update auth.sessions set not_after = null where id = owner_id;
-  delete from auth.sessions where id = owner_id;
+  update login.sessions set expires_at = '2099-01-01' where id = owner_id;
+  delete from login.sessions where id = owner_id;
   assert not exists (select 1 from public.claim_push_subscriptions('2026-03-11 09:00Z')), 'signed out';
   assert (select count(*) from public.push_subscriptions) = 4, 'rows kept';
 
-  insert into auth.sessions (id, user_id) values (owner_id, owner_id);
+  insert into login.sessions (id, user_id, token, expires_at) values (owner_id, owner_id, 'again', '2099-01-01');
   delete from public.push_subscriptions;
   insert into public.push_subscriptions (user_id, session_id, endpoint, p256dh, auth, time_zone, language)
   select owner_id, owner_id, 'batch' || n, 'p', 'a', 'UTC', 'de' from generate_series(1, 60) n;

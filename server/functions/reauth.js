@@ -1,20 +1,11 @@
-import { checkAal } from './aal.js';
-
 /**
- * Verify the session, then AAL2, then the password, before a sensitive change.
- * Returns { user }, or { response } with the error to send.
+ * Asks for the password again before a sensitive change, with a limit of its
+ * own. A session exists only after 2FA, where it is on. Returns the response
+ * that refuses, or null.
  */
-export const reauthenticate = async (c, password, { auth }) => {
-  const token = c.req.header('authorization').replace('Bearer ', '');
-  // Verify the calling user's session
-  const user = await auth.getUser(token);
-  if (!user?.email) return { response: c.json({ error: 'Unauthorized' }, 401) };
-  // Enforce AAL2 if user has MFA enrolled
-  const refusal = await checkAal(c, token, user.id, auth);
-  if (refusal) return { response: refusal };
-  // Verify password by attempting sign-in
-  if (!await auth.verifyPassword(user.email, password)) {
-    return { response: c.json({ error: 'invalid_password' }, 403) };
-  }
-  return { user: { id: user.id, email: user.email } };
+export const reauthenticate = async (c, password, { login }, { user }) => {
+  if (typeof password !== 'string' || !password) return c.json({ error: 'password required' }, 400);
+  if (!await login.limits.take('password', user.id)) return c.json({ error: 'rate_limited' }, 429);
+  if (!await login.passwordMatches(user.id, password)) return c.json({ error: 'invalid_password' }, 403);
+  return null;
 };

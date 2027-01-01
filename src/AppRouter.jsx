@@ -15,7 +15,7 @@ import SettingsPage from './components/settings';
 import MyTasksPage from './components/MyTasksPage';
 import ConvertNotice from './components/ConvertNotice';
 import RemindersProvider from './components/RemindersProvider';
-import { AuthModal } from './components/dialogs';
+import { AuthModal, MailLinkDialog } from './components/dialogs';
 
 const AppRouter = () => {
   const navigate = useNavigate();
@@ -23,7 +23,7 @@ const AppRouter = () => {
   const { theme, setTheme } = useTheme();
   const auth = useAuth();
   const { isAvailable: isCloudAvailable, isChecked: isCloudAvailabilityChecked } = useCloudAvailability();
-  const { user, profile, isAuthenticated, mfaRequired, isSupabaseConfigured, passwordRecovery, mfaCheckFailed, retryMfaCheck, checkEmailExists, signInWithPassword, signUp, signOut, resetPasswordForEmail, updatePassword, updateEmail, updateProfile, uploadAvatar, removeAvatar, deleteAccount, getMfaFactors, enrollMfa, verifyMfa, unenrollMfa, verifyPassword } = auth;
+  const { user, profile, isAuthenticated, isSupabaseConfigured, signInWithPassword, verifyCode, signUp, signOut, resetPasswordForEmail, updatePassword, updateEmail, updateProfile, uploadAvatar, removeAvatar, deleteAccount, getMfaFactors, enrollMfa, verifyMfa, unenrollMfa, verifyPassword } = auth;
   const sbProject = useSupabaseProject(user);
   const [projectLoadAttempt, setProjectLoadAttempt] = useState(0);
   const conversions = useConversions();
@@ -269,19 +269,14 @@ const AppRouter = () => {
         initialEmail={inviteEmail}
         user={user}
         profile={profile}
-        mfaRequired={mfaRequired}
-        passwordRecovery={passwordRecovery}
-        onCheckEmail={checkEmailExists}
         onSignIn={signInWithPassword}
+        onVerifyCode={verifyCode}
         onSignUp={signUp}
         onSignOut={signOut}
         onResetPassword={resetPasswordForEmail}
-        onUpdatePassword={updatePassword}
         onUpdateProfile={updateProfile}
-        onGetMfaFactors={getMfaFactors}
-        onVerifyMfa={verifyMfa}
-        onRetryMfaCheck={mfaCheckFailed ? retryMfaCheck : undefined}
       />
+      {isSupabaseConfigured && <MailLinkDialog onSignIn={() => setShowAuthModal(true)} />}
     </RemindersProvider>
   );
 };

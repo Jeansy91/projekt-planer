@@ -17,8 +17,6 @@ export const LIMITS = {
   // A small body may use a reserve, so that large ones cannot shut out a save
   smallBytes: 64 * 1024,
   smallReserveBytes: 16 * MB,
-  anonymousBytes: 10 * 1024,
-  anonymousReadMs: 10_000,
   // Parsing costs memory and time per value, not per byte. An upload of 100,000
   // tasks has about 2 million.
   values: 3_000_000,
@@ -53,8 +51,6 @@ const hasMoreValuesThan = (bytes, max) => {
 };
 
 // A hold takes the bytes that arrive and gives everything back on release
-export const unlimited = () => ({ add: () => {}, release: () => {} });
-
 export const createHolds = (limits) => {
   const large = new Set();
   const byUser = new Map();
