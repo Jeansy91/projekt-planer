@@ -744,7 +744,7 @@ describe('taking over the accounts of GoTrue', () => {
     await addOld(8, 'upper@example.TEST', { last_sign_in_at: '2026-06-01' });
     await addOld(9, null);
 
-    expect(await convert()).toEqual({ users: 9, passwords: 7, factors: 1, failed: [] });
+    expect(await convert()).toEqual({ users: 9, hashes: 7, factors: 1, failed: [] });
     expect(lines.join('\n')).not.toContain('@');
     expect(lines.join('\n')).toContain(uuid(7));
     expect(await rows('select count(*)::int as n from public.profiles')).toEqual([{ n: 9 }]);
@@ -892,7 +892,7 @@ describe('taking over the accounts of GoTrue', () => {
     // A password changed there
     await admin.query('update auth.users set encrypted_password = $1 where id = $2', [await bcrypt.hash('changed-there', 10), uuid(1)]);
 
-    expect(await convert()).toMatchObject({ users: 2, passwords: 2 });
+    expect(await convert()).toMatchObject({ users: 2, hashes: 2 });
     expect(await references()).toBe('login.users');
     expect((await signIn('plain@example.test', 'changed-there')).answer.status).toBe(200);
     // Put back for the other tests: the profile of the account that only this release knew

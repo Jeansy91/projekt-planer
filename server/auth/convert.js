@@ -9,13 +9,14 @@ export const CONVERSION = 'own-login-conversion';
 
 const sqlOf = (name) => readFileSync(new URL(`./${name}.sql`, import.meta.url), 'utf8');
 
-// What has to be the same on both sides: counts, and hashes over ids and values
+// What has to be the same on both sides, users and password hashes: counts, and
+// hashes over ids and values
 const COMPARE = {
   users: [
     `select id::text || ' ' || (email_confirmed_at is not null)::text as line from auth.users`,
     `select id::text || ' ' || email_verified::text as line from login.users where id in (select id from auth.users)`,
   ],
-  passwords: [
+  hashes: [
     `select id::text || ' ' || encrypted_password as line from auth.users
      where deleted_at is null and coalesce(encrypted_password, '') <> ''`,
     `select user_id::text || ' ' || password as line from login.accounts where user_id in (select id from auth.users)`,
@@ -139,7 +140,7 @@ export const convertAccounts = async ({
     await client.query(sqlOf('convert-switch'));
     await client.query('insert into public._migrations (name) values ($1)', [CONVERSION]);
     await client.query('commit');
-    log(`accounts taken over from GoTrue: ${result.users} users, ${result.passwords} passwords, `
+    log(`accounts taken over from GoTrue: ${result.users} users, ${result.hashes} passwords, `
       + `${result.factors - result.failed.length} of ${result.factors} with 2FA`);
     return result;
   } catch (error) {
