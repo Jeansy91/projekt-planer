@@ -52,4 +52,4 @@ coverage/
 # Local tool configs (may contain credentials)
 /.claude/
 /.agents/
-.mcp.json
+.mcp.json.move-database.lock

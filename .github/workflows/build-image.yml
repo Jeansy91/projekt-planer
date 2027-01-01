@@ -246,8 +246,8 @@ jobs:
         uses: dependabot/fetch-metadata@v3
 
       - name: Merge patch and minor updates
-        # Updates of the self-hosted Supabase images always wait for a manual
-        # review: docker/supabase/ has to be compared with the official setup
+        # Updates of the images of the self-hosted stack always wait for a
+        # manual review: they run on the data of existing installations
         if: >-
           steps.meta.outputs.update-type != 'version-update:semver-major' &&
           steps.meta.outputs.package-ecosystem != 'docker_compose'

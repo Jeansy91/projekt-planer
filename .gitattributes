@@ -3,3 +3,5 @@
 
 # Erzwinge LF für alle Shell-Skripte
 *.sh text eol=lf
+# Read inside the Linux containers
+docker/db/* text eol=lf

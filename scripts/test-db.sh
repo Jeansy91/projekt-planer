@@ -25,36 +25,40 @@ cleanup() {
 }
 trap cleanup EXIT INT TERM
 
-pgrun "$PG_BIN/initdb -D '$TMP/data' -U postgres --auth=trust -E UTF8" >/dev/null
+pgrun "$PG_BIN/initdb -D '$TMP/data' -U db_admin --auth=trust -E UTF8" >/dev/null
 pgrun "$PG_BIN/pg_ctl -D '$TMP/data' -w -l '$TMP/log' -o \"-p $PORT -k $TMP -c listen_addresses=''\" start" >/dev/null \
   || { cat "$TMP/log"; exit 1; }
 
 # files must be readable by the postgres user (psql runs as that user)
-P="$PSQL -h $TMP -p $PORT -U postgres -v ON_ERROR_STOP=1 -X -q"
+P="$PSQL -h $TMP -p $PORT -v ON_ERROR_STOP=1 -X -q"
+# The users of the self-hosted stack: db_admin is the superuser, postgres, which
+# applies the migrations, is not
+ADMIN="$P -U db_admin"
 # Once as on a fresh installation, without the Supabase storage service, and once
 # as on an existing one that had it
 status=0
 for DB in app_test app_test_storage; do
   echo "#### $DB"
-  pgrun "$P -d postgres -c 'create database $DB'"
-  pgrun "$P -d $DB -f '$ROOT/supabase/tests/supabase_stub.sql'" >/dev/null
+  pgrun "$ADMIN -d postgres -c 'create database $DB'"
+  pgrun "POSTGRES_PASSWORD=test $ADMIN -d $DB -f '$ROOT/docker/db/init.sql'" >/dev/null
+  pgrun "$ADMIN -d $DB -f '$ROOT/supabase/tests/supabase_stub.sql'" >/dev/null
   if [ "$DB" = app_test_storage ]; then
-    pgrun "$P -d $DB -f '$ROOT/supabase/tests/supabase_stub_storage.sql'" >/dev/null
+    pgrun "$ADMIN -d $DB -f '$ROOT/supabase/tests/supabase_stub_storage.sql'" >/dev/null
   fi
 
   for f in "$ROOT"/supabase/migrations/*.sql; do
     case " ${SKIP_MIGRATIONS:-} " in *" $(basename "$f") "*) echo "skip $(basename "$f")"; continue;; esac
-    pgrun "$P -d $DB -f '$f'" >/dev/null || { echo "migration failed: $f" >&2; exit 1; }
+    pgrun "$P -U postgres -d $DB -f '$f'" >/dev/null || { echo "migration failed: $f" >&2; exit 1; }
   done
   echo "migrations applied"
   # A fresh copy for the tests of the data API below
   if [ "$DB" = app_test ]; then
-    pgrun "$P -d postgres -c 'create database app_test_api template app_test'"
+    pgrun "$ADMIN -d postgres -c 'create database app_test_api template app_test owner postgres'"
   fi
 
   for f in "$ROOT"/supabase/tests/*_test.sql; do
     echo "== $(basename "$f")"
-    pgrun "$P -d $DB -f '$f'" 2>&1 || status=1
+    pgrun "$ADMIN -d $DB -f '$f'" 2>&1 || status=1
   done
 done
 echo "#### data API"

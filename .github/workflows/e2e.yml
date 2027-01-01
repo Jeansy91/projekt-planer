@@ -122,6 +122,24 @@ jobs:
           docker compose up -d --wait --wait-timeout 300
           echo "STACK_START_SECONDS=$(( $(date +%s) - start ))" >> "$GITHUB_ENV"
 
+      # What no test through the app can see. The first query shows that the
+      # password and the network are right
+      - name: Check the database logins and rights
+        run: |
+          login() {
+            docker compose run --rm --no-deps -T --entrypoint sh db -c \
+              "PGPASSWORD=\"\$POSTGRES_PASSWORD\" psql -X -At -h db -U $1 -d postgres -c 'select 1'"
+          }
+          login postgres
+          if login db_admin; then echo "::error::db_admin can log in over the network"; exit 1; fi
+          # Tables of auth, and how many of them anon or authenticated can read
+          rights=$(docker compose exec -T db psql -X -At -U postgres -c "
+            select count(*) > 10, count(*) filter (where
+                has_table_privilege('anon', oid, 'select') or has_any_column_privilege('anon', oid, 'select')
+                or has_table_privilege('authenticated', oid, 'select') or has_any_column_privilege('authenticated', oid, 'select'))
+              from pg_class where relnamespace = 'auth'::regnamespace and relkind in ('r', 'p', 'v', 'm')")
+          test "$rights" = 't|0' || { echo "::error::auth tables readable by users: $rights"; exit 1; }
+
       - name: Run Playwright tests
         run: yarn test:e2e:cloud
         env:

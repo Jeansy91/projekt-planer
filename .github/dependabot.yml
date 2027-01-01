@@ -1,8 +1,8 @@
 # Dependabot keeps the npm packages (yarn.lock), the Docker base images, the
-# self-hosted Supabase images and the GitHub Actions up to date. Patch and
+# images of the self-hosted stack and the GitHub Actions up to date. Patch and
 # minor updates are merged automatically once CI is green (see
-# .github/workflows/build-image.yml, job "automerge"), except the Supabase
-# images, which need a comparison with docker/supabase/.
+# .github/workflows/build-image.yml, job "automerge"), except the images of the
+# self-hosted stack: nothing in CI starts the new ones on existing data.
 version: 2
 updates:
   - package-ecosystem: npm
@@ -34,8 +34,8 @@ updates:
     cooldown:
       default-days: 7
 
-  # Supabase images in docker-compose.self-hosted.yml. Updates are grouped so
-  # the services move together; check docker/supabase/README.md before merging.
+  # Images in docker-compose.self-hosted.yml (Postgres and Auth). Updates are
+  # grouped so the services move together.
   - package-ecosystem: docker-compose
     directory: /
     schedule:
@@ -49,8 +49,12 @@ updates:
     cooldown:
       default-days: 7
     groups:
-      supabase:
+      self-hosted:
         patterns: ["*"]
+    ignore:
+      # A new major version cannot read the data of the old one
+      - dependency-name: postgres
+        update-types: [version-update:semver-major]
 
   - package-ecosystem: github-actions
     directory: /

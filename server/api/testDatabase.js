@@ -39,8 +39,9 @@ export const tokenOf = (name, extra) => sign({
   session_id: USERS[name].session, exp: Math.floor(Date.now() / 1000) + 3600, ...extra,
 });
 
+// The superuser of the test cluster, as db_admin in the self-hosted stack
 export const createAdmin = async () => {
-  const admin = new pg.Client(connectionString('postgres'));
+  const admin = new pg.Client(connectionString('db_admin'));
   await admin.connect();
   return admin;
 };

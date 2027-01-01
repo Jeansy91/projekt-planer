@@ -72,7 +72,7 @@ docker compose up -d
 
 ### Fully self-hosted, including Supabase
 
-[`docker-compose.self-hosted.yml`](docker-compose.self-hosted.yml) runs Projekt-Planer together with its own Supabase backend (Postgres and Auth), all behind one URL and port:
+[`docker-compose.self-hosted.yml`](docker-compose.self-hosted.yml) runs Projekt-Planer together with Postgres and Supabase Auth, all behind one URL and port:
 
 ```bash
 git clone https://github.com/Jeansy91/projekt-planer.git
@@ -83,6 +83,8 @@ docker compose -f docker-compose.self-hosted.yml up -d
 ```
 
 Set the URL and your mail server in `.env` before the first start. Details, reverse proxy and backups: [Deployment](docs/deployment.md#self-hosted-supabase).
+
+Upgrading a stack that still uses the `supabase/postgres` image needs one step to move the data: [Upgrade to the official Postgres image](docs/deployment.md#upgrade-to-the-official-postgres-image).
 
 To build the image yourself, run `docker build -t projekt-planer .` in the repository.
 
@@ -174,10 +176,10 @@ e2e/
   tests/                # E2E tests with local projects
   cloud/                # E2E tests against the self-hosted stack
 server/                 # App server: static files, account functions, reminders, forwarding to Supabase
-docker/                 # Container entrypoint, Supabase config for self-hosting
+docker/                 # Container entrypoint, database setup of the stack
 docs/                   # User guide, technical docs, ADRs
 public/                 # Static assets and screenshots
-scripts/                # Screenshot generator
+scripts/                # Secrets, database move, database tests, screenshots
 Dockerfile
 docker-compose.yml      # App only, local projects
 docker-compose.self-hosted.yml  # App with its backend

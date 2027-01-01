@@ -45,6 +45,8 @@ echo "SUPABASE_PUBLISHABLE_KEY=$(sed -n 's/^ANON_KEY=//p' .env)" >> .env.local
 yarn dev
 ```
 
+A stack that you set up before the database moved to the official Postgres image refuses to start: remove it with `down -v` if its data does not matter, or [move it](deployment.md#upgrade-to-the-official-postgres-image). Changes in `docker/db/init.sql` reach only a new database (`down -v`).
+
 Changes in `server/` and new migrations reach the stack when you build the image again and run `up -d`. `docker compose -f docker-compose.self-hosted.yml down -v` removes the stack and its data.
 
 To read the mails, start a mail catcher in the network of the stack, set `SMTP_HOSTNAME=mailpit` and `SMTP_PORT=1025` in `.env`, run `up -d` again and open `http://localhost:8025`:
@@ -60,8 +62,8 @@ Every `SUPABASE_*` variable in `.env` and `.env.local` ends up in the browser bu
 | Command | What it runs |
 |---|---|
 | `yarn lint` | ESLint, warnings do not fail |
-| `yarn test` | Unit tests (Vitest), files `src/**/*.test.js(x)` and `server/**/*.test.js` |
-| `yarn test:db` | Migrations, database tests and the tests of the data API (`server/**/*.dbtest.js`) against a throw-away local Postgres |
+| `yarn test` | Unit tests (Vitest), files `src/**/*.test.js(x)`, `server/**/*.test.js` and `docker/**/*.test.js` |
+| `yarn test:db` | Migrations, database tests and the tests of the data API (`server/**/*.dbtest.js`) against a throw-away local Postgres, set up with the roles of `docker/db/init.sql` |
 | `yarn test:e2e` | Playwright project `local`: local projects, no backend needed |
 | `yarn test:e2e:cloud` | Playwright project `cloud`: registration, login, sharing and live updates, needs the self-hosted stack |
 | `yarn test:e2e:headed` | Like `test:e2e`, with a visible browser |
