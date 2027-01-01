@@ -10,3 +10,8 @@ regexes = ['''^BTBZMqHH6r4Tts7J_aSIgg$''']
 description = "Public example from RFC 6455, section 1.3, used in the test of a WebSocket handshake"
 regexTarget = "secret"
 regexes = ['''^dGhlIHNhbXBsZSBub25jZQ==$''']
+
+[[allowlists]]
+description = "Public test vector of RFC 6238, Appendix B, used in the test of the 2FA codes"
+regexTarget = "secret"
+regexes = ['''^GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ$''']
