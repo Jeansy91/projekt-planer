@@ -14,6 +14,15 @@ Three storage modes: LocalStorage (browser cache), File System (JSON file), Clou
 | **File System**  | Hard drive (JSON) | No    | Via file export |
 | **Cloud**        | Server            | Yes   | Yes             |
 
+## Create an account
+
+Needed for cloud projects only.
+
+1.  Click **Sign In**, then **Create account**, and enter your address, a name and a password of at least 6 characters.
+2.  Open the link of the mail you receive within 24 hours, enter the same password and confirm. You are signed in.
+
+If the password is refused because you did not sign up yourself, or you have forgotten it, use **Forgot password?**: the link of that mail sets a new one.
+
 ## Create your first project
 
 1.  Click **Local Project** on the start page (no login needed) or **Sign In** for cloud projects.

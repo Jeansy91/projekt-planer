@@ -18,8 +18,8 @@ Symptoms, causes and fixes for migrations, auth, tests, builds, account function
 |-----------------------------------------------------|------------------------------------------------------------------------|--------------------------------------------------------------------------------------------------------------------------------------------------------|
 | "This address is not the one the server is set up for" | The app is opened at another address than `PROJEKT_PLANER_URL`, or over `http` while that is `https` | Open the address the message names, or correct it. See [The address of the app](deployment.md#the-address-of-the-app). |
 | `401` on API requests | The session has ended (sign-out elsewhere, changed password, 30 days without use) | Sign in again. |
-| "Too many attempts" for everybody at once | The proxy sends no `X-Forwarded-For`, so all users share one address | See [The address of the client](deployment.md#the-address-of-the-client). The limit lifts by itself. |
-| No confirmation or reset mail | SMTP not set up, or the mailbox got 3 such mails in the last 15 minutes | Read the app log (`[login]` lines); [Locked out](deployment.md#locked-out). |
+| "Too many attempts" for everybody at once | The proxy sends no `X-Forwarded-For` or is not trusted (on another machine), so all users share one address | See [The address of the client](deployment.md#the-address-of-the-client). The limit lifts by itself. |
+| No confirmation or reset mail | SMTP not set up, or the mailbox got 3 mails of that kind in the last 15 minutes | Read the app log (`[login]` lines); [Locked out](deployment.md#locked-out). |
 | A link of a mail is refused | Used already, older than its lifetime (reset 1 hour, confirmation 24 hours), or sent before the update to the own login | Ask for a new one. |
 | 2FA codes are refused | The clock of the server or the phone is off, or `AUTH_SECRET`/`JWT_SECRET` was changed | Correct the clock; restore the secret. |
 | App stops with `This release has its own login` | The compose file is from an older release | Take the new file, see [Upgrade to the own login](deployment.md#upgrade-to-the-own-login-without-gotrue). |

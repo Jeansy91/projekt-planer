@@ -50,7 +50,7 @@ services:
       DISABLE_SIGNUP: ${DISABLE_SIGNUP:-false}
       ENABLE_EMAIL_AUTOCONFIRM: ${ENABLE_EMAIL_AUTOCONFIRM:-false}
       # Which reverse proxies tell the address of the client, see
-      # docs/configuration.md. Empty: any in a private network
+      # docs/configuration.md. Empty: the host and the networks of this container
       TRUSTED_PROXIES: ${TRUSTED_PROXIES:-}
       # Confirmation, reset and invitation mails
       SMTP_HOSTNAME: ${SMTP_HOSTNAME}

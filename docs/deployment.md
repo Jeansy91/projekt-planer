@@ -114,19 +114,33 @@ On plain `http` under another name than `localhost`, browsers lack functions tha
 
 #### The address of the client
 
-Sign-in attempts and the like are limited per client address, for IPv6 per `/64` network. By default, a request from a private address is taken to come from a reverse proxy, and the last entry of its `X-Forwarded-For` counts. A request from a public address counts by that address, whatever it claims. Set `TRUSTED_PROXIES` in `.env` if that does not fit:
+Sign-in attempts and the like are limited per client address, for IPv6 per `/64` network. By default, `X-Forwarded-For` counts only from loopback and from the networks the app container is directly attached to, which in the compose stack includes the host. Any other client counts by its own address, whatever it claims.
+
+Measured with the compose stack on Linux (Docker 29, network `172.18.0.0/16`):
+
+| Request comes | The app sees | Its `X-Forwarded-For` |
+|---|---|---|
+| from the host to `127.0.0.1:8080`, as from a proxy there | the gateway of the network, `172.18.0.1` | counts |
+| from a proxy container in the same network | the address of that container | counts |
+| from another machine to the host's address in the LAN | the address of that machine | ignored |
+| from the host itself to its own LAN address | that address of the host | ignored |
+
+So a reverse proxy on the same host has to connect to `127.0.0.1:8080`. Set `TRUSTED_PROXIES` in `.env` if the default does not fit:
 
 | Your setup | `TRUSTED_PROXIES` |
 |---|---|
-| One reverse proxy, clients reach only it | leave empty |
-| Clients in the local network reach the app port directly | `none`, otherwise they can send any address |
+| A proxy on the same host (to `127.0.0.1`) or a proxy container in the same network | leave empty |
+| A proxy on another machine, or on the same host through its LAN address | the address of the proxy |
 | Several proxies in a row | the addresses or ranges of all of them, separated by commas |
+| No proxy | leave empty, or `none` |
 
-If the proxy does not send `X-Forwarded-For`, all users share its address and its limits. A limit lifts by itself after its window, at most a quarter of an hour, but until then it holds up everybody.
+The default trusts too much where Docker does not pass the address of the client on, so that every client appears as the gateway: rootless Docker, Docker Desktop, and IPv6 clients of a network without IPv6 (not measured). Clients could then send any address. Publish the port on `127.0.0.1` or IPv4 only, or set `TRUSTED_PROXIES`. The same holds with `network_mode: host`, where the whole LAN is an attached network.
+
+If a proxy is not trusted or sends no `X-Forwarded-For`, all users share its address and its limits. A limit lifts by itself after its window, at most a quarter of an hour, but until then it holds up everybody.
 
 #### Locked out
 
-Wrong passwords are limited per address for one minute. After 10 wrong 2FA codes an account is locked for 15 minutes; only somebody who knows the password can cause that. Both end by themselves.
+Wrong passwords are limited per client address for one minute. After 10 wrong 2FA codes an account is locked for 15 minutes; only somebody who knows the password can cause that. Both end by themselves.
 
 If a password is forgotten and no mail arrives, or the authenticator is lost, an administrator of the server can help, inside the app container:
 
@@ -155,6 +169,7 @@ The app server now handles sign-up, sign-in, 2FA and mails itself, and the `auth
 - A session ends after 30 days without use, also its reminders.
 - Changing the password and switching 2FA on sign out all other devices.
 - The sign-in form asks for address and password at once; registration is a button of its own.
+- A new account is confirmed with the link of the mail and the password chosen at sign-up.
 - Links in mails sent before the update do not work any more: ask for a new one. Invitation links keep working.
 
 **Steps**
@@ -176,11 +191,13 @@ docker compose -f docker-compose.self-hosted.yml up -d --remove-orphans
 
 6. Check the log: `docker compose -f docker-compose.self-hosted.yml logs app` shows one line `[login] accounts taken over from GoTrue: … users, … passwords, … of … with 2FA`. The takeover is one transaction that compares what it wrote with the source. If it fails, nothing is changed, the app does not start and the log says why. Lines naming a user id are accounts that need attention: no usable address, or a 2FA secret that could not be read ([Locked out](#locked-out)).
 
-Accounts that never confirmed their address get the mail again when they try to sign in.
+Accounts that never confirmed their address get the mail again when they try to sign in. An account whose address holds characters such as `#`, `/`, `!` or `{`, which GoTrue allowed, cannot sign in after the upgrade: change such an address before it.
 
 #### Going back
 
-The tables of GoTrue stay in the database. To return to the previous release, if it already ran on the official Postgres image:
+The tables of GoTrue stay in the database, as the way back: the schema `auth` still holds the TOTP secrets of that time **in plain text** and the bcrypt password hashes, also for accounts that have changed their password since. The request roles cannot read them, but they are in every backup. A later release removes these tables; until then, protect your database and backups accordingly.
+
+To return to the previous release, if it already ran on the official Postgres image:
 
 ```bash
 docker compose -f docker-compose.self-hosted.yml stop app

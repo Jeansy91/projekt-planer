@@ -16,12 +16,20 @@ A session ends after 30 days without use, at sign-out (on every device), and whe
 - Passwords: scrypt. Hashes taken over from GoTrue are bcrypt and are replaced at the next sign-in.
 - 2FA: TOTP. The secret is encrypted with `AUTH_SECRET` and shown during setup only. A code that was accepted is not accepted again. After 10 wrong codes the account is locked for 15 minutes; only somebody who knows the password can cause that.
 - Change of password, address, deletion of the account and switching 2FA off ask for the password again.
-- Mail links work once, are stored as hashes, and expire (reset 1 hour, confirmation 24 hours). They only open the app; a button uses them. A link never signs in.
-- Limits per client address for sign-in, code, sign-up and links, and per address and mailbox for mails (`server/auth/settings.js`).
+- Mail links work once, are stored as hashes, and expire (reset 1 hour, confirmation 24 hours). They only open the app; a button uses them. A link alone never signs in.
+- Confirming an address takes the link and the password of the sign-up. Somebody who signs up with the address of another gets no account: the owner of the mailbox does not know that password, and "Forgot password?" replaces it and ends all sessions.
+- Limits per client address for sign-in, code, sign-up and links, per account for the password of a confirmation, and per address and mailbox for mails, reset and confirmation each on their own (`server/auth/settings.js`). Which address of a client counts: [The address of the client](deployment.md#the-address-of-the-client).
 - Requests that change something and the WebSocket need the origin of the app ([The address of the app](deployment.md#the-address-of-the-app)).
 - Only the paths listed in [the login API](api.md#login) exist, with exactly their fields; a test fails if the library adds a way in.
 
-Known limits: a change of the address is not confirmed by a mail to the new one, as before; whoever registers an address first and never confirms it keeps that password, if the owner of the mailbox confirms it later. There are no backup codes: see [Locked out](deployment.md#locked-out).
+Known limits:
+
+- A change of the address is not confirmed by a mail to the new one, as before.
+- Where no mails confirm addresses (`ENABLE_EMAIL_AUTOCONFIRM=true`), whoever signs up first with an address has the account.
+- A stranger who asks for mails to an address uses up its budget: no further mail of that kind goes out for up to 15 minutes. Links already sent stay valid.
+- Addresses with characters such as `#`, `/`, `!` or `{` are refused, and accounts with such an address, which GoTrue allowed, cannot sign in.
+- The tables of GoTrue keep the old TOTP secrets in plain text and the bcrypt hashes after the upgrade, see [Going back](deployment.md#going-back).
+- There are no backup codes: see [Locked out](deployment.md#locked-out).
 
 ## Secret Management
 

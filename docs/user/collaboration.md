@@ -17,7 +17,7 @@ Cloud projects enable real-time collaboration with multiple users. Invite team m
 1.  Open the cloud project.
 2.  Click the **Share** button in the header.
 3.  Enter the member's email address and click **Invite**.
-4.  The invited member receives an email. They must register first to get access.
+4.  The invited member receives an email. They must [create an account](getting-started.md#create-an-account) and confirm it first to get access.
 
 ## Roles and permissions
 

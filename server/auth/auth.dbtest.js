@@ -643,7 +643,7 @@ describe('limits', () => {
     const answers = [];
     for (let i = 0; i < 12; i += 1) answers.push((await guess('203.0.113.9')).status);
     expect(answers).toEqual([...Array(10).fill(401), 429, 429]);
-    // The test client is on a private address, as a proxy is
+    // The test client is on the host, as a proxy there is
     expect((await guess('198.51.100.7', PASSWORD)).status).toBe(200);
     // For one window only
     await admin.query("update login.limits set reset_at = now() where count > 10");
