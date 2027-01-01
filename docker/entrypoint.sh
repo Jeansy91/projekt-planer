@@ -1,7 +1,7 @@
 #!/bin/sh
 set -e
 
-# Run pending Supabase migrations if DATABASE_URL is set
+# Run pending migrations if DATABASE_URL is set
 if [ -n "$DATABASE_URL" ]; then
   echo "[entrypoint] Running database migrations..."
 
@@ -39,5 +39,5 @@ if [ -n "$AVATARS_DIR" ]; then
   chown -R node:node "$AVATARS_DIR"
 fi
 
-# Serves the app and, in the self-hosted stack, the Supabase API (server/)
+# Serves the app and, in the self-hosted stack, its API (server/)
 exec node /app/server/index.js

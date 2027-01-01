@@ -22,6 +22,6 @@ Please include what is affected, how to reproduce it, and the impact you expect.
 
 ## Operating Projekt-Planer Securely
 
-- `SUPABASE_PUBLISHABLE_KEY` is meant to be public; access control happens through Row Level Security in `supabase/migrations/`. Never use the `service_role` key in the frontend.
-- `SERVICE_ROLE_KEY`, `DATABASE_URL` and the SMTP credentials are only read inside the stack. Pass them as environment variables or Docker secrets, never bake them into the image.
+- The browser gets no key. Access control happens through the session and Row Level Security in `database/migrations/`.
+- `AUTH_SECRET` (or `JWT_SECRET`), `DATABASE_URL` and the SMTP credentials are only read inside the stack. Pass them as environment variables or Docker secrets, never bake them into the image.
 - Never commit `.env`. It is listed in `.gitignore`.

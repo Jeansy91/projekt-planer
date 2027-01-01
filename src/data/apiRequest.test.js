@@ -2,18 +2,15 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { apiRequest } from './apiRequest';
 import * as api from './api';
 
-const sb = vi.hoisted(() => ({ session: { access_token: 'tok' } }));
+const client = vi.hoisted(() => ({ refreshSession: vi.fn() }));
 
-vi.mock('./supabase', () => ({
-  supabaseUrl: 'https://app.example/',
-  supabase: { auth: { getSession: async () => ({ data: { session: sb.session } }) } },
-}));
+vi.mock('./authClient', () => client);
 
 const reply = (body, status = 200) => new Response(body === null ? null : body, { status });
 let fetchMock;
 
 beforeEach(() => {
-  sb.session = { access_token: 'tok' };
+  client.refreshSession.mockReset();
   fetchMock = vi.fn(async () => reply('[{"id":1}]'));
   vi.stubGlobal('fetch', fetchMock);
 });
@@ -24,19 +21,25 @@ afterEach(() => {
 });
 
 describe('apiRequest', () => {
-  it('sends the session token and the body to the app server', async () => {
+  it('sends the body to the app server, with nothing but the cookie of the browser', async () => {
     await apiRequest('PUT', '/tasks/t', { id: 't', title: undefined });
 
-    expect(fetchMock.mock.calls).toStrictEqual([['https://app.example/api/v1/tasks/t', {
-      method: 'PUT', headers: { authorization: 'Bearer tok', 'content-type': 'application/json' }, body: '{"id":"t"}',
+    expect(fetchMock.mock.calls).toStrictEqual([['/api/v1/tasks/t', {
+      method: 'PUT', headers: { 'content-type': 'application/json' }, body: '{"id":"t"}',
     }]]);
   });
 
-  it('sends no token without a session', async () => {
-    sb.session = null;
+  it('sends no header without a body', async () => {
     await apiRequest('GET', '/status');
 
     expect(fetchMock.mock.calls[0][1]).toStrictEqual({ method: 'GET', headers: {} });
+  });
+
+  it.each([[401, 1], [403, 0], [200, 0]])('asks who is signed in after a %i: %i', async (status, times) => {
+    fetchMock.mockResolvedValue(reply('{"message":"x"}', status));
+    await apiRequest('GET', '/x');
+
+    expect(client.refreshSession).toHaveBeenCalledTimes(times);
   });
 
   it.each([
@@ -59,7 +62,7 @@ describe('apiRequest', () => {
     expect(await apiRequest('PATCH', '/x', {})).toStrictEqual({ data: null, error });
   });
 
-  it('returns a network error as supabase-js did', async () => {
+  it('returns a network error as an error', async () => {
     fetchMock.mockRejectedValue(new TypeError('Failed to fetch'));
 
     expect(await apiRequest('POST', '/x', {}))
@@ -101,7 +104,7 @@ describe('api addresses', () => {
   it('encodes an id', async () => {
     await api.deleteTask('a?b#c');
 
-    expect(fetchMock.mock.calls[0][0]).toBe('https://app.example/api/v1/tasks/a%3Fb%23c');
+    expect(fetchMock.mock.calls[0][0]).toBe('/api/v1/tasks/a%3Fb%23c');
   });
 });
 

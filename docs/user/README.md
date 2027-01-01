@@ -21,6 +21,6 @@ Projekt-Planer is an interactive project planner with a Gantt chart and a swimla
 |---|---|---|---|
 | **Browser** | LocalStorage of your browser | No | Via export |
 | **File** | A JSON file on your disk (File System Access API) | No | Via the file |
-| **Cloud** | Supabase | Yes | Yes |
+| **Cloud** | Server | Yes | Yes |
 
 All changes are saved automatically.

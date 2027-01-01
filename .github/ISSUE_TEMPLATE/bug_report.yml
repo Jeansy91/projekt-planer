@@ -6,7 +6,7 @@ body:
     attributes:
       value: |
         Thanks for reporting a bug! Please do **not** report security problems here, see SECURITY.md instead.
-        Never paste Supabase keys, access tokens or passwords into an issue.
+        Never paste secrets of your `.env`, cookies or passwords into an issue.
   - type: textarea
     id: what-happened
     attributes:
@@ -48,7 +48,7 @@ body:
       options:
         - Browser (LocalStorage)
         - Local file (File System Access API)
-        - Cloud (Supabase)
+        - Cloud (server)
     validations:
       required: true
   - type: input

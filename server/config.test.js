@@ -3,84 +3,95 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { readConfig } from './config.js';
 
-const upstreams = {
-  AUTH_UPSTREAM: 'http://auth:9999',
+const complete = {
+  DATABASE_URL: 'postgresql://db',
+  API_DATABASE_URL: 'postgresql://authenticator@db',
+  PROJEKT_PLANER_URL: 'https://app.example',
+  JWT_SECRET: 's'.repeat(40),
 };
-const keys = { ANON_KEY: 'eyJ.a.b', SERVICE_ROLE_KEY: 'eyJ.c.d' };
-const dataApi = { API_DATABASE_URL: 'postgresql://authenticator@db', JWT_SECRET: 's'.repeat(40) };
-const complete = { ...upstreams, ...keys, ...dataApi, DATABASE_URL: 'postgresql://db' };
 
 describe('config', () => {
-  it('only serves the app without the address of Auth, whatever the keys say', () => {
-    expect(readConfig({ ANON_KEY: 'change-me' })).toMatchObject({ port: 80, gateway: null });
+  it('only serves the app without a database, whatever else is set', () => {
+    expect(readConfig({ JWT_SECRET: 'change-me', PROJEKT_PLANER_URL: 'x' }))
+      .toMatchObject({ port: 80, backend: null, publicEnv: { CLOUD: '' } });
   });
 
-  it('passes nothing but the two public values to the browser', () => {
-    const { publicEnv } = readConfig({ ...complete, SMTP_PASSWORD: 'secret' });
-    expect(publicEnv).toEqual({ SUPABASE_PROJECT_URL: '', SUPABASE_PUBLISHABLE_KEY: '' });
+  it('passes nothing but the cloud mode to the browser', () => {
+    const { publicEnv } = readConfig({ ...complete, SMTP_PASSWORD: 'secret', AUTH_SECRET: 'a'.repeat(40) });
+    expect(publicEnv).toEqual({ CLOUD: 'true' });
   });
 
-  it('reads the address of Auth and the data API', () => {
-    const { gateway } = readConfig(complete);
-    expect(gateway.upstreams.auth.href).toBe('http://auth:9999/');
-    expect(gateway).toMatchObject({ apiDatabaseUrl: dataApi.API_DATABASE_URL, jwtSecret: dataApi.JWT_SECRET });
+  it('reads the databases, the secret and the address of the app', () => {
+    expect(readConfig(complete).backend).toMatchObject({
+      databaseUrl: complete.DATABASE_URL,
+      apiDatabaseUrl: complete.API_DATABASE_URL,
+      secret: complete.JWT_SECRET,
+      appUrl: complete.PROJEKT_PLANER_URL,
+      disableSignUp: false,
+      autoConfirm: false,
+      trustedProxies: null,
+    });
+    expect(readConfig({ ...complete, AUTH_SECRET: 'a'.repeat(40) }).backend.secret).toBe('a'.repeat(40));
+    expect(readConfig({ ...complete, DISABLE_SIGNUP: 'true', ENABLE_EMAIL_AUTOCONFIRM: 'true' }).backend)
+      .toMatchObject({ disableSignUp: true, autoConfirm: true });
   });
 
-  it('rejects an upstream that is not plain HTTP', () => {
-    expect(() => readConfig({ ...complete, AUTH_UPSTREAM: 'https://auth' })).toThrow('AUTH_UPSTREAM');
+  it('reads the trusted proxies', () => {
+    expect(readConfig({ ...complete, TRUSTED_PROXIES: 'none' }).backend.trustedProxies).not.toBeNull();
+    expect(() => readConfig({ ...complete, TRUSTED_PROXIES: 'not-an-address' })).toThrow('TRUSTED_PROXIES');
   });
 
-  it('needs the database for the account functions and reminders', () => {
-    expect(() => readConfig({ ...upstreams, ...keys })).toThrow('DATABASE_URL is not set');
+  it('refuses to run beside GoTrue', () => {
+    const old = { ...complete, AUTH_UPSTREAM: 'http://auth:9999' };
+    expect(() => readConfig(old)).toThrow('GoTrue');
+    expect(() => readConfig(old)).toThrow('docker-compose.self-hosted.yml');
   });
 
   it.each([
-    [{}, 'Missing API_DATABASE_URL, JWT_SECRET'],
-    [{ API_DATABASE_URL: dataApi.API_DATABASE_URL }, 'Missing JWT_SECRET'],
-    [{ JWT_SECRET: dataApi.JWT_SECRET }, 'Missing API_DATABASE_URL'],
-  ])('refuses to start with the compose file of an older release: %o', (env, message) => {
-    const old = { ...upstreams, ...keys, DATABASE_URL: 'postgresql://db', REST_UPSTREAM: 'http://rest:3000' };
-    expect(() => readConfig({ ...old, ...env })).toThrow(message);
-    expect(() => readConfig({ ...old, ...env })).toThrow('docker-compose.self-hosted.yml');
+    ['DATABASE_URL'],
+    ['API_DATABASE_URL'],
+    ['PROJEKT_PLANER_URL'],
+  ])('refuses to start without %s', (name) => {
+    const env = { ...complete, [name]: '' };
+    expect(() => readConfig(env)).toThrow(`Missing ${name}`);
+    expect(() => readConfig(env)).toThrow('docker-compose.self-hosted.yml');
   });
 
-  it.each(['change-me', 'x'.repeat(31)])('refuses the JWT secret %s', (secret) => {
-    expect(() => readConfig({ ...complete, JWT_SECRET: secret })).toThrow('scripts/generate-supabase-secrets.sh');
+  it.each(['app.example', 'ftp://app.example'])('refuses the address %s', (url) => {
+    expect(() => readConfig({ ...complete, PROJEKT_PLANER_URL: url })).toThrow('PROJEKT_PLANER_URL');
   });
 
-  it.each(['FUNCTIONS_UPSTREAM', 'STORAGE_UPSTREAM', 'REST_UPSTREAM', 'REALTIME_UPSTREAM'])('ignores %s of a removed service', (name) => {
-    expect(readConfig({ [name]: 'http://gone:9000' }).gateway).toBeNull();
-    expect(Object.keys(readConfig({ ...complete, [name]: 'x' }).gateway.upstreams))
-      .toEqual(['auth']);
+  it.each(['', 'change-me', 'x'.repeat(31)])('refuses the secret "%s"', (secret) => {
+    expect(() => readConfig({ ...complete, JWT_SECRET: secret })).toThrow('scripts/generate-secrets.sh');
+    expect(() => readConfig({ ...complete, AUTH_SECRET: secret || 'change-me' })).toThrow('scripts/generate-secrets.sh');
   });
+
+  it.each(['FUNCTIONS_UPSTREAM', 'STORAGE_UPSTREAM', 'REST_UPSTREAM', 'REALTIME_UPSTREAM', 'ANON_KEY', 'SERVICE_ROLE_KEY'])(
+    'ignores %s of a removed service', (name) => {
+      expect(readConfig({ [name]: 'change-me' }).backend).toBeNull();
+      expect(readConfig({ ...complete, [name]: 'change-me' })).toEqual(readConfig(complete));
+    });
 
   it('reads the folder of the profile pictures', () => {
-    expect(readConfig({ ...complete, OLD_STORAGE_DIR: '/old-storage' }).gateway.oldStorageDir).toBe('/old-storage');
-    expect(readConfig(complete).gateway.avatarsDir).toBeNull();
-    expect(readConfig({ ...complete, AVATARS_DIR: '/avatars' }).gateway.avatarsDir).toBe('/avatars');
+    expect(readConfig({ ...complete, OLD_STORAGE_DIR: '/old-storage' }).backend.oldStorageDir).toBe('/old-storage');
+    expect(readConfig(complete).backend.avatarsDir).toBeNull();
+    expect(readConfig({ ...complete, AVATARS_DIR: '/avatars' }).backend.avatarsDir).toBe('/avatars');
   });
 
-  it('reads the mail settings and the URL of the app', () => {
-    const { gateway } = readConfig({
+  it('reads the mail settings', () => {
+    const { smtp } = readConfig({
       ...complete, SMTP_HOSTNAME: 'mail', SMTP_PORT: '587', SMTP_USERNAME: 'u', SMTP_PASSWORD: 'p',
-      SMTP_FROM: 'a@b.de', PROJEKT_PLANER_URL: 'https://app.example',
-    });
-    expect(gateway.smtp).toEqual({ host: 'mail', port: 587, user: 'u', pass: 'p', from: 'a@b.de' });
-    expect(gateway.appUrl).toBe('https://app.example');
-    expect(readConfig(complete).gateway.smtp.port).toBe(465);
-  });
-
-  it('refuses placeholder or missing keys', () => {
-    for (const env of [{ ANON_KEY: 'change-me', SERVICE_ROLE_KEY: 'x' }, { ANON_KEY: 'x', SERVICE_ROLE_KEY: 'change-me' }, { ANON_KEY: 'x' }]) {
-      expect(() => readConfig({ ...upstreams, ...env })).toThrow("is empty or still the placeholder 'change-me'");
-    }
+      SMTP_FROM: 'a@b.de', SMTP_SENDER_NAME: 'Planer',
+    }).backend;
+    expect(smtp).toEqual({ host: 'mail', port: 587, user: 'u', pass: 'p', from: 'a@b.de', senderName: 'Planer' });
+    expect(readConfig(complete).backend.smtp.port).toBe(465);
   });
 
   it('makes the server exit with the reason', () => {
     const r = spawnSync(process.execPath, [fileURLToPath(new URL('index.js', import.meta.url))],
-      { env: { ...upstreams, ANON_KEY: 'change-me' }, encoding: 'utf8', timeout: 10000 });
+      { env: { ...complete, JWT_SECRET: 'change-me' }, encoding: 'utf8', timeout: 10000 });
     expect(r.status).toBe(1);
-    expect(r.stderr).toContain("[server] ANON_KEY is empty or still the placeholder 'change-me'.");
-    expect(r.stderr).toContain('scripts/generate-supabase-secrets.sh');
+    expect(r.stderr).toContain('[server] AUTH_SECRET is empty');
+    expect(r.stderr).toContain('scripts/generate-secrets.sh');
   });
 });

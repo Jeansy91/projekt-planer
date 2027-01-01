@@ -10,7 +10,6 @@ const RemindersProvider = ({ auth, isCloudAvailable, isCloudAvailabilityChecked,
   const { pathname } = useLocation();
   const { i18n } = useTranslation();
   const [showBell, setShowBell] = useState(loadShowBell);
-  // Not signed in while a 2FA code is awaited
   const userId = auth.isAuthenticated ? auth.user.id : null;
   const items = useReminderItems({
     userId,
@@ -19,7 +18,7 @@ const RemindersProvider = ({ auth, isCloudAvailable, isCloudAvailabilityChecked,
     enabled: showBell,
     pathname,
   });
-  const push = usePushReminders({ userId, authReady: !auth.loading && !auth.mfaCheckFailed, language: i18n.language });
+  const push = usePushReminders({ userId, authReady: !auth.loading, language: i18n.language });
 
   const changeShowBell = (show) => {
     saveShowBell(show);

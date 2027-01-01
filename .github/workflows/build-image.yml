@@ -114,8 +114,8 @@ jobs:
           VERSION: ${{ steps.version.outputs.version }}
         run: npm pkg set version="${VERSION#v}"
 
-      # No build-args for Supabase: the server generates env-config.js at runtime
-      # from the container environment.
+      # No build-args: the server generates env-config.js at runtime from the
+      # container environment.
       - name: Build image
         uses: docker/build-push-action@v7
         with:
@@ -129,17 +129,14 @@ jobs:
 
       - name: Smoke-test image
         run: |
-          docker run -d --name smoke -p 8080:80 \
-            -e SUPABASE_PROJECT_URL=https://example.supabase.co \
-            -e SUPABASE_PUBLISHABLE_KEY=ci \
-            projekt-planer:ci
+          docker run -d --name smoke -p 8080:80 projekt-planer:ci
           for i in $(seq 1 30); do
             curl -sf http://localhost:8080/ > /dev/null && break
             sleep 1
           done
           curl -sf http://localhost:8080/ | grep -qi '<html' \
             || { docker logs smoke; exit 1; }
-          curl -sf http://localhost:8080/env-config.js | grep -q 'example.supabase.co' \
+          curl -sf http://localhost:8080/env-config.js | grep -qF 'window.__ENV = {"CLOUD":""}' \
             || { docker logs smoke; exit 1; }
           docker rm -f smoke
 

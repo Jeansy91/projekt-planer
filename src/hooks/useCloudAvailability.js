@@ -31,7 +31,7 @@ export const useCloudAvailability = () => {
         }
       } catch (error) {
         if (active) {
-          console.error('Supabase availability check failed:', error);
+          console.error('Cloud availability check failed:', error);
           setIsAvailable(false);
           setIsChecked(true);
         }

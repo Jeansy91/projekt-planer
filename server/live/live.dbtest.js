@@ -6,7 +6,9 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { connect, createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join as joinPath } from 'node:path';
-import { IDS, USERS, connectionString, createAdmin, seed, startApp, tokenOf } from '../api/testDatabase.js';
+import {
+  IDS, USERS, connectionString, cookieFor, cookieOf, createAdmin, seed, sessionTokenOf, startApp,
+} from '../api/testDatabase.js';
 import { LIMITS } from './hub.js';
 import { APPLICATION_NAME, CHANNEL, createListener } from './listener.js';
 
@@ -14,7 +16,6 @@ const { P1, P2, T1, T2, T3, L1, K1, K2, NEW } = IDS;
 const MEMBERS = ['owner', 'admin', 'editor', 'viewer'];
 const me = (name) => USERS[name].id;
 const pause = (ms = 150) => new Promise((resolve) => { setTimeout(resolve, ms); });
-const nowSeconds = () => Math.floor(Date.now() / 1000);
 
 let admin;
 let app;
@@ -48,8 +49,12 @@ afterEach(async () => {
   apps = [];
 });
 
-const open = async (target = app) => {
-  const socket = new WebSocket(`ws://127.0.0.1:${target.port}/api/v1/live`);
+// With the cookie and the Origin a browser sends along
+const socketTo = (target, cookie, origin = target.origin) => new WebSocket(`ws://127.0.0.1:${target.port}/api/v1/live`,
+  { headers: { ...(cookie && { cookie }), ...(origin && { origin }) } });
+
+const open = async (target = app, cookie = cookieOf('owner'), origin = target.origin) => {
+  const socket = socketTo(target, cookie, origin);
   const client = { socket, messages: [], code: null };
   client.closed = new Promise((resolve) => { socket.onclose = (event) => { client.code = event.code; resolve(event.code); }; });
   socket.onmessage = (event) => client.messages.push(JSON.parse(event.data));
@@ -62,9 +67,9 @@ const open = async (target = app) => {
   clients.push(client);
   return client;
 };
-const join = async (name, projectId = P1, target = app, extra) => {
-  const client = await open(target);
-  client.send({ type: 'auth', token: tokenOf(name, extra), projectId });
+const join = async (name, projectId = P1, target = app) => {
+  const client = await open(target, cookieOf(name));
+  client.send({ type: 'auth', projectId });
   await vi.waitFor(() => expect(client.of('ready')).toHaveLength(1));
   return client;
 };
@@ -133,7 +138,7 @@ describe('the triggers', () => {
   });
 
   it('let an account go with its projects', async () => {
-    await admin.query('delete from auth.users where id = $1', [me('owner')]);
+    await admin.query('delete from login.users where id = $1', [me('owner')]);
     expect((await admin.query('select 1 from public.projects where id = $1', [P1])).rows).toEqual([]);
   });
 
@@ -146,23 +151,23 @@ describe('the triggers', () => {
 
 describe('who gets something', () => {
   it.each([
-    ['no token', { projectId: P1 }, 4001],
-    ['a forged token', { token: `${tokenOf('owner').slice(0, -3)}AAA`, projectId: P1 }, 4001],
-    ['an expired token', { token: tokenOf('owner', { exp: nowSeconds() - 60 }), projectId: P1 }, 4001],
-    ['the anon role', { token: tokenOf('owner', { role: 'anon' }), projectId: P1 }, 4001],
-    ['a stranger', { token: tokenOf('stranger'), projectId: P1 }, 4003],
-    ['a project that does not exist', { token: tokenOf('owner'), projectId: NEW }, 4003],
-    ['no project', { token: tokenOf('owner') }, 1008],
-    ['a project id that is none', { token: tokenOf('owner'), projectId: "' or true" }, 1008],
-  ])('nothing with %s', async (_name, message, code) => {
-    const client = await open();
+    ['no session', () => null, { projectId: P1 }, 4001],
+    ['a forged session', () => cookieFor(sessionTokenOf('owner'), 'x'.repeat(40)), { projectId: P1 }, 4001],
+    ['a session that does not exist', () => cookieFor('session-of-nobody'), { projectId: P1 }, 4001],
+    ['a token of an older version', () => null, { token: 'a.b.c', projectId: P1 }, 4001],
+    ['a stranger', () => cookieOf('stranger'), { projectId: P1 }, 4003],
+    ['a project that does not exist', () => cookieOf('owner'), { projectId: NEW }, 4003],
+    ['no project', () => cookieOf('owner'), {}, 1008],
+    ['a project id that is none', () => cookieOf('owner'), { projectId: "' or true" }, 1008],
+  ])('nothing with %s', async (_name, cookie, message, code) => {
+    const client = await open(app, cookie());
     client.send({ type: 'auth', ...message });
     expect(await client.closed).toBe(code);
     expect(client.messages).toEqual([]);
   });
 
   it.each([
-    ['another first message', { type: 'token', token: tokenOf('owner') }],
+    ['another first message', { type: 'profile' }],
     ['a message that is no JSON', 'hello'],
     ['an unknown message', { type: 'subscribe' }],
   ])('nothing after %s', async (_name, message) => {
@@ -170,6 +175,17 @@ describe('who gets something', () => {
     client.send(message);
     expect(await client.closed).toBe(1008);
     expect(client.messages).toEqual([]);
+  });
+
+  // A page of another site can open a WebSocket, and the browser sends the cookie
+  it.each([
+    ['of another site', 'https://evil.example'],
+    ['that is hidden', 'null'],
+    ['that is missing', ''],
+  ])('refuses the handshake with an Origin %s', async (_name, origin) => {
+    const socket = socketTo(app, cookieOf('owner'), origin);
+    await new Promise((resolve) => { socket.onerror = resolve; });
+    expect(app.live.size()).toBe(0);
   });
 
   it.each(MEMBERS)('the %s gets the changes', async (name) => {
@@ -261,19 +277,16 @@ describe('the end of access', () => {
     expect(await client.closed).toBe(4003);
   });
 
-  it('checks the access again with a new token, in case an event was missed', async () => {
-    const client = await join('editor');
-    const staying = await join('viewer');
+  it('checks the access again with the sessions, in case an event was missed', async () => {
+    const target = await start({ limits: { ...LIMITS, sessionMs: 200 } });
+    const client = await join('editor', P1, target);
+    const staying = await join('viewer', P1, target);
     await admin.query('alter table public.project_members disable trigger project_members_live');
     try {
       await admin.query('delete from public.project_members where user_id = $1', [me('editor')]);
     } finally {
       await admin.query('alter table public.project_members enable trigger project_members_live');
     }
-    await pause();
-    expect(client.code).toBeNull();
-    staying.send({ type: 'token', token: tokenOf('viewer') });
-    client.send({ type: 'token', token: tokenOf('editor') });
     expect(await client.closed).toBe(4003);
     expect(staying.code).toBeNull();
   });
@@ -296,24 +309,30 @@ describe('the end of access', () => {
     expect(await Promise.all(all.map((c) => c.closed))).toEqual([4004, 4004, 4004, 4004]);
   });
 
-  it('closes when the token expires, unless a new one arrived', async () => {
-    // Accepted for one to two more seconds, by the leeway of the token check
-    const short = { exp: nowSeconds() - 28 };
-    const left = await join('owner', P1, app, short);
-    const renewed = await join('editor', P1, app, short);
-    renewed.send({ type: 'token', token: tokenOf('editor') });
-    expect(await left.closed).toBe(4001);
-    await pause(500);
-    expect(renewed.code).toBeNull();
+  it('closes at once when the server ends the sessions of the user', async () => {
+    const [editor, viewer] = [await join('editor'), await join('viewer')];
+    await app.login.revoke(me('editor'));
+    expect(await editor.closed).toBe(4001);
+    await pause();
+    expect(viewer.code).toBeNull();
+  });
+
+  it('keeps the connection of the session that stays', async () => {
+    const client = await join('editor');
+    await app.login.revoke(me('editor'), USERS.editor.session);
+    await pause();
+    expect(client.code).toBeNull();
   });
 
   it.each([
-    ['of another user', tokenOf('owner')],
-    ['that is forged', 'a.b.c'],
-  ])('closes on a new token %s', async (_name, token) => {
-    const client = await join('editor');
-    client.send({ type: 'token', token });
-    expect(await client.closed).toBe(4001);
+    ['expires', "update login.sessions set expires_at = now() - interval '1 second' where user_id = $1"],
+    ['is removed in the database', 'delete from login.sessions where user_id = $1'],
+  ])('closes when the session %s', async (_name, sql) => {
+    const target = await start({ limits: { ...LIMITS, sessionMs: 200 } });
+    const [editor, viewer] = [await join('editor', P1, target), await join('viewer', P1, target)];
+    await admin.query(sql, [me('editor')]);
+    expect(await editor.closed).toBe(4001);
+    expect(viewer.code).toBeNull();
   });
 });
 
@@ -341,9 +360,9 @@ describe('while something is being read', () => {
   };
 
   it('a deleted project is no news to a connection still being checked', async () => {
-    const client = await open();
+    const client = await open(app, cookieOf('stranger'));
     await locked('projects', async () => {
-      client.send({ type: 'auth', token: tokenOf('stranger'), projectId: P1 });
+      client.send({ type: 'auth', projectId: P1 });
       await waitingForLock();
       await notify({ t: 'projects', o: 'DELETE', p: P1, i: P1 });
       expect(await client.closed).toBe(4003);
@@ -387,7 +406,7 @@ describe('presence', () => {
   it('lists every user once, with the name and picture of the database', async () => {
     await admin.query('update public.profiles set avatar_url = $1 where id = $2', ['/avatars/v1/a/b.png', me('owner')]);
     const first = await open();
-    first.send({ type: 'auth', token: tokenOf('owner'), projectId: P1, displayName: 'Somebody else', userId: me('admin') });
+    first.send({ type: 'auth', projectId: P1, displayName: 'Somebody else', userId: me('admin') });
     const second = await join('owner');
     const editor = await join('editor');
     await until(() => expect(first.users()).toEqual(['editor', 'owner']));
@@ -502,7 +521,7 @@ describe('the database going away', () => {
 describe('limits', () => {
   const limited = (limits) => start({ limits: { ...LIMITS, ...limits } });
 
-  it('close a connection that sends no token in time', async () => {
+  it('close a connection that names no project in time', async () => {
     const target = await limited({ authMs: 100 });
     const client = await open(target);
     expect(await client.closed).toBe(4008);
@@ -531,7 +550,7 @@ describe('limits', () => {
     await join('owner', P1, target);
     await join('owner', P1, target);
     const third = await open(target);
-    third.send({ type: 'auth', token: tokenOf('owner'), projectId: P1 });
+    third.send({ type: 'auth', projectId: P1 });
     expect(await third.closed).toBe(1013);
     await join('editor', P1, target);
   });
@@ -558,7 +577,7 @@ describe('limits', () => {
   it('refuse the handshake when signed-in connections fill the server', async () => {
     const target = await limited({ connections: 1 });
     await join('owner', P1, target);
-    const socket = new WebSocket(`ws://127.0.0.1:${target.port}/api/v1/live`);
+    const socket = socketTo(target, cookieOf('editor'));
     await new Promise((resolve) => { socket.onerror = resolve; });
   });
 
@@ -567,9 +586,10 @@ describe('limits', () => {
     const socket = connect(target.port, '127.0.0.1');
     socket.on('error', () => {});
     socket.write('GET /api/v1/live HTTP/1.1\r\nHost: x\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n'
+      + `Origin: http://x\r\nCookie: ${cookieOf('owner')}\r\n`
       + 'Sec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n');
     await once(socket, 'data');
-    const text = Buffer.from(JSON.stringify({ type: 'auth', token: tokenOf('owner'), projectId: P1 }));
+    const text = Buffer.from(JSON.stringify({ type: 'auth', projectId: P1 }));
     // One masked text frame, the mask of zeros
     socket.write(Buffer.concat([Buffer.from([0x81, 0x80 | 126, text.length >> 8, text.length & 255, 0, 0, 0, 0]), text]));
     await once(socket, 'data');

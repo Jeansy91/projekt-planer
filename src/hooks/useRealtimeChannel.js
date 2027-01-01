@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { createLiveConnection, liveUrl } from '../data/liveConnection';
-import { supabase, supabaseUrl } from '../data/supabase';
+import { isSupabaseConfigured } from '../data/supabase';
+import { refreshSession } from '../data/authClient';
 import { fromDbTaskChange, fromDbTeam, fromDbLane } from '../data/supabaseMappers';
 
 // The changes of others and the active users of one project, over the live
@@ -9,15 +10,6 @@ import { fromDbTaskChange, fromDbTeam, fromDbLane } from '../data/supabaseMapper
 // via callbacks.
 //
 // See docs/glossary.md → "Realtime channel".
-
-const getToken = async () => {
-  let { data, error } = await supabase.auth.getSession();
-  if (error) {
-    console.warn('[RealtimeChannel] Session refresh failed, forcing refresh:', error.message);
-    ({ data } = await supabase.auth.refreshSession());
-  }
-  return data?.session?.access_token ?? null;
-};
 
 export const useRealtimeChannel = ({
   projectId,
@@ -74,14 +66,13 @@ export const useRealtimeChannel = ({
   }, [buildSelfPresence]);
 
   useEffect(() => {
-    if (!supabase || !userId || !projectId) return;
+    if (!isSupabaseConfigured || !userId || !projectId) return;
     // Whether changes may have passed while there was no connection
     let missed = false;
     const connection = createLiveConnection({
-      url: liveUrl(supabaseUrl),
+      url: liveUrl(window.location.origin),
       projectId,
-      getToken,
-      refreshToken: () => supabase.auth.refreshSession(),
+      checkSession: refreshSession,
       onReady: () => {
         setActiveUsers(withSelf);
         if (missed) onReconnectRef.current?.();
@@ -106,11 +97,7 @@ export const useRealtimeChannel = ({
       },
     });
     connectionRef.current = connection;
-    const { data: auth } = supabase.auth.onAuthStateChange((_event, session) => {
-      connection.sendToken(session?.access_token);
-    });
     return () => {
-      auth.subscription.unsubscribe();
       connection.close();
       connectionRef.current = null;
       setActiveUsers([]);
@@ -125,7 +112,7 @@ export const useRealtimeChannel = ({
   // Back again: a full Resync, or a new connection first. Window focus, a tab
   // that becomes visible and the network coming back.
   useEffect(() => {
-    if (!supabase || !userId || !projectId) return;
+    if (!isSupabaseConfigured || !userId || !projectId) return;
     const resume = (trigger) => {
       const connection = connectionRef.current;
       if (!connection) return;

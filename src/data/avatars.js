@@ -1,15 +1,11 @@
-import { supabase, supabaseUrl } from './supabase';
+import { refreshSession } from './authClient';
 
 export const MAX_AVATAR_BYTES = 10 * 1024 * 1024;
 
 const request = async (method, body) => {
-  const { data: { session } } = await supabase.auth.getSession();
   try {
-    const response = await fetch(`${supabaseUrl.replace(/\/+$/, '')}/avatars/v1/`, {
-      method,
-      headers: session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : {},
-      body,
-    });
+    const response = await fetch('/avatars/v1/', { method, body });
+    if (response.status === 401) refreshSession();
     const data = await response.json().catch(() => ({}));
     if (response.ok) return { error: null, url: data.url };
     // A proxy in front can refuse a large file with an answer of its own

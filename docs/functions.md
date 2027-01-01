@@ -2,30 +2,29 @@
 
 The operations the client cannot do with its own rights, served by `server/functions/` under `/functions/v1/` in the self-hosted stack.
 
-All functions accept `POST` and the `OPTIONS` preflight for CORS and answer with JSON. They check the Bearer token with Auth themselves. Request bodies are limited to 100 kB.
+All functions accept `POST` and answer with JSON. They need the session cookie and an `Origin` of the app, see [Data API](api.md#access). Request bodies are limited to 100 kB.
 
 | Status | Meaning |
 |---|---|
 | 404 | Unknown function |
-| 405 | Method other than `POST` and `OPTIONS` |
+| 401 | No session |
+| 403 | Request from another origin |
+| 405 | Method other than `POST` |
 | 413 | Body over 100 kB |
 | 500 | `Internal error`; the details are in the app log |
 
 ## Shared checks
 
-`reauthenticate` runs before `change-email`, `change-password` and `delete-account` write anything, in this order: session, AAL2, password. It answers 401 `Unauthorized`, the result of `checkAal`, or 403 `invalid_password`.
+`reauthenticate` runs before `change-email`, `change-password`, `delete-account` and switching 2FA off. It asks for the password again, with a limit of its own (429 `rate_limited`), and answers 403 `invalid_password`. A session of an account with 2FA exists only after the code, so no code is asked again.
 
-`checkAal` demands AAL2 from users with a verified factor: 403 `MFA verification required`, 401 `Invalid token`, and 503 `MFA check failed` if the factors cannot be read.
-
-Users, passwords and factors are handled by Auth (GoTrue), which the server calls at `AUTH_UPSTREAM`. Projects, members and profiles are read from the database, avatars are files of the server.
+Accounts, passwords and factors are those of the [login](api.md#login) in the schema `login`.
 
 ## change-email
 
 | Property      | Value                                        |
 |---------------|----------------------------------------------|
 | Endpoint      | `POST /functions/v1/change-email`            |
-| Auth required | Yes — Bearer token in `Authorization` header |
-| AAL2 check    | Yes — for MFA users                          |
+| Auth required | Session and password                         |
 
 ### Request Body
 
@@ -36,25 +35,23 @@ Users, passwords and factors are handled by Auth (GoTrue), which the server call
 
 ### Flow
 
-1.  Validate Bearer token → get user ID
-2.  Check AAL2 (via `checkAal`)
-3.  Verify current password via signInWithPassword
-4.  Update email via the admin API of Auth
-5.  Sync email in `profiles` table
+1.  `reauthenticate`
+2.  Change the address of account and profile in one statement, and delete open mail links
+3.  End the other sessions
 
 ### Response
 
     { "success": true }
     { "error": "invalid_password" }  // 403
     { "error": "Unauthorized" }      // 401
+    { "error": "A user with this email address has already been registered" }  // 422
 
 ## change-password
 
 | Property      | Value                                |
 |---------------|--------------------------------------|
 | Endpoint      | `POST /functions/v1/change-password` |
-| Auth required | Yes                                  |
-| AAL2 check    | Yes — for MFA users                  |
+| Auth required | Session and password                 |
 
 ### Request Body
 
@@ -64,20 +61,20 @@ Users, passwords and factors are handled by Auth (GoTrue), which the server call
       "verifyOnly": false  // optional: only verify, do not change
     }
 
+A new password ends the other sessions. It needs 6 to 128 characters.
+
 ## delete-account
 
 | Property      | Value                               |
 |---------------|-------------------------------------|
 | Endpoint      | `POST /functions/v1/delete-account` |
-| Auth required | Yes                                 |
-| AAL2 check    | Yes — for MFA users                 |
+| Auth required | Session and password                |
 
 ### Flow
 
-1.  Validate Bearer token
-2.  Check AAL2
-3.  Delete auth user via Admin API (cascades to profiles, owned projects, memberships)
-4.  Delete the folder of the profile picture; a failure is only logged
+1.  `reauthenticate`
+2.  Delete the account (cascades to profiles, owned projects, memberships)
+3.  Delete the folder of the profile picture; a failure is only logged
 
 ### Response
 
@@ -88,26 +85,27 @@ Users, passwords and factors are handled by Auth (GoTrue), which the server call
 | Property      | Value                           |
 |---------------|---------------------------------|
 | Endpoint      | `POST /functions/v1/enroll-mfa` |
-| Auth required | Yes                             |
-| AAL2 check    | No (enrollment works at AAL1)   |
+| Auth required | Session; `unenroll` also the password |
 
 Supports four actions: `enroll`, `verify`, `unenroll`, `list`.
 
     // enroll response
     { "factorId": "uuid", "qr": "data:image/svg+xml;base64,...", "secret": "BASE32" }
 
+    // verify: { "factorId": "uuid", "code": "123456" } switches 2FA on and ends the other sessions
+    // unenroll: { "factorId": "uuid", "password": "..." }
+
     // list response
     { "factors": [ { "id": "uuid", "factor_type": "totp", "status": "verified" } ] }
 
-The function calls Auth with the service role key as `apikey` and the token of the user.
+The secret is returned by `enroll` only.
 
 ## invite-user
 
 | Property            | Value                            |
 |---------------------|----------------------------------|
 | Endpoint            | `POST /functions/v1/invite-user` |
-| Auth required       | Yes                              |
-| AAL2 check          | No                               |
+| Auth required       | Session                          |
 | External dependency | SMTP server (nodemailer)         |
 
 ### Request Body
@@ -134,7 +132,7 @@ Not a function, but the other route of the server that acts for a user. `profile
 | `DELETE /avatars/v1/` | Removes the picture of the signed-in user: `{ "success": true }` |
 | `GET /avatars/v1/<user id>/<id>.<ext>` | Public, cached for a year; every upload gets a new name |
 
-`POST` and `DELETE` need the Bearer token. Errors are `{ "error": ... }`: 401, 413 `file_too_large` (over 10 MB), 415 `unsupported_type` (not PNG, JPEG, GIF, WebP, AVIF or SVG by content), 503 `avatars_disabled` (no `AVATARS_DIR`).
+`POST` and `DELETE` need the session and an `Origin` of the app. Errors are `{ "error": ... }`: 401, 413 `file_too_large` (over 10 MB), 415 `unsupported_type` (not PNG, JPEG, GIF, WebP, AVIF or SVG by content), 503 `avatars_disabled` (no `AVATARS_DIR`).
 
 ## Push reminders
 
@@ -144,9 +142,9 @@ Once a day each subscribed device gets one Web Push notification about the tasks
 
 ### push-public-key
 
-`POST /functions/v1/push-public-key`, with the Bearer token of a signed-in user.
+`POST /functions/v1/push-public-key`, for a signed-in user.
 
-Returns `{ "publicKey": "<base64url P-256 point>" }`, the application server key for `pushManager.subscribe()`. The browser then stores its subscription with the RPC `save_push_subscription`, on every page load. The subscription belongs to that login: after sign-out or a password change it gets no reminders until it is saved again.
+Returns `{ "publicKey": "<base64url P-256 point>" }`, the application server key for `pushManager.subscribe()`. The browser then stores its subscription with the RPC `save_push_subscription`, on every page load. The subscription belongs to that login: after sign-out, a password change or 30 days without use it gets no reminders until it is saved again.
 
 ### Sending
 

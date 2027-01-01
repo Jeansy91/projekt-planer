@@ -20,10 +20,9 @@ vi.mock('./components/dialogs', () => Object.fromEntries(
     .map(name => [name, (props) => { dialogs[name] = props; return null; }])));
 
 const auth = {
-  user: { id: 'u' }, profile: { name: 'p' }, mfaRequired: true, passwordRecovery: true,
-  checkEmailExists: vi.fn(), signInWithPassword: vi.fn(), signUp: vi.fn(), signOut: vi.fn(),
-  resetPasswordForEmail: vi.fn(), updatePassword: vi.fn(), updateProfile: vi.fn(),
-  getMfaFactors: vi.fn(), verifyMfa: vi.fn(), retryMfaCheck: vi.fn(),
+  user: { id: 'u' }, profile: { name: 'p' },
+  signInWithPassword: vi.fn(), verifyCode: vi.fn(), signUp: vi.fn(), signOut: vi.fn(),
+  resetPasswordForEmail: vi.fn(), updateProfile: vi.fn(),
 };
 const sbProject = Object.fromEntries(
   ['getProfileById', 'getMembers', 'inviteMember', 'removeMember', 'updateMemberRole', 'transferOwnership',
@@ -84,11 +83,9 @@ describe('App project dialogs', () => {
       history: store.history, storageType: null, onRestoreTo: store.restoreToEntry, canRestoreTo: store.canRestoreEntry,
     });
     expect(dialogs.AuthModal).toMatchObject({
-      user: auth.user, profile: auth.profile, mfaRequired: true, passwordRecovery: true,
-      onCheckEmail: auth.checkEmailExists, onSignIn: auth.signInWithPassword, onSignUp: auth.signUp,
-      onResetPassword: auth.resetPasswordForEmail, onUpdatePassword: auth.updatePassword,
-      onUpdateProfile: auth.updateProfile, onGetMfaFactors: auth.getMfaFactors, onVerifyMfa: auth.verifyMfa,
-      onRetryMfaCheck: undefined,
+      user: auth.user, profile: auth.profile,
+      onSignIn: auth.signInWithPassword, onVerifyCode: auth.verifyCode, onSignUp: auth.signUp,
+      onResetPassword: auth.resetPasswordForEmail, onUpdateProfile: auth.updateProfile,
     });
     expect(dialogs.ShareProjectModal).toMatchObject({
       projectId: 'local1', ownerId: null, currentUserId: 'u',
@@ -98,12 +95,6 @@ describe('App project dialogs', () => {
       onGetPendingInvites: sbProject.getPendingInvites, onRemovePendingInvite: sbProject.removePendingInvite,
       onUpdatePendingInviteRole: sbProject.updatePendingInviteRole, onResendInvite: sbProject.resendInvite,
     });
-  });
-
-  it('should_offer_to_retry_a_failed_mfa_check', () => {
-    renderApp({ mfaCheckFailed: true });
-
-    expect(dialogs.AuthModal.onRetryMfaCheck).toBe(auth.retryMfaCheck);
   });
 
   it('should_sign_out_from_the_account_dialog', async () => {

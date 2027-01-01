@@ -1,6 +1,6 @@
--- What the database needs before Auth and the app start: their roles and the
--- schema of Auth. Auth creates its tables itself, the app applies
--- supabase/migrations/. Runs once, on an empty data directory, as the superuser
+-- What the database needs before the app starts: its roles and what the
+-- migrations expect in the schema auth. The app applies database/migrations/.
+-- Runs once, on an empty data directory, as the superuser
 -- db_admin (see docker-compose.self-hosted.yml). scripts/test-db.sh uses the
 -- same file, so it has to work in a cluster that already has the roles.
 
@@ -19,10 +19,8 @@ select 'create role authenticated nologin' where to_regrole('authenticated') is 
 select 'create role service_role nologin bypassrls' where to_regrole('service_role') is null \gexec
 -- The app's login for requests: no rights of its own
 select 'create role authenticator login noinherit' where to_regrole('authenticator') is null \gexec
--- Auth owns its schema
-select 'create role supabase_auth_admin login noinherit' where to_regrole('supabase_auth_admin') is null \gexec
 -- Migrations, account functions, reminders and backups. Not a superuser.
--- bypassrls, because the tables of Auth have row level security without policies
+-- bypassrls, because the account functions and reminders work across users
 select 'create role postgres login bypassrls' where to_regrole('postgres') is null \gexec
 
 -- Not service_role: the app never takes it for a request
@@ -36,28 +34,61 @@ alter role anon set statement_timeout = '3s';
 alter role authenticated set statement_timeout = '8s';
 alter role authenticator set statement_timeout = '8s';
 alter role authenticator set lock_timeout = '8s';
-alter role supabase_auth_admin set search_path = 'auth';
-alter role supabase_auth_admin set idle_in_transaction_session_timeout = 60000;
-alter role supabase_auth_admin set log_statement = 'none';
 
 select format('alter role %I password %L', role, :'pgpass')
-from unnest(array['postgres', 'authenticator', 'supabase_auth_admin']) as role \gexec
+from unnest(array['postgres', 'authenticator']) as role \gexec
 
 select format('alter database %I owner to postgres', current_database()) \gexec
 
 create schema auth;
 grant usage on schema auth to anon, authenticated, service_role, postgres;
-grant usage, create on schema auth to supabase_auth_admin;
--- Auth keeps its applied migrations here and creates the table only if it is
--- missing. Created first, so that nobody else can change it
-create table auth.schema_migrations (version varchar(14) not null);
-create unique index schema_migrations_version_idx on auth.schema_migrations (version);
-alter table auth.schema_migrations owner to supabase_auth_admin;
-grant select on auth.schema_migrations to postgres;
--- The migrations reference auth.users and create a trigger on it
-alter default privileges for role supabase_auth_admin in schema auth grant all on tables to postgres;
-alter default privileges for role supabase_auth_admin in schema auth grant all on sequences to postgres;
-alter default privileges for role supabase_auth_admin in schema auth grant all on functions to postgres;
+-- Releases before this one had GoTrue, which kept the accounts here. The
+-- migrations of that time refer to these tables, and the accounts are taken over
+-- from them once (server/auth/convert.js). Here they stay empty
+create table auth.users (
+  id uuid primary key default gen_random_uuid(),
+  email text,
+  encrypted_password text,
+  email_confirmed_at timestamptz,
+  raw_user_meta_data jsonb default '{}'::jsonb,
+  banned_until timestamptz,
+  deleted_at timestamptz,
+  last_sign_in_at timestamptz,
+  created_at timestamptz default now(),
+  updated_at timestamptz default now()
+);
+create table auth.sessions (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users on delete cascade,
+  not_after timestamptz
+);
+create table auth.mfa_factors (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid references auth.users on delete cascade,
+  factor_type text,
+  status text,
+  secret text,
+  last_challenged_at timestamptz,
+  updated_at timestamptz default now()
+);
+grant all on all tables in schema auth to postgres;
+
+-- What the row level security policies read of a request, as GoTrue defined it
+create function auth.jwt() returns jsonb language sql stable as $$
+  select coalesce(
+    nullif(current_setting('request.jwt.claim', true), ''),
+    nullif(current_setting('request.jwt.claims', true), ''))::jsonb
+$$;
+create function auth.uid() returns uuid language sql stable as $$
+  select coalesce(
+    nullif(current_setting('request.jwt.claim.sub', true), ''),
+    (nullif(current_setting('request.jwt.claims', true), '')::jsonb ->> 'sub'))::uuid
+$$;
+create function auth.role() returns text language sql stable as $$
+  select coalesce(
+    nullif(current_setting('request.jwt.claim.role', true), ''),
+    (nullif(current_setting('request.jwt.claims', true), '')::jsonb ->> 'role'))::text
+$$;
 
 grant usage on schema public to anon, authenticated, service_role, postgres;
 -- The migrations rely on these: row level security decides which rows

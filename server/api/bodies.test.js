@@ -1,16 +1,11 @@
-import { createHmac } from 'node:crypto';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { LIMITS } from './bodies.js';
 import { createDataApi } from './index.js';
 
-const SECRET = 'a-secret-of-the-tests-that-is-long-enough';
-const part = (value) => Buffer.from(JSON.stringify(value)).toString('base64url');
 const uuid = (user) => `00000000-0000-4000-8000-00000000000${user}`;
-const token = (user) => {
-  const sub = uuid(user);
-  const signed = `${part({ alg: 'HS256', typ: 'JWT' })}.${part({ sub, role: 'authenticated', exp: Math.floor(Date.now() / 1000) + 600 })}`;
-  return `${signed}.${createHmac('sha256', SECRET).update(signed).digest('base64url')}`;
-};
+// The cookie names the user of the session
+const login = { sessionOf: async (cookie) => ({ claims: { sub: uuid(cookie.slice('session='.length)), role: 'authenticated' } }) };
+const origins = { allows: () => true };
 
 const limits = {
   ...LIMITS, largeBytes: 1000, largeReadMs: 100, writeBytes: 300, writeReadMs: 100,
@@ -25,9 +20,9 @@ const held = () => {
 };
 
 const apiOn = (database) => {
-  const api = createDataApi({ database, jwtSecret: SECRET, limits });
+  const api = createDataApi({ database, login, origins, limits });
   const send = (method, path, user, body, headers) => api.request(`/api/v1${path}`, {
-    method, body, duplex: 'half', headers: { authorization: `Bearer ${token(user)}`, ...headers },
+    method, body, duplex: 'half', headers: { cookie: `session=${user}`, ...headers },
   });
   return {
     send,
@@ -177,7 +172,7 @@ describe('the status check', () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.spyOn(console, 'error').mockImplementation(() => {});
     const database = { run: vi.fn(async () => []) };
-    const api = createDataApi({ database, jwtSecret: SECRET });
+    const api = createDataApi({ database, login, origins });
     const ask = () => api.request('/api/v1/status');
     const statuses = async () => [...new Set((await Promise.all(Array.from({ length: 50 }, ask))).map((r) => r.status))];
 

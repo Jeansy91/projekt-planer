@@ -2,9 +2,9 @@
 \set ON_ERROR_STOP on
 begin;
 
-insert into auth.users (id, email, email_confirmed_at) values
-  ('00000000-0000-0000-0000-0000000000a1', 'owner@p.test', now()),
-  ('00000000-0000-0000-0000-0000000000a2', 'other@p.test', now());
+insert into login.users (id, email, email_verified) values
+  ('00000000-0000-0000-0000-0000000000a1', 'owner@p.test', true),
+  ('00000000-0000-0000-0000-0000000000a2', 'other@p.test', true);
 
 create function pg_temp.login(p_sub text) returns void language plpgsql as $$
 begin

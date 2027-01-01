@@ -1,6 +1,6 @@
 # Deployment
 
-Every release publishes a Docker image to `ghcr.io/jeansy91/projekt-planer`. The image serves the app with its own small Node server. In the self-hosted stack it also applies the migrations, handles accounts and invitations, stores the profile pictures and sends the push reminders.
+Every release publishes a Docker image to `ghcr.io/jeansy91/projekt-planer`. The image serves the app with its own small Node server. In the self-hosted stack it also applies the migrations, handles the login, accounts and invitations, stores the profile pictures and sends the push reminders.
 
 ## Image
 
@@ -8,7 +8,7 @@ The `Dockerfile` has three stages:
 
 1. **Build** (`node` alpine image): `yarn install --immutable` and `yarn build`.
 2. **Server dependencies**: `yarn workspaces focus --production` installs only the packages of `server/`.
-3. **Runtime** (`node` alpine image): the built app, `server/` with its packages, the migrations, the email templates (served under `/email-templates/` for Auth), `psql` and `curl`. `docker/entrypoint.sh` is the entrypoint.
+3. **Runtime** (`node` alpine image): the built app, `server/` with its packages, the migrations, `psql` and `curl`. `docker/entrypoint.sh` is the entrypoint.
 
 Build it yourself with:
 
@@ -24,7 +24,7 @@ With local projects only:
 docker run -d -p 8080:80 ghcr.io/jeansy91/projekt-planer:latest
 ```
 
-Accounts, sharing and live updates need the [self-hosted stack](#self-hosted-supabase). Pin a version instead of `latest` (for example `ghcr.io/jeansy91/projekt-planer:<version>`); all versions are listed under [Releases](https://github.com/Jeansy91/projekt-planer/releases).
+Accounts, sharing and live updates need the [self-hosted stack](#self-hosted). Pin a version instead of `latest` (for example `ghcr.io/jeansy91/projekt-planer:<version>`); all versions are listed under [Releases](https://github.com/Jeansy91/projekt-planer/releases).
 
 ## Docker Compose
 
@@ -40,17 +40,16 @@ docker compose up -d
 
 `PROJEKT_PLANER_VERSION` in `.env` pins the image tag (default `latest`), `PROJEKT_PLANER_PORT` sets the host port (default `8080`).
 
-### Self-hosted Supabase
+### Self-hosted
 
-`docker-compose.self-hosted.yml` runs Projekt-Planer with its own Supabase backend. It contains only the services the app uses:
+`docker-compose.self-hosted.yml` runs Projekt-Planer with its database, two containers:
 
 | Service | Image | Purpose |
 |---|---|---|
-| `app` | `ghcr.io/jeansy91/projekt-planer` | The app and its API on one URL and port, including the [data API](api.md) and the live updates; applies the migrations, runs the account functions, stores the profile pictures and sends the push reminders |
+| `app` | `ghcr.io/jeansy91/projekt-planer` | The app on one URL and port, with the login, the [data API](api.md) and the live updates; applies the migrations, runs the account functions, stores the profile pictures and sends the mails and push reminders |
 | `db` | `postgres` (official image) | Database |
-| `auth` | GoTrue | Sign-up, login, MFA, mails |
 
-On the first start, `docker/db/init.sql` creates the database roles and the schema of Auth ([Database](database.md#roles)). Docker Compose 2.24 or later is required.
+On the first start, `docker/db/init.sql` creates the database roles ([Database](database.md#roles)). Docker Compose 2.24 or later is required.
 
 #### 1. Configure
 
@@ -58,16 +57,16 @@ On the first start, `docker/db/init.sql` creates the database roles and the sche
 git clone https://github.com/Jeansy91/projekt-planer.git
 cd projekt-planer
 cp .env.self-hosted.example .env
-sh scripts/generate-supabase-secrets.sh
+sh scripts/generate-secrets.sh
 ```
 
-The script needs `openssl` (on Windows, run it in Git Bash) and writes a database password, the JWT secret and the anon and service role keys into `.env`. It refuses to overwrite existing secrets, because new ones lock you out of an existing database. The app refuses to start while the anon key, the service role key or the JWT secret is still the placeholder `change-me`, or while the secret is shorter than 32 characters.
+The script needs `openssl` (on Windows, run it in Git Bash) and writes a database password and `AUTH_SECRET` into `.env`. It keeps secrets that are there already. `AUTH_SECRET` protects the sessions and the secrets of 2FA: keep `.env` with your backups and never change it, or nobody with 2FA can sign in. The app refuses to start while the secret is the placeholder `change-me` or shorter than 32 characters.
 
 Then edit `.env`:
 
 | Variable | Value |
 |---|---|
-| `PROJEKT_PLANER_URL` | Public URL of the app and its API, without a trailing slash, for example `https://planner.example.com` |
+| `PROJEKT_PLANER_URL` | The address the app is opened at, exactly as the browser shows it, without a trailing slash, for example `https://planner.example.com`. See [The address of the app](#the-address-of-the-app) |
 | `SMTP_*` | Your mail server; sign-up confirmation, password reset and invitations need it |
 
 For a quick test on one machine, keep the default `http://localhost:8080`.
@@ -78,14 +77,15 @@ For a quick test on one machine, keep the default `http://localhost:8080`.
 docker compose -f docker-compose.self-hosted.yml up -d
 ```
 
-On the first start, Postgres initialises, Auth creates its schema, then the app applies the Projekt-Planer migrations. The app is available once `docker compose -f docker-compose.self-hosted.yml ps` shows all services as healthy.
+On the first start, Postgres initialises, then the app applies the migrations. The app is available once `docker compose -f docker-compose.self-hosted.yml ps` shows both services as healthy.
 
 #### 3. Reverse proxy and TLS
 
 In production the URL must be served over HTTPS. Put a reverse proxy (Caddy, Traefik, NGINX) in front of port `8080`, and bind the port to `127.0.0.1` if the proxy runs on the same host. The proxy must:
 
 - pass WebSocket upgrades on `/api/v1/live`, and keep such a connection open while it is idle for up to a minute
-- pass the `Host` header and set `X-Forwarded-Proto`
+- pass the `Host` header (if it cannot, only the address in `PROJEKT_PLANER_URL` works)
+- add the address of the client to `X-Forwarded-For`, see [The address of the client](#the-address-of-the-client)
 - allow request bodies of up to 50 MB
 
 Caddy does this with `reverse_proxy 127.0.0.1:8080`. NGINX needs:
@@ -96,18 +96,132 @@ location / {
     proxy_http_version 1.1;
     proxy_set_header Upgrade $http_upgrade;
     proxy_set_header Connection $connection_upgrade;
-    proxy_set_header Host $host;
+    proxy_set_header Host $http_host;
     proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-    proxy_set_header X-Forwarded-Proto $scheme;
     client_max_body_size 50m;
 }
 ```
 
 with `map $http_upgrade $connection_upgrade { default upgrade; '' close; }` in the `http` block.
 
+#### The address of the app
+
+The login uses cookies, so the server only accepts changes and live connections from its own address. That is `PROJEKT_PLANER_URL`, and also the name a request was sent to (the `Host` header), so that a second name or the LAN address of an `http` installation works. Anything else is refused with "This address is not the one the server is set up for".
+
+With an `https` address the cookies are `Secure`, and plain `http` is refused under every name: sign in over `https` only. With an `http` address the password and the session travel unencrypted.
+
+On plain `http` under another name than `localhost`, browsers lack functions that parts of the app need (creating projects, teams and tasks), so use `https` also in a local network. This was so in earlier releases as well.
+
+#### The address of the client
+
+Sign-in attempts and the like are limited per client address, for IPv6 per `/64` network. By default, `X-Forwarded-For` counts only from loopback and from the networks the app container is directly attached to, which in the compose stack includes the host. Any other client counts by its own address, whatever it claims.
+
+Measured with the compose stack on Linux (Docker 29, network `172.18.0.0/16`):
+
+| Request comes | The app sees | Its `X-Forwarded-For` |
+|---|---|---|
+| from the host to `127.0.0.1:8080`, as from a proxy there | the gateway of the network, `172.18.0.1` | counts |
+| from a proxy container in the same network | the address of that container | counts |
+| from another machine to the host's address in the LAN | the address of that machine | ignored |
+| from the host itself to its own LAN address | that address of the host | ignored |
+
+So a reverse proxy on the same host has to connect to `127.0.0.1:8080`. Set `TRUSTED_PROXIES` in `.env` if the default does not fit:
+
+| Your setup | `TRUSTED_PROXIES` |
+|---|---|
+| A proxy on the same host (to `127.0.0.1`) or a proxy container in the same network | leave empty |
+| A proxy on another machine, or on the same host through its LAN address | the address of the proxy |
+| Several proxies in a row | the addresses or ranges of all of them, separated by commas |
+| No proxy | leave empty, or `none` |
+
+The default trusts too much where Docker does not pass the address of the client on, so that every client appears as the gateway: rootless Docker, Docker Desktop, and IPv6 clients of a network without IPv6 (not measured). Clients could then send any address. Publish the port on `127.0.0.1` or IPv4 only, or set `TRUSTED_PROXIES`. The same holds with `network_mode: host`, where the whole LAN is an attached network.
+
+If a proxy is not trusted or sends no `X-Forwarded-For`, all users share its address and its limits. A limit lifts by itself after its window, at most a quarter of an hour, but until then it holds up everybody.
+
+#### Locked out
+
+Wrong passwords are limited per client address for one minute. After 10 wrong 2FA codes an account is locked for 15 minutes; only somebody who knows the password can cause that. Both end by themselves.
+
+If a password is forgotten and no mail arrives, or the authenticator is lost, an administrator of the server can help, inside the app container:
+
+```bash
+# A link to set a new password, valid once and for an hour
+docker compose -f docker-compose.self-hosted.yml exec app node /app/server/auth/admin.js reset-link you@example.com
+# Switch 2FA off and sign the account out everywhere
+docker compose -f docker-compose.self-hosted.yml exec app node /app/server/auth/admin.js remove-2fa you@example.com
+```
+
+An account whose address the login refuses (the log line of the upgrade above) gets another one. Password, 2FA and projects stay, every device of the account is signed out:
+
+```bash
+# <old> is the address, or the user id the log names
+docker compose -f docker-compose.self-hosted.yml exec app node /app/server/auth/admin.js change-address <old> new@example.com
+```
+
+Quote an address that your shell would read otherwise. The command refuses a new address that is in use or that the login would refuse too.
+
+The reset link of an account with 2FA asks for a code as well, so remove 2FA first if the authenticator is lost. The same by SQL, if the app does not start:
+
+```bash
+docker compose -f docker-compose.self-hosted.yml exec -T db psql -U postgres -c "with gone as (delete from login.two_factors where user_id = (select id from login.users where email = 'you@example.com')) update login.users set two_factor_enabled = false where email = 'you@example.com'"
+```
+
+#### Upgrade to the own login (without GoTrue)
+
+The app server now handles sign-up, sign-in, 2FA and mails itself, and the `auth` service (GoTrue) is gone. At its first start the app takes the accounts over: ids, addresses, passwords and 2FA. Projects and pictures are not touched.
+
+**What your users notice**
+
+- Everyone signs in once again, with the same password and the same authenticator.
+- A tab that stayed open across the update cannot save. Within about half a minute it says that changes were not saved. Copy what you entered since the update by hand, then reload.
+- Push reminders reach a device again once the app was opened and signed in on it.
+- A session ends after 30 days without use, also its reminders.
+- Changing the password and switching 2FA on sign out all other devices.
+- The sign-in form asks for address and password at once; registration is a button of its own.
+- A new account is confirmed with the link of the mail and the password chosen at sign-up.
+- Links in mails sent before the update do not work any more: ask for a new one. Invitation links keep working.
+
+**Steps**
+
+1. Back up the database and the pictures ([Updates and backups](#updates-and-backups)) and keep your `.env`.
+2. Take the new release (`git pull`) and set `PROJEKT_PLANER_VERSION` to it or newer if it pins a version. Image and compose file belong together: the new image does not start with the old file.
+3. In `.env`:
+   - Keep `JWT_SECRET`. It now protects the sessions and the 2FA secrets; never change it. It needs at least 32 characters.
+   - Set `PROJEKT_PLANER_URL` to the address your users open, see [The address of the app](#the-address-of-the-app).
+   - `ANON_KEY`, `SERVICE_ROLE_KEY`, `JWT_EXPIRY` and `SUPABASE_PUBLIC_URL` are not read any more. A separate host name for the API is gone: one address for everything.
+4. A reverse proxy needs no route to `/auth/v1` or `/rest/v1` any more, see [Reverse proxy and TLS](#3-reverse-proxy-and-tls).
+5. Start:
+
+```bash
+docker compose -f docker-compose.self-hosted.yml up -d --remove-orphans
+```
+
+   Coming from the `supabase/postgres` image (v4 to v7), run `sh scripts/move-database.sh` instead ([below](#upgrade-to-the-official-postgres-image)); it starts the stack as well.
+
+6. Check the log: `docker compose -f docker-compose.self-hosted.yml logs app` shows one line `[login] accounts taken over from GoTrue: … users, … passwords, … of … with 2FA`. The takeover is one transaction that compares what it wrote with the source. If it fails, nothing is changed, the app does not start and the log says why. Lines naming a user id are accounts that need attention: no usable address, or a 2FA secret that could not be read ([Locked out](#locked-out)).
+
+Accounts that never confirmed their address get the mail again when they try to sign in. GoTrue allowed addresses with characters such as `#`, `/`, `!` or `{`, with which the login refuses to sign in. Such accounts are taken over unchanged, and the log names each one: `user <id> has an address the login refuses and cannot sign in until it is changed`. Give them another address with `admin.js change-address` ([Locked out](#locked-out)).
+
+#### Going back
+
+The tables of GoTrue stay in the database, as the way back: the schema `auth` still holds the TOTP secrets of that time **in plain text** and the bcrypt password hashes, also for accounts that have changed their password since. The request roles cannot read them, but they are in every backup. A later release removes these tables; until then, protect your database and backups accordingly.
+
+To return to the previous release, if it already ran on the official Postgres image:
+
+```bash
+docker compose -f docker-compose.self-hosted.yml stop app
+docker compose -f docker-compose.self-hosted.yml exec -T db psql -X -U postgres -d postgres -v ON_ERROR_STOP=1 < scripts/back-to-gotrue.sql
+git checkout <previous tag> -- docker-compose.self-hosted.yml docker
+docker compose -f docker-compose.self-hosted.yml up -d --remove-orphans
+```
+
+Set `PROJEKT_PLANER_VERSION` to the previous release before the last command. What happened to accounts since the update is lost: new accounts cannot sign in, and passwords, addresses and 2FA are as before. Data of projects stays. Keep the old variables in `.env` until you are sure.
+
+If you came from the `supabase/postgres` image in the same step, use the way back of that move instead (below): it returns the state of the moment of the update.
+
 #### Upgrade to the official Postgres image
 
-The database now runs on the official `postgres` image (18) instead of `supabase/postgres` (17). The new one cannot use the old data directory, so the data has to be moved once, by dump and restore. `scripts/move-database.sh` does that. Accounts, passwords, two-factor setups, sessions, invitations, projects and pictures stay; nobody has to sign in again.
+The database now runs on the official `postgres` image (18) instead of `supabase/postgres` (17). The new one cannot use the old data directory, so the data has to be moved once, by dump and restore. `scripts/move-database.sh` does that. Accounts, passwords, two-factor setups, invitations, projects and pictures stay. Users sign in once again, see [Upgrade to the own login](#upgrade-to-the-own-login-without-gotrue), whose steps for `.env` apply as well.
 
 **Do not just run `up -d` with the new compose file.** The database then refuses to start and names the script, so that you never get an empty app. This section also applies when you come directly from v4 or v5; the steps of the sections below that change `.env` or your reverse proxy still apply, their `up -d` is replaced by the script.
 
@@ -151,7 +265,7 @@ rmdir .move-database.lock
 
 **Things of your own.** Only what Projekt-Planer uses is moved. The script lists these and stops: tables in other schemas, or of a role of your own in the schemas of the former image, database roles, secrets in the vault, scheduled jobs, storage buckets, large objects and settings of roles or databases. Save what you need, then run it with `MIGRATE_LEAVE_BEHIND=1`. It cannot tell your work from that of the former image in every case, so check these yourself: anything created as a `supabase_*` role (for example in a Studio), functions, views and types outside `auth` and `public`, changed rights or passwords of existing roles, and files you edited in the volume `db-config`. None of them is carried over.
 
-**Way back.** The old volume `db-data` is only read, so the previous release still works with the data as of the move; changes made afterwards are not in it. Take the previous compose file and `docker/` folder, and set `PROJEKT_PLANER_VERSION` to the previous release:
+**Way back.** This is the way back of the move. The old volume `db-data` is only read, so the previous release still works with the data as of the move; changes made afterwards are not in it. Take the previous compose file and `docker/` folder, and set `PROJEKT_PLANER_VERSION` to the previous release:
 
 ```bash
 git checkout <previous tag> -- docker-compose.self-hosted.yml docker
@@ -249,18 +363,18 @@ The new compose file passes the mail settings to the app. With the old file a v5
 
 #### Upgrade from a setup with the Kong gateway
 
-Setups from before 4.9 also have to do this, also when they skip v5.0. The app container serves the Supabase API itself, and the `gateway` service is gone. Before step 4 of the upgrade from v4, remove `SUPABASE_API_PORT` from `.env` and choose one of the two URL setups:
+Setups from before 4.9 also have to do this, also when they skip v5.0. The app container serves the Supabase API itself, and the `gateway` service is gone. Before step 4 of the upgrade from v4, remove `SUPABASE_API_PORT` from `.env`:
 
-- **One URL:** remove `SUPABASE_PUBLIC_URL` from `.env` and the API host from your reverse proxy. Profile pictures are taken over whatever host they were uploaded under.
-- **Keep the API host name:** leave `SUPABASE_PUBLIC_URL` in `.env` and point the API host name at the app port. If the browser reaches the API directly on port `8000`, without a reverse proxy, add `"8000:80"` to the `ports` of `app`.
+- Remove `SUPABASE_PUBLIC_URL` from `.env` and the API host from your reverse proxy. Profile pictures are taken over whatever host they were uploaded under.
+- A separate API host name is not possible any more, see [Upgrade to the own login](#upgrade-to-the-own-login-without-gotrue).
 
 Either way, links in mails sent before the upgrade use the old address. Requests that only Kong served, such as the S3 protocol of Storage or the OAuth and SSO endpoints of Auth, are no longer available.
 
 #### Updates and backups
 
 - Update the app: `docker compose -f docker-compose.self-hosted.yml pull app && docker compose -f docker-compose.self-hosted.yml up -d`. New migrations run on start.
-- Dependabot proposes updates of the Postgres and Auth images. They are never merged automatically. A new major version of Postgres needs the data to be moved again and will come with its own instructions.
-- Data lives in the volume `postgres-data` and in the folder of the profile pictures (volume `avatars`, or `AVATARS_DIR`). Back up both, and keep a copy of `.env`:
+- Dependabot proposes updates of the Postgres image. They are never merged automatically. A new major version of Postgres needs the data to be moved again and will come with its own instructions.
+- Data lives in the volume `postgres-data` and in the folder of the profile pictures (volume `avatars`, or `AVATARS_DIR`). Back up both, and keep a copy of `.env`: without its `AUTH_SECRET` (or `JWT_SECRET`) the 2FA secrets of a backup cannot be read.
 
 ```bash
 docker compose -f docker-compose.self-hosted.yml exec -T db pg_dump -U db_admin -Fc postgres > backup.dump
@@ -270,7 +384,7 @@ docker compose -f docker-compose.self-hosted.yml exec -T app tar -C /avatars -cf
 - Restore the database. The backup goes into a new database first, which takes the place of the current one only if the whole backup could be read. On a new installation, start the database alone before this (`up -d --wait db`), which creates the roles. Keep the `&&`: each step only runs if the one before succeeded.
 
 ```bash
-docker compose -f docker-compose.self-hosted.yml stop app auth
+docker compose -f docker-compose.self-hosted.yml stop app
 docker compose -f docker-compose.self-hosted.yml exec -T db dropdb -U db_admin --if-exists restored &&
 docker compose -f docker-compose.self-hosted.yml exec -T db createdb -U db_admin -T template0 -O postgres restored &&
 docker compose -f docker-compose.self-hosted.yml exec -T db pg_restore -U db_admin --exit-on-error --single-transaction -d restored < backup.dump &&
@@ -321,6 +435,8 @@ There is nothing to set up: the server generates the VAPID keys on first use and
 - the app served over HTTPS (browsers allow push notifications only there, and on `localhost`)
 - outgoing HTTPS access from the app container to the push services: `fcm.googleapis.com`, `*.push.services.mozilla.com`, `*.push.apple.com`, `*.notify.windows.com`
 
+A device gets none once its session has ended: after sign-out, a change of the password, or 30 days without opening the app.
+
 Only data stored in the database can be pushed. A run that sent or failed something writes a `[reminders]` line with the counts to the container log.
 
 ## Server
@@ -328,17 +444,18 @@ Only data stored in the database can be pushed. A run that sent or failed someth
 `server/` is a small Node server:
 
 - serves the built app and answers every unknown path with `index.html`, so React Router handles routes such as `/project/<id>`
-- generates `/env-config.js` from `SUPABASE_PROJECT_URL` and `SUPABASE_PUBLISHABLE_KEY`
+- generates `/env-config.js`, which tells the app whether it has a backend
 - answers `/healthz` with `ok`
-- if both `*_UPSTREAM` variables are set, as in `docker-compose.self-hosted.yml`: forwards the Supabase API paths ([Security](security.md#self-hosted-api)), serves the [data API](api.md), answers the [account functions](functions.md), stores the [profile pictures](functions.md#profile-pictures) and sends the reminders
+- if `DATABASE_URL` is set, as in `docker-compose.self-hosted.yml`: serves the [login](api.md#login) and the [data API](api.md), answers the [account functions](functions.md), stores the [profile pictures](functions.md#profile-pictures) and sends the reminders
 
 It listens on port 80 only and runs as the user `node` once the port is bound. Terminate TLS in a reverse proxy in front of it (Traefik, Caddy, NGINX). It writes no access log.
 
 ## Production checklist
 
-- Secrets generated, `.env` not readable by others
+- Secrets generated, `.env` not readable by others and part of the backup
 - TLS terminated in a reverse proxy
-- `PROJEKT_PLANER_URL` is the public URL
+- `PROJEKT_PLANER_URL` is the address users open
+- The limits see the real client addresses ([The address of the client](#the-address-of-the-client))
 - SMTP tested with an invitation to an unregistered address
 - Database and profile pictures backed up
 - No `[reminders]` or `[server]` errors in the app log

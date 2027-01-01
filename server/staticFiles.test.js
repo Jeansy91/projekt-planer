@@ -20,8 +20,8 @@ beforeAll(async () => {
   writeFileSync(join(root, 'public', 'env-config.js'), 'window.__ENV = {};');
   server = createServer({
     webRoot: join(root, 'public'),
-    publicEnv: { SUPABASE_PROJECT_URL: 'https://api.example', SUPABASE_PUBLISHABLE_KEY: 'public"key' },
-    gateway: null,
+    publicEnv: { CLOUD: 'public"key' },
+    backend: null,
   });
   port = await listen(server);
 });
@@ -111,7 +111,7 @@ describe('static files', () => {
 
   it('generates env-config.js with the two public values only', async () => {
     const r = await send(port, '/env-config.js');
-    expect(r.body).toBe('window.__ENV = {"SUPABASE_PROJECT_URL":"https://api.example","SUPABASE_PUBLISHABLE_KEY":"public\\"key"};\n');
+    expect(r.body).toBe('window.__ENV = {"CLOUD":"public\\"key"};\n');
     expect(r.headers['cache-control']).toBe('no-store');
     expectSecurityHeaders(r);
   });

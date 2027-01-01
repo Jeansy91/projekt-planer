@@ -1,6 +1,6 @@
 # Projekt-Planer
 
-Projekt-Planer is an interactive project planner with a Gantt chart and a swimlane view. Projects are stored in the browser, in a local file or, for collaboration, on your own server with Supabase services. The interface is available in German and English.
+Projekt-Planer is an interactive project planner with a Gantt chart and a swimlane view. Projects are stored in the browser, in a local file or, for collaboration, on your own server. The interface is available in German and English.
 
 ## Features
 
@@ -42,7 +42,7 @@ Projekt-Planer is an interactive project planner with a Gantt chart and a swimla
 
 - **Frontend**: React, Vite, Tailwind CSS, BlockNote (rich-text notes), Lucide icons
 - **i18n**: react-i18next
-- **Backend (optional)**: a small Node server with an own data API, Supabase Auth, Postgres with Row Level Security and live updates, all self-hosted
+- **Backend (optional)**: a small Node server with its own login (on [Better Auth](https://www.better-auth.com/)), data API and live updates, and Postgres with Row Level Security, all self-hosted
 - **Serving**: the same Node server in a Docker image
 - **Tests**: Vitest, Playwright
 
@@ -70,19 +70,21 @@ curl -O https://raw.githubusercontent.com/Jeansy91/projekt-planer/main/docker-co
 docker compose up -d
 ```
 
-### Fully self-hosted, including Supabase
+### With accounts and sharing
 
-[`docker-compose.self-hosted.yml`](docker-compose.self-hosted.yml) runs Projekt-Planer together with Postgres and Supabase Auth, all behind one URL and port:
+[`docker-compose.self-hosted.yml`](docker-compose.self-hosted.yml) runs Projekt-Planer together with Postgres, two containers behind one URL and port:
 
 ```bash
 git clone https://github.com/Jeansy91/projekt-planer.git
 cd projekt-planer
 cp .env.self-hosted.example .env
-sh scripts/generate-supabase-secrets.sh
+sh scripts/generate-secrets.sh
 docker compose -f docker-compose.self-hosted.yml up -d
 ```
 
-Set the URL and your mail server in `.env` before the first start. Details, reverse proxy and backups: [Deployment](docs/deployment.md#self-hosted-supabase).
+Set the URL and your mail server in `.env` before the first start. Details, reverse proxy and backups: [Deployment](docs/deployment.md#self-hosted).
+
+Coming from a release with GoTrue? Read [Upgrade to the own login](docs/deployment.md#upgrade-to-the-own-login-without-gotrue) first.
 
 Upgrading a stack that still uses the `supabase/postgres` image needs one step to move the data: [Upgrade to the official Postgres image](docs/deployment.md#upgrade-to-the-official-postgres-image).
 
@@ -114,9 +116,9 @@ yarn test:e2e:cloud          # E2E tests for accounts and sharing, needs the sel
 
 ## Configuration
 
-All settings are read from environment variables. The self-hosted stack takes them from `.env`, see [`.env.self-hosted.example`](.env.self-hosted.example). The frontend values reach the browser through `env-config.js` at runtime, so one image works for every environment. All variables are described in [Configuration](docs/configuration.md).
+All settings are read from environment variables. The self-hosted stack takes them from `.env`, see [`.env.self-hosted.example`](.env.self-hosted.example). The image holds no settings of an environment, so one image works for every one. All variables are described in [Configuration](docs/configuration.md).
 
-Every `SUPABASE_*` variable that `yarn dev` or `yarn build` sees ends up in the browser bundle. See [SECURITY.md](SECURITY.md) for more.
+Every `VITE_*` variable that `yarn dev` or `yarn build` sees ends up in the browser bundle. See [SECURITY.md](SECURITY.md) for more.
 
 ## Documentation
 
@@ -169,13 +171,13 @@ See [SECURITY.md](SECURITY.md) for how to report a vulnerability.
 
 ```
 src/                    # React app: components, hooks, persistence, data, utils, locales
-supabase/
+database/
   migrations/           # Database schema and Row Level Security
-  email-templates/      # Auth emails
+  tests/                # SQL tests
 e2e/
   tests/                # E2E tests with local projects
   cloud/                # E2E tests against the self-hosted stack
-server/                 # App server: static files, account functions, reminders, forwarding to Supabase
+server/                 # App server: static files, login, data API, live updates, account functions, reminders
 docker/                 # Container entrypoint, database setup of the stack
 docs/                   # User guide, technical docs, ADRs
 public/                 # Static assets and screenshots

@@ -1,19 +1,18 @@
 import { Hono } from 'hono';
 import { routePath } from 'hono/route';
+import { LoginError } from '../auth/errors.js';
+import { requireOwnOrigin } from '../auth/request.js';
 import { logError } from '../log.js';
 import { SANDBOX_CSP, SECURITY_HEADERS } from '../responses.js';
-import { createHolds, LIMITS, readBody, unlimited } from './bodies.js';
+import { createHolds, LIMITS, readBody } from './bodies.js';
 import { ApiError, describeError } from './errors.js';
 import { projectRoutes } from './projects.js';
-import { checkObject } from './sql.js';
-import { createTokenVerifier } from './token.js';
 import { userRoutes } from './users.js';
 
 const HEADERS = {
   ...SECURITY_HEADERS,
   'content-security-policy': SANDBOX_CSP,
   'cache-control': 'no-store',
-  'access-control-allow-origin': '*',
 };
 
 const ANONYMOUS = { role: 'anon' };
@@ -33,9 +32,8 @@ const parse = (text) => {
 };
 
 /** The data API the app calls below /api/v1/. */
-export const createDataApi = ({ database, jwtSecret, limits = LIMITS }) => {
+export const createDataApi = ({ database, login, origins, limits = LIMITS }) => {
   const app = new Hono().basePath('/api/v1');
-  const verify = createTokenVerifier(jwtSecret);
   const holds = createHolds(limits);
   const log = (c) => (error) => logError(`[api] ${c.req.method} ${routePath(c)} ${error.code ?? ''}:`, error);
 
@@ -44,18 +42,13 @@ export const createDataApi = ({ database, jwtSecret, limits = LIMITS }) => {
     for (const [name, value] of Object.entries(HEADERS)) c.res.headers.set(name, value);
   });
 
-  const claimsOf = (c) => {
-    const header = c.req.header('authorization') ?? '';
-    if (!header.startsWith('Bearer ')) throw new ApiError(401, 'unauthorized', 'Not signed in');
-    try {
-      return verify(header.slice('Bearer '.length));
-    } catch (error) {
-      throw new ApiError(401, 'unauthorized', error.message);
-    }
-  };
+  app.use('*', requireOwnOrigin(origins));
+
   // Before the body is read: nobody without a session makes the server buffer one
   const signedIn = async (c, next) => {
-    c.set('claims', claimsOf(c));
+    const session = await login.sessionOf(c.req.header('cookie'));
+    if (!session) throw new ApiError(401, 'unauthorized', 'Not signed in');
+    c.set('claims', session.claims);
     await next();
   };
 
@@ -104,24 +97,12 @@ export const createDataApi = ({ database, jwtSecret, limits = LIMITS }) => {
     return checked;
   };
 
-  // For the availability check of the app, also before sign-in. A token that is
-  // sent has to be valid, as for any other request.
+  // For the availability check of the app, also before sign-in
   app.get('/status', async (c) => {
-    if (c.req.header('authorization')) claimsOf(c);
     const failure = await checkDatabase(c);
     if (!failure) return c.json({ ok: true });
     const { status, body } = describeError(failure);
     return c.json(body, status);
-  });
-  // Asked by the sign-in form, so there is no session yet
-  app.post('/email-exists', async (c) => {
-    const { text } = await readBody(c, {
-      maxBytes: limits.anonymousBytes, maxValues: limits.values, readMs: limits.anonymousReadMs, take: unlimited,
-    });
-    const { email } = checkObject(parse(text), ['email']);
-    const rows = await database.run({ claims: ANONYMOUS, readOnly: true },
-      (query) => query('select public.check_email_exists($1) as result', [email]));
-    return c.json(rows[0].result);
   });
 
   projectRoutes(route);
@@ -129,6 +110,7 @@ export const createDataApi = ({ database, jwtSecret, limits = LIMITS }) => {
 
   app.notFound((c) => c.json({ code: 'not_found', message: 'Not found' }, 404));
   app.onError((error, c) => {
+    if (error instanceof LoginError) return c.json({ code: error.code, message: error.message }, error.status);
     if (error instanceof ApiError) {
       // The rest of a body that was too slow is not waited for
       if (error.status === 408) c.header('connection', 'close');

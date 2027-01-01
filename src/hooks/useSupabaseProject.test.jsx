@@ -6,7 +6,7 @@ import { reconstructStateAt } from '../utils/historyCore';
 
 const { calls, results } = vi.hoisted(() => ({ calls: [], results: {} }));
 
-vi.mock('../data/supabase', () => ({ supabase: {}, isSupabaseConfigured: true }));
+vi.mock('../data/supabase', () => ({ isSupabaseConfigured: true }));
 
 // Stub transport: every read answers with the result configured for its table
 const TABLE_OF = {

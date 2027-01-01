@@ -146,18 +146,19 @@ const SecuritySection = ({
     if (mfaCode.length !== 6) return;
     const { error } = await onVerifyMfa(mfaEnrolling.factorId, mfaCode);
     if (error) {
-      setMfaError(error);
+      setMfaError(securityErrorMessage(error, t));
       return;
     }
     setMfaEnrolling(null);
     setMfaCode('');
     await loadMfaFactors();
-  }, [mfaCode, mfaEnrolling, onVerifyMfa, loadMfaFactors]);
+  }, [mfaCode, mfaEnrolling, onVerifyMfa, loadMfaFactors, t]);
 
   const handleUnenrollMfa = useCallback(async (factorId) => {
     setMfaError('');
-    if (await requirePassword(t('settings.security.disable2FA')) === null) return;
-    const { error } = await onUnenrollMfa(factorId);
+    const password = await requirePassword(t('settings.security.disable2FA'));
+    if (password === null) return;
+    const { error } = await onUnenrollMfa(factorId, password);
     if (error) {
       setMfaError(securityErrorMessage(error, t));
       return;

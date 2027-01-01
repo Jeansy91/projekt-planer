@@ -87,7 +87,15 @@ self.addEventListener('fetch', (event) => {
 
 export default defineConfig({
   plugins: [react(), tailwindcss(), offlineAppShell()],
-  envPrefix: ['VITE_', 'SUPABASE_'],
+  // The Cloud of a running app server, see docs/development.md
+  server: {
+    proxy: Object.fromEntries(['/api', '/avatars', '/functions'].map((path) => [path, {
+      target: process.env.PROJEKT_PLANER_SERVER || 'http://localhost:8080',
+      // The Host header stays that of the page, so that its Origin matches
+      changeOrigin: false,
+      ws: path === '/api',
+    }])),
+  },
   optimizeDeps: {
     include: ['@blocknote/core', '@blocknote/react', '@blocknote/mantine'],
   },
@@ -108,10 +116,6 @@ export default defineConfig({
             {
               name: 'editor-shiki',
               test: /node_modules[\\/]shiki[\\/]/,
-            },
-            {
-              name: 'cloud-supabase',
-              test: /node_modules[\\/]@supabase[\\/]supabase-js[\\/]/,
             },
             {
               name: 'react-vendor',

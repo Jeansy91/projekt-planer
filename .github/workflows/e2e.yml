@@ -4,7 +4,7 @@ name: E2E Tests
 #  - local: local projects only, against the Vite dev server
 #  - cloud: accounts, sharing and live updates, against the built image in
 #    docker-compose.self-hosted.yml and again through the Vite dev server, which
-#    calls the API from another origin. The branch rules of main require
+#    passes the API on to it. The branch rules of main require
 #    "e2e / cloud".
 # Runs on every push to main and, via build-image.yml, on every pull request.
 on:
@@ -102,7 +102,7 @@ jobs:
       - name: Configure the stack
         run: |
           cp .env.self-hosted.example .env
-          sh scripts/generate-supabase-secrets.sh
+          sh scripts/generate-secrets.sh
           sed -i \
             -e 's/^ENABLE_EMAIL_AUTOCONFIRM=.*/ENABLE_EMAIL_AUTOCONFIRM=true/' \
             -e 's/^PROJEKT_PLANER_VERSION=.*/PROJEKT_PLANER_VERSION=ci/' \
@@ -111,9 +111,7 @@ jobs:
           {
             echo "COMPOSE_FILE=docker-compose.self-hosted.yml:e2e/compose.db-port.yml"
             echo "BASE_URL=$(value PROJEKT_PLANER_URL)"
-            echo "SUPABASE_PROJECT_URL=$(value PROJEKT_PLANER_URL)"
-            echo "SUPABASE_PUBLISHABLE_KEY=$(value ANON_KEY)"
-            echo "SUPABASE_DB_URL=postgresql://postgres:$(value POSTGRES_PASSWORD)@127.0.0.1:54322/postgres"
+            echo "E2E_DB_URL=postgresql://postgres:$(value POSTGRES_PASSWORD)@127.0.0.1:54322/postgres"
           } >> "$GITHUB_ENV"
 
       - name: Start the stack
@@ -132,23 +130,23 @@ jobs:
           }
           login postgres
           if login db_admin; then echo "::error::db_admin can log in over the network"; exit 1; fi
-          # Tables of auth, and how many of them anon or authenticated can read
+          # Tables of the accounts, and how many of them anon or authenticated can read
           rights=$(docker compose exec -T db psql -X -At -U postgres -c "
-            select count(*) > 10, count(*) filter (where
+            select count(*) > 8, count(*) filter (where
                 has_table_privilege('anon', oid, 'select') or has_any_column_privilege('anon', oid, 'select')
                 or has_table_privilege('authenticated', oid, 'select') or has_any_column_privilege('authenticated', oid, 'select'))
-              from pg_class where relnamespace = 'auth'::regnamespace and relkind in ('r', 'p', 'v', 'm')")
-          test "$rights" = 't|0' || { echo "::error::auth tables readable by users: $rights"; exit 1; }
+              from pg_class where relnamespace in ('auth'::regnamespace, 'login'::regnamespace) and relkind in ('r', 'p', 'v', 'm')")
+          test "$rights" = 't|0' || { echo "::error::account tables readable by users: $rights"; exit 1; }
 
       - name: Run Playwright tests
         run: yarn test:e2e:cloud
         env:
           CI: true
 
-      # The workflow of yarn dev: app on another origin than the API
+      # The workflow of yarn dev: the dev server passes the API on to the stack
       - name: Start dev server
         run: |
-          yarn dev --host &> dev.log &
+          VITE_CLOUD=true yarn dev --host &> dev.log &
           npx wait-on tcp:5173 --timeout 90000 || (cat dev.log && exit 1)
 
       - name: Run Playwright tests through the dev server

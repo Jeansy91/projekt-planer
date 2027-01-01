@@ -12,7 +12,7 @@ vi.mock('react-i18next', () => {
   const i18n = { language: 'en', changeLanguage: () => {} };
   return { useTranslation: () => ({ t, i18n }), Trans: ({ i18nKey }) => i18nKey };
 });
-vi.mock('./data/supabase', () => ({ supabase: null, isSupabaseConfigured: true }));
+vi.mock('./data/supabase', () => ({ isSupabaseConfigured: true }));
 vi.mock('./data/myTasksCloud', () => ({ fetchCloudTasks: async () => ({ projects: [], items: [] }) }));
 vi.mock('./data/historyDB', () => ({
   loadHistory: async () => [], saveHistory: async () => {}, deleteHistory: async () => {},
@@ -30,7 +30,7 @@ vi.mock('./components/TaskGrid', () => ({ default: () => null }));
 vi.mock('./components/TaskDetailsPanel', () => ({ default: () => null }));
 vi.mock('./components/dialogs', () => Object.fromEntries(
   ['DeleteConfirmDialog', 'AddTeamModal', 'TeamDetailModal', 'TaskOverviewModal', 'InfoModal',
-    'HistoryModal', 'ExportDialog', 'IncludeHistoryDialog', 'AuthModal', 'ShareProjectModal', 'NewProjectDialog'].map(name => [name, () => null])));
+    'HistoryModal', 'ExportDialog', 'IncludeHistoryDialog', 'AuthModal', 'MailLinkDialog', 'ShareProjectModal', 'NewProjectDialog'].map(name => [name, () => null])));
 
 const Probe = () => {
   Object.assign(router, { navigate: useNavigate(), path: useLocation().pathname });

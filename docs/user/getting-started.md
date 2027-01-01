@@ -6,13 +6,22 @@ Get your first project up and running in a few steps. This guide explains storag
 
 ![Start page](../images/landing.png)
 
-Three storage modes: LocalStorage (browser cache), File System (JSON file), Cloud (Supabase)
+Three storage modes: LocalStorage (browser cache), File System (JSON file), Cloud (on a server)
 
 | Mode             | Storage location  | Login | Shareable       |
 |------------------|-------------------|-------|-----------------|
 | **LocalStorage** | Browser cache     | No    | No              |
 | **File System**  | Hard drive (JSON) | No    | Via file export |
-| **Cloud**        | Supabase          | Yes   | Yes             |
+| **Cloud**        | Server            | Yes   | Yes             |
+
+## Create an account
+
+Needed for cloud projects only.
+
+1.  Click **Sign In**, then **Create account**, and enter your address, a name and a password of at least 6 characters.
+2.  Open the link of the mail you receive within 24 hours, enter the same password and confirm. You are signed in.
+
+If the password is refused because you did not sign up yourself, or you have forgotten it, use **Forgot password?**: the link of that mail sets a new one.
 
 ## Create your first project
 

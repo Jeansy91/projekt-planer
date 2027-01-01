@@ -1,28 +1,30 @@
 import { logError } from '../log.js';
 import { reauthenticate } from './reauth.js';
 
-export const deleteAccount = async (c, services) => {
-  if (!c.req.header('authorization')) return c.json({ error: 'Missing authorization' }, 401);
+// The account and, where an earlier release had it, that of GoTrue: both hold
+// the address. Cascades to profiles, owned projects, memberships, pending invites
+export const deleteUser = (db, id) => db.query(
+  'with former as (delete from auth.users where id = $1) delete from login.users where id = $1', [id]);
 
+export const deleteAccount = async (c, services, session) => {
   let body;
   try {
     body = await c.req.json();
   } catch {
     return c.json({ error: 'Invalid JSON' }, 400);
   }
-  const password = body?.password;
-  if (typeof password !== 'string' || password.length === 0) return c.json({ error: 'password required' }, 400);
 
-  const { user, response } = await reauthenticate(c, password, services);
-  if (response) return response;
+  const refusal = await reauthenticate(c, body?.password, services, session);
+  if (refusal) return refusal;
 
-  // Delete the auth user — cascades to profiles, owned projects, memberships, pending invites
-  const deleteError = await services.auth.deleteUser(user.id);
-  if (deleteError) return c.json({ error: deleteError }, 500);
+  const { id } = session.user;
+  await deleteUser(services.db, id);
+  // The sessions are gone with the account, this also closes the live updates
+  await services.login.revoke(id);
 
   // Only now: a failed deletion must not leave the profile without its picture.
   // A failure here must not turn the deletion into an error
-  await services.avatars?.remove(user.id).catch((error) => logError('delete-account: removing the avatar failed:', error));
+  await services.avatars?.remove(id).catch((error) => logError('delete-account: removing the avatar failed:', error));
 
   return c.json({ success: true });
 };

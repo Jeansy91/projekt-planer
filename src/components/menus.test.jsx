@@ -185,8 +185,6 @@ describe.each([
   });
 
   it('should use the avatar picture with the name as alt text', async () => {
-    const base = 'https://sb.example.com';
-    vi.stubGlobal('__ENV', { SUPABASE_PROJECT_URL: base });
     await setup(page, { profile: { avatar_url: `/avatars/v1/11111111-1111-4111-8111-111111111111/22222222-2222-4222-8222-222222222222.png` } });
     expect(accountTrigger().querySelector('img').getAttribute('alt')).toBe(avatarName);
   });

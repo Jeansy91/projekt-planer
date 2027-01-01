@@ -21,14 +21,10 @@ export const inviteMember = async (projectId, email, role = 'editor') => {
   // Ghost users (from old inviteUserByEmail) have auth + profile entries
   // but never signed in. The RPC checks profiles, so ghosts must be
   // removed first to get the correct pending/immediate result.
-  const { data: prepData, error: prepError } = await invokeFunction('invite-user', { email, projectId });
+  const { errorCode } = await invokeFunction('invite-user', { email, projectId });
 
-  if (prepError) {
-    console.error('Edge function invite-user failed:', prepError);
-    return { success: false, error: 'email_failed' };
-  }
-  if (prepData?.error) {
-    console.error('Invite prep error:', prepData.error);
+  if (errorCode) {
+    console.error('Function invite-user failed:', errorCode);
     return { success: false, error: 'email_failed' };
   }
 
@@ -76,9 +72,8 @@ export const updatePendingInviteRole = async (inviteId, role) => {
 
 export const resendInvite = async (projectId, email) => {
   if (!isSupabaseConfigured) return { success: false };
-  const { data, error } = await invokeFunction('invite-user', { email, projectId });
-  if (error) return { success: false };
-  return { success: !data?.error };
+  const { errorCode } = await invokeFunction('invite-user', { email, projectId });
+  return { success: !errorCode };
 };
 
 export const getProfileById = async (userId) => {

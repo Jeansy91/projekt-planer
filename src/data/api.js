@@ -13,7 +13,6 @@ const call = (method, path, body) => (path === null
   : apiRequest(method, path, body));
 
 export const checkStatus = () => call('GET', '/status');
-export const emailExists = (email) => call('POST', '/email-exists', { email });
 
 export const getProjects = () => call('GET', '/projects');
 export const createProject = (title) => call('POST', '/projects', { title });

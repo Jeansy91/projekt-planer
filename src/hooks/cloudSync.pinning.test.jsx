@@ -18,7 +18,7 @@ vi.mock('./useRealtimeChannel', () => ({
 }));
 
 // Transport adapter: the requests of the data API over the fake database.
-vi.mock('../data/supabase', () => ({ supabase: {}, isSupabaseConfigured: true }));
+vi.mock('../data/supabase', () => ({ isSupabaseConfigured: true }));
 vi.mock('../data/apiRequest', () => {
   const answer = (data, error = null) => ({ data: error ? null : data, error });
   const read = (table, filters, pick = (rows) => rows) => {

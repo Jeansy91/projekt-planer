@@ -17,13 +17,11 @@ const ProjectDialogs = ({
       <IncludeHistoryDialog show={includeHistory.show} onClose={includeHistory.onClose} onConfirm={includeHistory.onConfirm} />
 
       <AuthModal show={account.show} onClose={account.onClose}
-        user={auth.user} profile={auth.profile} mfaRequired={auth.mfaRequired} passwordRecovery={auth.passwordRecovery}
-        onCheckEmail={auth.checkEmailExists} onSignIn={auth.signInWithPassword} onSignUp={auth.signUp}
+        user={auth.user} profile={auth.profile}
+        onSignIn={auth.signInWithPassword} onVerifyCode={auth.verifyCode} onSignUp={auth.signUp}
         onSignOut={onSignOut}
-        onResetPassword={auth.resetPasswordForEmail} onUpdatePassword={auth.updatePassword}
+        onResetPassword={auth.resetPasswordForEmail}
         onUpdateProfile={auth.updateProfile}
-        onGetMfaFactors={auth.getMfaFactors} onVerifyMfa={auth.verifyMfa}
-        onRetryMfaCheck={auth.mfaCheckFailed ? auth.retryMfaCheck : undefined}
       />
 
       <ShareProjectModal show={share.show} onClose={share.onClose}

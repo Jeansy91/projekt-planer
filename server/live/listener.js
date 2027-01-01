@@ -1,5 +1,5 @@
 // The one connection that listens for the notifications of the database
-// (supabase/migrations: notify_live_change). It reconnects on its own, and
+// (database/migrations: notify_live_change). It reconnects on its own, and
 // tells every time it listens, as notifications of the time before are lost.
 import pg from 'pg';
 import { logError } from '../log.js';

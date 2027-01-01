@@ -37,7 +37,7 @@ The image is tagged with `latest`, the commit SHA and the version without the `v
 `e2e.yml` has two jobs:
 
 - **local**: `yarn test:e2e` against the dev server. No backend.
-- **cloud**: builds the image, creates `.env` with `scripts/generate-supabase-secrets.sh`, starts `docker-compose.self-hosted.yml` and runs `yarn test:e2e:cloud` against it, then once more through the Vite dev server, which calls the API from another origin. The job summary reports the start time and the memory and CPU use of every container. The branch rules of `main` require this job as `e2e / cloud`, so keep its name.
+- **cloud**: builds the image, creates `.env` with `scripts/generate-secrets.sh`, starts `docker-compose.self-hosted.yml` and runs `yarn test:e2e:cloud` against it, then once more through the Vite dev server, which passes the API on to the stack. The job summary reports the start time and the memory and CPU use of every container. The branch rules of `main` require this job as `e2e / cloud`, so keep its name.
 
 On failure, both jobs upload `test-results/`, and `cloud` prints the logs of the containers.
 

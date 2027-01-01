@@ -39,7 +39,6 @@ test('should_reject_sign_in_when_password_is_wrong', async ({ browser }) => {
   const page = await context.newPage();
   await openSignIn(page);
   await page.fill('[data-testid="auth-email-input"]', email);
-  await page.click('[data-testid="auth-submit-btn"]');
 
   // Act
   await page.fill('[data-testid="auth-password-input"]', 'not-the-password');

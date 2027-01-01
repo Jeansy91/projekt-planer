@@ -1,8 +1,8 @@
 // Transport of the data API of the app server (/api/v1). Never throws: the
 // answer is `{ data, error }`, with `error.code` and `error.message`.
-import { supabase, supabaseUrl } from './supabase';
+import { refreshSession } from './authClient';
 
-const base = () => `${supabaseUrl.replace(/\/+$/, '')}/api/v1`;
+const BASE = '/api/v1';
 
 // A read that did not get through is tried again, a write is left to its caller
 const RETRY_DELAYS_MS = [1000, 2000, 4000];
@@ -57,16 +57,15 @@ const errorOf = (status, text) => {
 
 export const apiRequest = async (method, path, body) => {
   try {
-    // Refreshes an expired session first
-    const { data: { session } } = await supabase.auth.getSession();
     const headers = {};
-    if (session?.access_token) headers.authorization = `Bearer ${session.access_token}`;
     const init = { method, headers };
     if (body !== undefined) {
       headers['content-type'] = 'application/json';
       init.body = JSON.stringify(body);
     }
-    const response = await send(`${base()}${path}`, init);
+    const response = await send(`${BASE}${path}`, init);
+    // The session ended elsewhere
+    if (response.status === 401) refreshSession();
     const text = await response.text();
     if (!response.ok) return { data: null, error: errorOf(response.status, text) };
     return { data: text ? JSON.parse(text) : null, error: null };

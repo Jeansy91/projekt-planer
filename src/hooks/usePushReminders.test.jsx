@@ -4,7 +4,7 @@ import { act, renderHook, waitFor, cleanup } from '@testing-library/react';
 import { usePushReminders } from './usePushReminders';
 import { deletePushSubscription, fetchPushPublicKey, savePushSubscription } from '../data/pushSubscriptions';
 
-vi.mock('../data/supabase', () => ({ supabase: {}, isSupabaseConfigured: true }));
+vi.mock('../data/supabase', () => ({ isSupabaseConfigured: true }));
 vi.mock('../data/pushSubscriptions', () => ({
   deletePushSubscription: vi.fn(),
   fetchPushPublicKey: vi.fn(),
