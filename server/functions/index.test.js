@@ -48,7 +48,7 @@ describe('functions', () => {
 
 // The checks before any write, shared by the functions that ask for the password again
 describe.each([
-  ['change-email', { newEmail: 'new@x.de', password: 'pw' }, ['query', 'revoke']],
+  ['change-email', { newEmail: 'new@x.de', password: 'pw' }, ['acceptsEmail', 'query', 'revoke']],
   ['change-password', { oldPassword: 'pw', newPassword: 'next-password' }, ['setPassword']],
   ['delete-account', { password: 'pw' }, ['query', 'revoke', 'removeAvatar']],
   ['enroll-mfa', { action: 'unenroll', factorId: '33333333-3333-4333-8333-333333333333', password: 'pw' }, ['remove']],

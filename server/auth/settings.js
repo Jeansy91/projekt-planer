@@ -25,9 +25,11 @@ export const LIMITS = {
   signUp: [10, 60],
   token: [20, 60],
   mailAddress: [20, 10 * 60],
-  // Per mailbox: reset and confirmation mails together
+  // Per mailbox, reset and confirmation mails each on their own
   mailbox: [3, 15 * 60],
   // Per account: the password asked again for a change, and the code of a reset
   password: [10, 10 * 60],
   resetCode: [10, 15 * 60],
+  // Per account: the password that confirms a new address
+  confirmPassword: [10, 15 * 60],
 };

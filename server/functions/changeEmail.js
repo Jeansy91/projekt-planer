@@ -15,6 +15,8 @@ export const changeEmail = async (c, services, session) => {
 
   const { login, db } = services;
   const { id } = session.user;
+  // Nobody could sign in with it
+  if (!await login.acceptsEmail(newEmail)) return c.json({ error: 'Invalid email' }, 400);
   try {
     // One statement, so that the account and the profile stay in step
     await db.query(

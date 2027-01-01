@@ -1,6 +1,7 @@
 // Translated text for an error of the login (/api/auth)
 const KEYS = {
   invalid_credentials: 'auth.invalidCredentials',
+  invalid_password: 'auth.confirmWrongPassword',
   email_not_confirmed: 'auth.emailNotConfirmed',
   rate_limited: 'auth.rateLimited',
   signup_disabled: 'auth.signupDisabled',

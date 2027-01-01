@@ -30,8 +30,10 @@ export const createMails = ({ db, smtp, appUrl, limits, send = sendMail }) => {
   };
 
   const deliver = async (kind, user) => {
-    // Silently: an answer that says so would tell that the account exists
-    if (!await limits.take('mailbox', user.email.toLowerCase())) return;
+    // Silently: an answer that says so would tell that the account exists. Each
+    // kind has its own budget, and the links already sent stay valid: a stranger
+    // who uses one up cannot lock the owner out
+    if (!await limits.take('mailbox', `${kind} ${user.email.toLowerCase()}`)) return;
     const link = await createLink(kind, user.id);
     if (!smtp.host || !smtp.from) {
       console.error(`[login] SMTP is not configured, no mail to user ${user.id}. See docs/deployment.md, "Locked out".`);

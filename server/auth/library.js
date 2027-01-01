@@ -51,7 +51,9 @@ export const createLibrary = ({
     minPasswordLength: MIN_PASSWORD_LENGTH,
     maxPasswordLength: MAX_PASSWORD_LENGTH,
     password: { hash: hashPassword, verify: checkPassword },
-    // Signing up again does not change the first password, it only sends the link again
+    // Signing up again does not change the first password, it only sends the link
+    // again. Confirming takes that password (index.js), so that whoever signed up
+    // with the address of somebody else gets no account with it
     onExistingUserSignUp: async ({ user }) => {
       if (!user.emailVerified) await sendConfirmation(user);
     },

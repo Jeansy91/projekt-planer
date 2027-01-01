@@ -3,12 +3,14 @@
 // changes nothing, so mail scanners do not use it up: only a click does.
 import { useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { Cloud, KeyRound, X, Loader2 } from 'lucide-react';
+import { Cloud, KeyRound, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import ModalShell from '../ModalShell';
 import NewPasswordStep from './NewPasswordStep';
+import ConfirmStep from './ConfirmStep';
+import ResetPasswordStep from './ResetPasswordStep';
 import Notice from './Notice';
-import { confirmEmail, resetPassword } from '../../../data/authClient';
+import { confirmEmail, requestReset, resetPassword } from '../../../data/authClient';
 import { authErrorMessage } from '../../../utils/authErrorMessage';
 
 const LINK = /^#(?:(reset|confirm)=([\w-]+)|(link-expired))$/;
@@ -27,6 +29,10 @@ const LinkContent = ({ kind, token, onSignIn, onClose }) => {
   const [error, setError] = useState(null);
   const [loading, setLoading] = useState(false);
   const [done, setDone] = useState(false);
+  // Instead of confirming: a reset link for who does not know the password
+  const [forgot, setForgot] = useState(false);
+  const [resetSent, setResetSent] = useState(false);
+  const [email, setEmail] = useState('');
 
   const send = async (action) => {
     setLoading(true);
@@ -46,6 +52,33 @@ const LinkContent = ({ kind, token, onSignIn, onClose }) => {
     send(() => resetPassword(token, password, code));
   };
 
+  const handleConfirm = (e) => {
+    e.preventDefault();
+    if (!password) return;
+    send(async () => {
+      const result = await confirmEmail(token, password);
+      // Signed in: nothing is left to do here
+      if (result.signedIn) onClose();
+      return result.error;
+    });
+  };
+
+  const handleResetRequest = async (e) => {
+    e.preventDefault();
+    if (!email.trim()) return;
+    setLoading(true);
+    setError(null);
+    const refusal = await requestReset(email.trim());
+    setLoading(false);
+    if (refusal) setError(authErrorMessage(refusal, t));
+    else setResetSent(true);
+  };
+
+  const showForgot = (show) => {
+    setError(null);
+    setForgot(show);
+  };
+
   if (kind === 'link-expired') return <Notice text={t('auth.linkExpired')} onClose={onClose} />;
   if (done) {
     return <Notice text={t(kind === 'reset' ? 'auth.passwordChanged' : 'auth.emailConfirmed')}
@@ -55,22 +88,12 @@ const LinkContent = ({ kind, token, onSignIn, onClose }) => {
     return <NewPasswordStep password={password} setPassword={setPassword} passwordConfirm={passwordConfirm}
       setPasswordConfirm={setPasswordConfirm} code={code} setCode={setCode} error={error} loading={loading} onSubmit={handleReset} />;
   }
-  return (
-    <div className="space-y-4">
-      <div className="text-sm text-slate-500 dark:text-slate-400">{t('auth.confirmEmailDesc')}</div>
-      {error && <div role="alert" className="text-xs text-red-500">{error}</div>}
-      <button
-        data-testid="auth-confirm-btn"
-        type="button"
-        onClick={() => send(() => confirmEmail(token))}
-        disabled={loading}
-        className="w-full flex items-center justify-center gap-2 px-4 py-2 bg-blue-500 hover:bg-blue-600 disabled:opacity-50 rounded-lg text-sm font-medium text-white transition-colors"
-      >
-        {loading && <Loader2 size={16} className="animate-spin" />}
-        {t('auth.confirmEmailButton')}
-      </button>
-    </div>
-  );
+  if (forgot) {
+    return <ResetPasswordStep email={email} setEmail={setEmail} error={error} loading={loading} sent={resetSent}
+      onSubmit={handleResetRequest} onBack={() => showForgot(false)} onClose={onClose} />;
+  }
+  return <ConfirmStep password={password} setPassword={setPassword} error={error} loading={loading}
+    onSubmit={handleConfirm} onForgotPassword={() => showForgot(true)} />;
 };
 
 const TITLES = { reset: 'auth.setNewPassword', confirm: 'auth.confirmEmailTitle', 'link-expired': 'auth.login' };

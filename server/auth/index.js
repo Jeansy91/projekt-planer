@@ -55,6 +55,8 @@ export const createLogin = ({
   /** Ends the sessions of a user, apart from `except`. */
   const revoke = async (userId, except = null) => {
     await db.query('delete from login.sessions where user_id = $1 and ($2::uuid is null or id <> $2)', [userId, except]);
+    // Also a sign-in that waits for its 2FA code: it knew the old password
+    await db.query('delete from login.verifications where value = $1', [userId]);
     listeners.forEach((listener) => listener(userId));
   };
 
@@ -132,7 +134,12 @@ export const createLogin = ({
     const challenge = cookieOf(request.cookie, context.createAuthCookie('two_factor').name);
     const expired = () => new LoginError(401, 'challenge_expired');
     if (!challenge) throw expired();
-    const value = decodeURIComponent(challenge.slice(challenge.indexOf('=') + 1));
+    let value;
+    try {
+      value = decodeURIComponent(challenge.slice(challenge.indexOf('=') + 1));
+    } catch {
+      throw expired();
+    }
     const identifier = value.slice(0, value.lastIndexOf('.'));
     const userId = (await context.internalAdapter.findVerificationValue(identifier))?.value;
     if (!userId) throw expired();
@@ -164,6 +171,8 @@ export const createLogin = ({
     }
     const headers = headersOf({ ...request, cookie: '' });
     const answer = await call('signUpEmail', { body: { email, password, name }, headers });
+    // The library is stricter about addresses than isValidEmail
+    if (answer.status === 400) throw new LoginError(400, 'invalid_email');
     if (answer.status !== 200) throw new Error(`Sign-up failed: ${answer.body?.code}`);
     if (!autoConfirm) return { confirmationSent: true, cookies: [] };
     return signIn({ email, password }, request);
@@ -221,14 +230,42 @@ export const createLogin = ({
     await revoke(userId);
   };
 
-  const confirm = async (token) => {
-    const [done] = await db.query(
+  /**
+   * Confirms the address of a new account. The link proves the mailbox, the
+   * password that the account is one's own: anyone can sign up with the address
+   * of somebody else. Signs in, unless the account has 2FA.
+   */
+  const confirm = async ({ token, password }, request) => {
+    const invalid = () => new LoginError(400, 'invalid_token');
+    const link = await findLink('confirm', token);
+    if (!link) throw invalid();
+    // Per account, so that further links give no further attempts
+    if (!await limits.take('confirmPassword', link.user_id)) throw new LoginError(429, 'rate_limited');
+    if (!await passwordMatches(link.user_id, password)) throw new LoginError(401, 'invalid_password');
+    const [user] = await db.query(
       `with link as (
          delete from login.mail_tokens where token_hash = $1 and kind = 'confirm' and expires_at > now() returning user_id
        )
-       update login.users set email_verified = true, updated_at = now() where id in (select user_id from link) returning id`,
-      [hashToken(token)]);
-    if (!done) throw new LoginError(400, 'invalid_token');
+       update login.users set email_verified = true, updated_at = now() where id in (select user_id from link)
+       returning id, email, two_factor_enabled`, [hashToken(token)]);
+    if (!user) throw invalid();
+    await db.query(`delete from login.mail_tokens where user_id = $1 and kind = 'confirm'`, [user.id]);
+    const confirmed = { confirmed: true, cookies: [] };
+    // The normal sign-in asks for the code
+    if (user.two_factor_enabled) return confirmed;
+    try {
+      return await signIn({ email: user.email, password }, request);
+    } catch (error) {
+      // The address is confirmed all the same, for example of a banned account
+      if (!(error instanceof LoginError)) logError('[login] signing in after the confirmation failed:', error);
+      return confirmed;
+    }
+  };
+
+  /** Whether the library can sign in with this address. It is stricter than isValidEmail. */
+  const acceptsEmail = async (email) => {
+    const answer = await call('signInEmail', { body: { email, password: 'no-password' }, headers: headersOf({}) });
+    return answer.body?.code !== 'INVALID_EMAIL';
   };
 
   // ─── For the account functions ──────────────────────────────────────
@@ -300,6 +337,7 @@ export const createLogin = ({
     requestReset,
     reset,
     confirm,
+    acceptsEmail,
     revoke,
     onRevoke: (listener) => {
       listeners.add(listener);

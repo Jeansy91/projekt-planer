@@ -34,6 +34,7 @@ export const fakeLogin = (answers = {}) => {
     limits: { take: call('take', true) },
     passwordMatches: call('passwordMatches', true),
     setPassword: call('setPassword'),
+    acceptsEmail: call('acceptsEmail', true),
     revoke: call('revoke'),
     factors: {
       list: call('list', []),

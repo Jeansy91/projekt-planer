@@ -34,6 +34,13 @@ describe('change-email', () => {
     expect(revoked()).toEqual([['revoke', ME, SESSION]]);
   });
 
+  it('should refuse an address nobody could sign in with, and change nothing', async () => {
+    login = fakeLogin({ acceptsEmail: () => false });
+    expect(await call()).toEqual(reply(400, { error: 'Invalid email' }));
+    expect(writes).toEqual([]);
+    expect(revoked()).toEqual([]);
+  });
+
   it('should refuse the address of another account', async () => {
     failure = { message: 'duplicate key', code: '23505' };
     expect(await call()).toEqual(reply(422, { error: 'A user with this email address has already been registered' }));

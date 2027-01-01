@@ -265,9 +265,10 @@ describe('sign-up and confirmation', () => {
     expect(mail.to).toBe('new.person@example.test');
     expect(mail.html).toContain('http://planner.test/#confirm=');
     const [, , token] = linkIn(mail);
-    const done = await client.api('confirm', { token });
-    expect([done.status, done.setCookies]).toEqual([200, []]);
-    expect((await client.api('confirm', { token })).body.error).toBe('invalid_token');
+    const done = await client.api('confirm', { token, password: PASSWORD });
+    expect([done.status, done.body.user.email]).toEqual([200, 'new.person@example.test']);
+    expect(await client.who()).toBe('new.person@example.test');
+    expect((await client.api('confirm', { token, password: PASSWORD })).body.error).toBe('invalid_token');
     expect((await signIn(account.email)).answer.body.user.email).toBe('new.person@example.test');
     expect(await rows("select display_name from public.profiles where email = 'new.person@example.test'"))
       .toEqual([{ display_name: 'New' }]);
@@ -277,7 +278,58 @@ describe('sign-up and confirmation', () => {
     await browser().api('sign-up', account);
     const [, , token] = linkIn((await mailed())[0]);
     await admin.query('update login.mail_tokens set expires_at = now()');
-    expect((await browser().api('confirm', { token })).body.error).toBe('invalid_token');
+    expect((await browser().api('confirm', { token, password: PASSWORD })).body.error).toBe('invalid_token');
+  });
+
+  const signUpAsStranger = async () => {
+    await browser().api('sign-up', { ...account, password: 'password-of-a-stranger' });
+    return linkIn((await mailed())[0])[2];
+  };
+
+  it('is no account for whoever signed up with the address of somebody else', async () => {
+    const token = await signUpAsStranger();
+    const owner = browser();
+    // The owner of the mailbox clicks, but does not know the password
+    expect((await owner.api('confirm', { token })).body.error).toBe('invalid_body');
+    const wrong = await owner.api('confirm', { token, password: 'a-guess-of-mine' });
+    expect([wrong.status, wrong.body.error, wrong.setCookies]).toEqual([401, 'invalid_password', []]);
+    expect((await signIn(account.email, 'password-of-a-stranger')).answer.body.error).toBe('email_not_confirmed');
+    // The link is not used up
+    expect(await rows("select 1 from login.mail_tokens where kind = 'confirm'")).not.toEqual([]);
+
+    await owner.api('request-reset', { email: account.email });
+    const reset = linkIn((await mailed()).findLast((mail) => mail.html.includes('#reset=')))[2];
+    expect((await owner.api('reset', { token: reset, password: 'password-of-the-owner' })).status).toBe(200);
+    expect((await signIn(account.email, 'password-of-a-stranger')).answer.status).toBe(401);
+    expect((await signIn(account.email, 'password-of-the-owner')).answer.body.user).toBeDefined();
+    expect((await owner.api('confirm', { token, password: 'password-of-a-stranger' })).body.error).toBe('invalid_token');
+  });
+
+  it('limits the guesses per account, also across links', async () => {
+    const first = await signUpAsStranger();
+    const guess = (token, password = 'a-guess-of-mine') => browser().api('confirm', { token, password },
+      { headers: { 'x-forwarded-for': `198.51.100.${Math.floor(Math.random() * 250)}` } });
+    for (let i = 0; i < 10; i += 1) expect((await guess(first)).status).toBe(401);
+    // A further sign-up sends a further link, which gives no further attempts
+    await browser().api('sign-up', account);
+    const second = linkIn((await mailed()).at(-1))[2];
+    expect(second).not.toBe(first);
+    for (const token of [first, second]) {
+      const answer = await guess(token, 'password-of-a-stranger');
+      expect([answer.status, answer.body.error]).toEqual([429, 'rate_limited']);
+    }
+  });
+
+  it('refuses an address the library cannot sign in with', async () => {
+    for (const email of ['a@müller.de', 'x#y@example.test', 'a..b@example.test']) {
+      const answer = await browser().api('sign-up', { ...account, email });
+      expect([answer.status, answer.body.error], email).toEqual([400, 'invalid_email']);
+    }
+    await addUser('a@example.test');
+    const { client } = await signIn('a@example.test');
+    const change = await client.fn('change-email', { newEmail: 'x#y@example.test', password: PASSWORD });
+    expect([change.status, change.body.error]).toEqual([400, 'Invalid email']);
+    expect((await signIn('a@example.test')).answer.status).toBe(200);
   });
 
   it('does not tell whether an address has an account', async () => {
@@ -424,6 +476,33 @@ describe('2FA', () => {
     expect((await again.client.api('sign-in/code', { code: unused })).status).toBe(200);
   });
 
+  it.each([
+    ['a new password', async () => {
+      const client = (await signIn('a@example.test')).client;
+      await client.api('sign-in/code', { code: unused });
+      await client.fn('change-password', { oldPassword: PASSWORD, newPassword: 'a-new-password' });
+    }],
+    ['a reset', async () => {
+      await browser().api('request-reset', { email: 'a@example.test' });
+      const token = linkIn((await mailed()).at(-1))[2];
+      expect((await browser().api('reset', { token, password: 'a-new-password', code: unused })).status).toBe(200);
+    }],
+  ])('drops a sign-in that waits for its code after %s', async (_name, change) => {
+    const waiting = (await signIn('a@example.test')).client;
+    await change();
+    await admin.query('delete from login.used_codes');
+    const late = await waiting.api('sign-in/code', { code: unused });
+    expect([late.status, late.body.error]).toEqual([401, 'challenge_expired']);
+    expect(await waiting.who()).toBeNull();
+  });
+
+  it('answers a broken cookie of the first step like an old one', async () => {
+    const client = browser();
+    client.cookies.set('better-auth.two_factor', '%E0%A4%A');
+    const answer = await client.api('sign-in/code', { code: '123456' });
+    expect([answer.status, answer.body.error]).toEqual([401, 'challenge_expired']);
+  });
+
   it('cannot be locked by someone without the password', async () => {
     const stranger = browser();
     stranger.cookies.set('better-auth.two_factor', encodeURIComponent('2fa-guessed.c2lnbmF0dXJl'));
@@ -443,9 +522,11 @@ describe('2FA', () => {
     await admin.query("update login.users set email_verified = false where email = 'a@example.test'");
     await signIn('a@example.test');
     const [, , token] = linkIn((await mailed()).at(-1));
+    await admin.query('delete from login.sessions');
     const client = browser();
-    const done = await client.api('confirm', { token });
-    expect([done.status, done.setCookies]).toEqual([200, []]);
+    const done = await client.api('confirm', { token, password: PASSWORD });
+    expect([done.status, done.body, done.setCookies]).toEqual([200, { confirmed: true }, []]);
+    expect(await rows('select 1 from login.sessions')).toEqual([]);
     expect((await signIn('a@example.test')).answer.body).toEqual({ mfaRequired: true });
   });
 
@@ -582,6 +663,23 @@ describe('limits', () => {
       expect(answer.status).toBe(200);
     }
     expect(await mailed()).toHaveLength(3);
+  });
+
+  it('have a budget for each kind of mail, and earlier links keep working', async () => {
+    await addUser('a@example.test', { verified: false });
+    const ask = async (kind, i) => {
+      const headers = { 'x-forwarded-for': `198.51.100.${i}` };
+      if (kind === 'reset') await browser().api('request-reset', { email: 'a@example.test' }, { headers });
+      else await browser().api('sign-up', { email: 'a@example.test', password: PASSWORD, name: 'A' }, { headers });
+    };
+    for (let i = 0; i < 6; i += 1) await ask('confirm', i);
+    await ask('reset', 7);
+    const count = async (kind) => (await mailed()).filter((mail) => mail.html.includes(`#${kind}=`)).length;
+    expect([await count('confirm'), await count('reset')]).toEqual([3, 1]);
+    const first = linkIn((await mailed())[0])[2];
+    for (let i = 8; i < 14; i += 1) await ask('reset', i);
+    expect([await count('confirm'), await count('reset')]).toEqual([3, 3]);
+    expect((await browser().api('confirm', { token: first, password: PASSWORD })).status).toBe(200);
   });
 
   it('keep an address from sending mails to many', async () => {

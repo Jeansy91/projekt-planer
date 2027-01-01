@@ -194,4 +194,11 @@ export const resetPassword = async (token, password, code) => {
   if (!error) await refreshSession();
   return error;
 };
-export const confirmEmail = async (token) => (await authRequest('confirm', { token })).error;
+/** Confirms the address with its password. `signedIn` is false for an account with 2FA. */
+export const confirmEmail = async (token, password) => {
+  await signingOut;
+  const { data, error } = await authRequest('confirm', { token, password });
+  if (error) return { error, signedIn: false };
+  if (data.user) start(data);
+  return { error: null, signedIn: !!data.user };
+};
