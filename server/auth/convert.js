@@ -1,0 +1,110 @@
+// Takes the accounts of GoTrue over, at the start of the server until it has
+// happened once: one transaction, so that it is done completely or not at all.
+// The log names user ids, never addresses.
+import { readFileSync } from 'node:fs';
+import pg from 'pg';
+import { isSecret, openSecret, sealSecret } from './totp.js';
+
+export const CONVERSION = 'own-login-conversion';
+
+const sqlOf = (name) => readFileSync(new URL(`./${name}.sql`, import.meta.url), 'utf8');
+
+// What has to be the same on both sides: counts, and hashes over ids and values
+const COMPARE = {
+  users: [
+    `select id::text || ' ' || (email_confirmed_at is not null)::text as line from auth.users`,
+    `select id::text || ' ' || email_verified::text as line from login.users where id in (select id from auth.users)`,
+  ],
+  passwords: [
+    `select id::text || ' ' || encrypted_password as line from auth.users
+     where deleted_at is null and coalesce(encrypted_password, '') <> ''`,
+    `select user_id::text || ' ' || password as line from login.accounts where user_id in (select id from auth.users)`,
+  ],
+};
+
+const summary = async (client, sql) => (await client.query(
+  `select count(*)::int as count, md5(coalesce(string_agg(line, ',' order by line collate "C"), '')) as hash
+   from (${sql}) as lines`)).rows[0];
+
+// The factor used last, of those that were confirmed
+const FACTORS = `
+  select distinct on (f.user_id) f.user_id, f.secret,
+    count(*) over (partition by f.user_id)::int as total
+  from auth.mfa_factors f join auth.users u on u.id = f.user_id
+  where f.status = 'verified' and f.factor_type = 'totp' and u.deleted_at is null
+  order by f.user_id, f.last_challenged_at desc nulls last, f.updated_at desc nulls last, f.id`;
+
+const convertFactors = async (client, key, log) => {
+  const { rows } = await client.query(FACTORS);
+  const failed = [];
+  for (const { user_id: userId, secret, total } of rows) {
+    // 2FA stays on whatever happens to the secret
+    await client.query('update login.users set two_factor_enabled = true where id = $1', [userId]);
+    await client.query('savepoint factor');
+    try {
+      if (!isSecret(secret)) throw new Error('the secret is no base32 text');
+      const sealed = await sealSecret(key, secret);
+      await client.query(
+        'insert into login.two_factors (user_id, secret, backup_codes, verified) values ($1, $2, $3, true)',
+        [userId, sealed, await sealSecret(key, '')]);
+      const stored = await client.query('select secret from login.two_factors where user_id = $1', [userId]);
+      if (await openSecret(key, stored.rows[0].secret) !== secret) throw new Error('the stored secret differs');
+      await client.query('release savepoint factor');
+    } catch (error) {
+      await client.query('rollback to savepoint factor');
+      failed.push(userId);
+      log(`2FA of user ${userId} could not be taken over, this account cannot sign in until its 2FA is removed `
+        + `(docs/deployment.md, "Locked out"): ${error.code ?? error.message}`);
+    }
+    if (total > 1) log(`user ${userId} had ${total} authenticator apps, only the one used last still works`);
+  }
+  return { factors: rows.length, failed };
+};
+
+/** Returns null if it has been done before. */
+export const convertAccounts = async ({ connectionString, secret, log = (line) => console.log(`[login] ${line}`) }) => {
+  const client = new pg.Client({ connectionString });
+  client.on('error', () => {});
+  await client.connect();
+  try {
+    await client.query('begin');
+    // A second container waits here and then finds it done
+    await client.query(`select pg_advisory_xact_lock(hashtext('projekt-planer:${CONVERSION}'))`);
+    await client.query('create table if not exists public._migrations (name text primary key, applied_at timestamptz default now())');
+    if ((await client.query('select 1 from public._migrations where name = $1', [CONVERSION])).rows.length) {
+      await client.query('commit');
+      return null;
+    }
+    // GoTrue must not write while it is copied
+    await client.query('lock table auth.users, auth.mfa_factors in share mode');
+    await client.query(sqlOf('convert-users'));
+    const result = await convertFactors(client, secret, log);
+    for (const [name, [before, after]] of Object.entries(COMPARE)) {
+      const [old, own] = [await summary(client, before), await summary(client, after)];
+      if (old.count !== own.count || old.hash !== own.hash) {
+        throw new Error(`The ${name} taken over differ from those of GoTrue (${old.count} and ${own.count}).`);
+      }
+      result[name] = own.count;
+    }
+    const { rows } = await client.query(
+      `select id from login.users where email like '%@invalid' and banned_until is distinct from 'infinity'`);
+    for (const { id } of rows) log(`user ${id} has no usable address of its own and cannot sign in`);
+    await client.query(sqlOf('convert-switch'));
+    await client.query('insert into public._migrations (name) values ($1)', [CONVERSION]);
+    await client.query('commit');
+    log(`accounts taken over from GoTrue: ${result.users} users, ${result.passwords} passwords, `
+      + `${result.factors - result.failed.length} of ${result.factors} with 2FA`);
+    return result;
+  } catch (error) {
+    await client.query('rollback').catch(() => {});
+    throw error;
+  } finally {
+    await client.end();
+  }
+};
+
+if (process.argv[1] === new URL(import.meta.url).pathname) {
+  await convertAccounts({
+    connectionString: process.env.DATABASE_URL, secret: process.env.AUTH_SECRET || process.env.JWT_SECRET,
+  });
+}
