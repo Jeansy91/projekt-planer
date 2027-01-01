@@ -200,13 +200,15 @@ describe('WebSocket', () => {
   };
   const text = async (socket) => String((await once(socket, 'data'))[0]);
 
-  it.each([APP_URL, 'http://planner.example'])('of the live updates is handed to them from %s', async (origin) => {
+  // The second is the name the request itself was sent to
+  it.each([APP_URL, 'https://planner.example'])('of the live updates is handed to them from %s', async (origin) => {
     expect(await text(handshake('/api/v1/live', [`Origin: ${origin}`]))).toMatch(/^HTTP\/1.1 101 /);
     expect(live.taken).toEqual(['/api/v1/live']);
   });
 
   it.each([
     [['Origin: https://evil.example']],
+    [['Origin: http://planner.example']],
     [['Origin: null']],
     [[]],
     [['Sec-Fetch-Site: same-origin']],

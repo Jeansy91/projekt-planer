@@ -50,6 +50,12 @@ describe('client address', () => {
 });
 
 describe('own origin', () => {
+  it('allows http and https under a second name of an http installation', () => {
+    const plain = createOriginCheck('http://192.168.1.5:8080');
+    expect(plain.allows({ origin: 'http://nas.local:8080', host: 'nas.local:8080' })).toBe(true);
+    expect(plain.allows({ origin: 'https://nas.example', host: 'nas.example' })).toBe(true);
+  });
+
   const origins = createOriginCheck('https://app.example/');
 
   it.each([
@@ -57,7 +63,7 @@ describe('own origin', () => {
     // A proxy that rewrites Host leaves the configured address
     [{ origin: 'https://app.example', host: 'app:80' }],
     // A second name of the server, such as its address in the LAN
-    [{ origin: 'http://192.168.1.5:8080', host: '192.168.1.5:8080' }],
+    [{ origin: 'https://192.168.1.5:8443', host: '192.168.1.5:8443' }],
     [{ origin: 'https://other.example', host: 'other.example:443' }],
     [{ fetchSite: 'same-origin' }],
   ])('allows %o', (headers) => {
@@ -73,6 +79,8 @@ describe('own origin', () => {
     [{ origin: 'https://sub.app.example', host: 'app.example' }],
     [{ origin: 'https://app.example.evil.example', host: 'app.example' }],
     [{ origin: 'http://app.example', host: 'app:80' }],
+    // Plain http of an https installation: the Secure cookie would be dropped
+    [{ origin: 'http://192.168.1.5:8080', host: '192.168.1.5:8080' }],
     [{ origin: 'https://192.168.1.5/path', host: '192.168.1.5' }],
     [{ origin: 'file://app', host: 'app' }],
   ])('refuses %o', (headers) => {
