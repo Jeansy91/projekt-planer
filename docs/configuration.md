@@ -19,7 +19,7 @@ In the Docker image, the server (`server/`) puts them into `env-config.js`. The 
 
 | Variable | Used for |
 |---|---|
-| `DATABASE_URL` | Pending migrations from `supabase/migrations/` at start (tracked in `public._migrations`), the account functions and the reminders. Required with the upstreams |
+| `DATABASE_URL` | Pending migrations from `database/migrations/` at start (tracked in `public._migrations`), the account functions and the reminders. Required with the upstreams |
 | `PROJEKT_PLANER_URL` | Public URL of the app. Link target of invitation mails (takes precedence over the `Origin` header, which is used only if it is a plain http(s) origin) and contact in push requests, if it is an HTTPS URL |
 | `SMTP_HOSTNAME`, `SMTP_FROM` | Mail server and sender of invitation mails, both required for them |
 | `SMTP_PORT` | Default `465`, which uses TLS from the start |

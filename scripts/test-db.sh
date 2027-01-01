@@ -44,10 +44,10 @@ for DB in app_test app_test_storage; do
   # Earlier releases created this schema, with or without the storage service
   pgrun "$ADMIN -d $DB -c 'create schema storage authorization postgres; grant usage on schema storage to anon, authenticated, service_role'" >/dev/null
   if [ "$DB" = app_test_storage ]; then
-    pgrun "$ADMIN -d $DB -f '$ROOT/supabase/tests/supabase_stub_storage.sql'" >/dev/null
+    pgrun "$ADMIN -d $DB -f '$ROOT/database/tests/supabase_stub_storage.sql'" >/dev/null
   fi
 
-  for f in "$ROOT"/supabase/migrations/*.sql; do
+  for f in "$ROOT"/database/migrations/*.sql; do
     case " ${SKIP_MIGRATIONS:-} " in *" $(basename "$f") "*) echo "skip $(basename "$f")"; continue;; esac
     pgrun "$P -U postgres -d $DB -f '$f'" >/dev/null || { echo "migration failed: $f" >&2; exit 1; }
   done
@@ -60,7 +60,7 @@ for DB in app_test app_test_storage; do
     pgrun "$ADMIN -d postgres -c 'create database app_test_api template app_test owner postgres'"
   fi
 
-  for f in "$ROOT"/supabase/tests/*_test.sql; do
+  for f in "$ROOT"/database/tests/*_test.sql; do
     echo "== $(basename "$f")"
     pgrun "$ADMIN -d $DB -f '$f'" 2>&1 || status=1
   done

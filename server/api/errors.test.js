@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { describe, it, expect } from 'vitest';
 import { describeError, OWN_MESSAGES } from './errors.js';
 
-const migrations = new URL('../../supabase/migrations/', import.meta.url);
+const migrations = new URL('../../database/migrations/', import.meta.url);
 const raised = readdirSync(migrations)
   .flatMap((file) => [...readFileSync(new URL(file, migrations), 'utf8')
     .matchAll(/raise exception '([^']*)'(?: using errcode = '(\w+)')?/gi)]);

@@ -1,5 +1,5 @@
 -- What the database needs before the app starts: its roles and what the
--- migrations expect in the schema auth. The app applies supabase/migrations/.
+-- migrations expect in the schema auth. The app applies database/migrations/.
 -- Runs once, on an empty data directory, as the superuser
 -- db_admin (see docker-compose.self-hosted.yml). scripts/test-db.sh uses the
 -- same file, so it has to work in a cluster that already has the roles.

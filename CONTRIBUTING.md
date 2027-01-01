@@ -58,7 +58,7 @@ yarn test:e2e:cloud   # E2E tests against the self-hosted stack
 
 - Styling with Tailwind CSS classes only, no inline styles or custom CSS.
 - All user-facing text goes through react-i18next and needs both a German (`src/locales/de.json`) and an English (`src/locales/en.json`) translation.
-- Database changes are added as a new migration in `supabase/migrations/`; never edit a released migration.
+- Database changes are added as a new migration in `database/migrations/`; never edit a released migration.
 - New dependencies only when necessary.
 - Larger decisions get a short record in [docs/adr/](docs/adr/).
 

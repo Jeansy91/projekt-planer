@@ -4,7 +4,7 @@ The Postgres schema, Row Level Security, helper functions and the migration hist
 
 ## Roles
 
-`docker/db/init.sql` creates the roles and the schema `auth` on the first start of an empty database. Auth creates its tables there, the app applies `supabase/migrations/`.
+`docker/db/init.sql` creates the roles and the schema `auth` on the first start of an empty database. Auth creates its tables there, the app applies `database/migrations/`.
 
 | Role | Logs in | Purpose |
 |---|---|---|
@@ -173,7 +173,7 @@ Audit log for task and team changes. Written by the client SDK with debouncing. 
 
 ## Migration Workflow
 
-Add a file `supabase/migrations/<YYYYMMDDHHMMSS>_<descriptive-name>.sql`. Check it against a throw-away local Postgres with `yarn test:db`. The container applies it at start, so build the image again and run `up -d` (see [Development](development.md#with-the-backend)).
+Add a file `database/migrations/<YYYYMMDDHHMMSS>_<descriptive-name>.sql`. Check it against a throw-away local Postgres with `yarn test:db`. The container applies it at start, so build the image again and run `up -d` (see [Development](development.md#with-the-backend)).
 
 ## Rollback
 
