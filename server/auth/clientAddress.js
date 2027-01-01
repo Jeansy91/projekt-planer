@@ -1,12 +1,18 @@
 // The address the limits count by. A forwarded address is only believed from a
 // proxy: anyone else could send any value.
 import { BlockList, isIP } from 'node:net';
+import { networkInterfaces } from 'node:os';
 
-const PRIVATE = [
-  ['127.0.0.0', 8], ['10.0.0.0', 8], ['172.16.0.0', 12], ['192.168.0.0', 16], ['169.254.0.0', 16],
-  // Also the carrier grade range, which Tailscale uses
-  ['100.64.0.0', 10], ['::1', 128], ['fc00::', 7], ['fe80::', 10],
-];
+const LOOPBACK = [['127.0.0.0', 8], ['::1', 128]];
+
+// The networks the server is directly part of: in the compose stack that of its
+// containers, including the gateway through which the host reaches it
+const attached = (interfaces) => Object.values(interfaces).flat()
+  .filter((entry) => !entry.internal && entry.cidr)
+  .map(({ cidr }) => {
+    const [address, bits] = cidr.split('/');
+    return [address.split('%')[0], Number(bits)];
+  });
 
 const family = (address) => (isIP(address) === 6 ? 'ipv6' : 'ipv4');
 
@@ -53,12 +59,13 @@ export const parseProxies = (value) => {
 };
 
 /**
- * `proxies` null (the default): the peer is taken for a proxy if its address is
- * private, and the last entry of X-Forwarded-For, which it added, counts.
- * With a list, only those are proxies, also several in a row.
+ * `proxies` null (the default): the peer is taken for a proxy if it is the host
+ * itself or in a network of the server, and the last entry of X-Forwarded-For,
+ * which it added, counts. With a list, only those are proxies, also several in
+ * a row.
  */
-export const createClientAddress = (proxies = null) => {
-  const trusted = listOf(proxies ?? PRIVATE);
+export const createClientAddress = (proxies = null, interfaces = networkInterfaces()) => {
+  const trusted = listOf(proxies ?? [...LOOPBACK, ...attached(interfaces)]);
   const isProxy = (address) => trusted.check(address, family(address));
 
   return (peerAddress, forwardedFor) => {

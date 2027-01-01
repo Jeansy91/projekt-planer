@@ -4,14 +4,25 @@ import { createOriginCheck } from './origin.js';
 import { codeAt, checkCode, isSecret, newSecret, openSecret, sealSecret, uriOf } from './totp.js';
 
 describe('client address', () => {
-  const byDefault = createClientAddress();
+  // As in a container of the compose stack, with a second network
+  const interfaces = {
+    lo: [{ internal: true, cidr: '127.0.0.1/8' }],
+    eth0: [{ internal: false, cidr: '172.18.0.2/16' }, { internal: false, cidr: 'fd00::2/64' }],
+    eth1: [{ internal: false, cidr: '10.0.0.5/24' }, { internal: false, cidr: null }],
+  };
+  const byDefault = createClientAddress(null, interfaces);
 
   it('ignores X-Forwarded-For of a public peer', () => {
     expect(byDefault('203.0.113.7', '198.51.100.1')).toBe('203.0.113.7');
     expect(byDefault('203.0.113.7', '10.0.0.1, 127.0.0.1')).toBe('203.0.113.7');
   });
 
-  it('takes the last entry of a private peer, which is what the proxy added', () => {
+  it.each(['192.168.1.20', '100.64.0.9', '10.8.0.3', '172.19.0.3', 'fd01::9'])(
+    'ignores it of a private peer outside its networks, such as %s', (peer) => {
+      expect(byDefault(peer, '198.51.100.1')).not.toBe('198.51.100.1');
+    });
+
+  it('takes the last entry of a peer in its network or on the host, which is what the proxy added', () => {
     expect(byDefault('172.18.0.3', '198.51.100.1')).toBe('198.51.100.1');
     // The client cannot choose its address by sending one of its own
     expect(byDefault('172.18.0.3', '192.0.2.99, 198.51.100.1')).toBe('198.51.100.1');
