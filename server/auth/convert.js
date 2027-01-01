@@ -90,8 +90,21 @@ const convertFactors = async (client, key, log) => {
   return { factors: rows.length, failed };
 };
 
+// GoTrue allowed characters in addresses, such as # or /, with which the login
+// refuses to sign in. The accounts are taken over unchanged all the same
+const reportRefusedAddresses = async (client, acceptsEmail, log) => {
+  const { rows } = await client.query(`select id, email from login.users where email not like '%@invalid' order by id`);
+  for (const { id, email } of rows) {
+    if (await acceptsEmail(email)) continue;
+    log(`user ${id} has an address the login refuses and cannot sign in until it is changed `
+      + `(docs/deployment.md, "Locked out"): node /app/server/auth/admin.js change-address ${id} <new address>`);
+  }
+};
+
 /** Returns null if it has been done before. */
-export const convertAccounts = async ({ connectionString, secret, log = (line) => console.log(`[login] ${line}`) }) => {
+export const convertAccounts = async ({
+  connectionString, secret, acceptsEmail, log = (line) => console.log(`[login] ${line}`),
+}) => {
   const client = new pg.Client({ connectionString });
   client.on('error', () => {});
   await client.connect();
@@ -121,6 +134,8 @@ export const convertAccounts = async ({ connectionString, secret, log = (line) =
     const { rows } = await client.query(
       `select id from login.users where email like '%@invalid' and banned_until is distinct from 'infinity'`);
     for (const { id } of rows) log(`user ${id} has no usable address of its own and cannot sign in`);
+    // Not without the server: scripts/test-db.sh runs this on an empty database
+    if (acceptsEmail) await reportRefusedAddresses(client, acceptsEmail, log);
     await client.query(sqlOf('convert-switch'));
     await client.query('insert into public._migrations (name) values ($1)', [CONVERSION]);
     await client.query('commit');

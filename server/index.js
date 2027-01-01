@@ -37,15 +37,6 @@ const apiDatabase = backend && createApiDatabase(backend.apiDatabaseUrl);
 const avatars = backend?.avatarsDir ? createAvatarStore(backend.avatarsDir) : null;
 avatars?.clearTemp();
 
-// Before anything is served: the accounts of GoTrue, once
-if (backend) {
-  try {
-    await convertAccounts({ connectionString: backend.databaseUrl, secret: backend.secret });
-  } catch (error) {
-    logError('[login] taking over the accounts failed, nothing was changed:', error);
-    process.exit(1);
-  }
-}
 const login = backend && createLogin({
   db,
   connectionString: backend.databaseUrl,
@@ -55,6 +46,18 @@ const login = backend && createLogin({
   disableSignUp: backend.disableSignUp,
   autoConfirm: backend.autoConfirm,
 });
+
+// Before anything is served: the accounts of GoTrue, once
+if (backend) {
+  try {
+    await convertAccounts({
+      connectionString: backend.databaseUrl, secret: backend.secret, acceptsEmail: login.acceptsEmail,
+    });
+  } catch (error) {
+    logError('[login] taking over the accounts failed, nothing was changed:', error);
+    process.exit(1);
+  }
+}
 const live = backend && createLive({ database: apiDatabase, connectionString: backend.apiDatabaseUrl, login });
 const server = createServer(config, { login, db, avatars, apiDatabase, live });
 // Longer than the idle time of common reverse proxies, so they do not reuse a closed connection

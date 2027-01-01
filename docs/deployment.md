@@ -151,6 +151,15 @@ docker compose -f docker-compose.self-hosted.yml exec app node /app/server/auth/
 docker compose -f docker-compose.self-hosted.yml exec app node /app/server/auth/admin.js remove-2fa you@example.com
 ```
 
+An account whose address the login refuses (the log line of the upgrade above) gets another one. Password, 2FA and projects stay, every device of the account is signed out:
+
+```bash
+# <old> is the address, or the user id the log names
+docker compose -f docker-compose.self-hosted.yml exec app node /app/server/auth/admin.js change-address <old> new@example.com
+```
+
+Quote an address that your shell would read otherwise. The command refuses a new address that is in use or that the login would refuse too.
+
 The reset link of an account with 2FA asks for a code as well, so remove 2FA first if the authenticator is lost. The same by SQL, if the app does not start:
 
 ```bash
@@ -191,7 +200,7 @@ docker compose -f docker-compose.self-hosted.yml up -d --remove-orphans
 
 6. Check the log: `docker compose -f docker-compose.self-hosted.yml logs app` shows one line `[login] accounts taken over from GoTrue: … users, … passwords, … of … with 2FA`. The takeover is one transaction that compares what it wrote with the source. If it fails, nothing is changed, the app does not start and the log says why. Lines naming a user id are accounts that need attention: no usable address, or a 2FA secret that could not be read ([Locked out](#locked-out)).
 
-Accounts that never confirmed their address get the mail again when they try to sign in. An account whose address holds characters such as `#`, `/`, `!` or `{`, which GoTrue allowed, cannot sign in after the upgrade: change such an address before it.
+Accounts that never confirmed their address get the mail again when they try to sign in. GoTrue allowed addresses with characters such as `#`, `/`, `!` or `{`, with which the login refuses to sign in. Such accounts are taken over unchanged, and the log names each one: `user <id> has an address the login refuses and cannot sign in until it is changed`. Give them another address with `admin.js change-address` ([Locked out](#locked-out)).
 
 #### Going back
 

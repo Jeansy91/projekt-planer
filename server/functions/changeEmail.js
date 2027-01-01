@@ -1,3 +1,4 @@
+import { CHANGE_ADDRESS_SQL } from '../auth/address.js';
 import { readJson } from './readJson.js';
 import { reauthenticate } from './reauth.js';
 import { isValidEmail } from './validate.js';
@@ -18,15 +19,7 @@ export const changeEmail = async (c, services, session) => {
   // Nobody could sign in with it
   if (!await login.acceptsEmail(newEmail)) return c.json({ error: 'Invalid email' }, 400);
   try {
-    // One statement, so that the account and the profile stay in step
-    await db.query(
-      `with account as (
-         update login.users set email = $1, updated_at = now() where id = $2 returning id
-       ), links as (
-         delete from login.mail_tokens where user_id in (select id from account)
-       )
-       update public.profiles set email = $1 where id in (select id from account)`,
-      [newEmail.toLowerCase(), id]);
+    await db.query(CHANGE_ADDRESS_SQL, [newEmail.toLowerCase(), id]);
   } catch (error) {
     if (error.code === UNIQUE_VIOLATION) {
       return c.json({ error: 'A user with this email address has already been registered' }, 422);

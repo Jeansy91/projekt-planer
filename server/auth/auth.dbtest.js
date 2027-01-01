@@ -804,6 +804,63 @@ describe('taking over the accounts of GoTrue', () => {
     expect((await both.api('sign-in/code', { code: codeAt(SECRETS.last) })).status).toBe(200);
   });
 
+  it('names the accounts whose address the login refuses, and changes nothing of them', async () => {
+    const refused = ['hash#tag@example.test', 'a/b@example.test', 'why!@example.test'];
+    for (const [i, email] of refused.entries()) await addOld(i + 1, email);
+    await addOld(4, "o'neil+x@example.test");
+    await addOld(5, null);
+
+    lines = [];
+    await convertAccounts({
+      connectionString: connectionString('postgres'), secret: SECRET, acceptsEmail: app.login.acceptsEmail,
+      log: (line) => lines.push(line),
+    });
+
+    const named = lines.filter((line) => line.includes('the login refuses'));
+    expect(named.map((line) => /user ([\w-]+)/.exec(line)[1])).toEqual([uuid(1), uuid(2), uuid(3)]);
+    expect(named[0]).toContain(`admin.js change-address ${uuid(1)} <new address>`);
+    expect(lines.join('\n')).not.toContain('@');
+    expect(await rows('select email from login.users where id = any($1) order by id', [[uuid(1), uuid(2), uuid(3)]]))
+      .toEqual(refused.map((email) => ({ email })));
+    expect((await signIn(refused[0])).answer.status).toBe(401);
+  });
+
+  it('lets an administrator change such an address, after which password and 2FA work', async () => {
+    await addOld(1, 'hash#tag@example.test');
+    await addOld(2, 'a/b@example.test');
+    await addFactor(uuid(2), SECRETS.last, null);
+    await convert();
+    const run = (email, newEmail) => runAdmin({
+      connectionString: connectionString('postgres'), appUrl: 'http://planner.test', secret: SECRET,
+      command: 'change-address', email, newEmail,
+    });
+    const addresses = () => rows(`select u.email, p.email as profile from login.users u
+      join public.profiles p on p.id = u.id where u.id = any($1) order by u.id`, [[uuid(1), uuid(2)]]);
+    const before = await addresses();
+
+    await expect(run(uuid(1), 'still#bad@example.test')).rejects.toThrow('not one the login accepts');
+    await expect(run(uuid(1), 'not an address')).rejects.toThrow('not one the login accepts');
+    await expect(run(uuid(1), undefined)).rejects.toThrow('not one the login accepts');
+    await expect(run(uuid(1), 'A/B@example.test')).rejects.toThrow('not one the login accepts');
+    await expect(run(uuid(9), 'new@example.test')).rejects.toThrow('No account has this id');
+    expect(await addresses()).toEqual(before);
+
+    // By id, as the log names it, and by the old address
+    expect(await run(uuid(1), 'First@Example.test')).toContain(uuid(1));
+    await expect(run('a/b@example.test', 'first@example.test')).rejects.toThrow('already has the new address');
+    await run('A/B@example.test', 'second@example.test');
+    expect(await addresses()).toEqual(['first', 'second']
+      .map((name) => ({ email: `${name}@example.test`, profile: `${name}@example.test` })));
+
+    const first = await signIn('first@example.test');
+    expect(first.answer.body.user.id).toBe(uuid(1));
+    const second = (await signIn('second@example.test')).client;
+    expect((await second.api('sign-in/code', { code: codeAt(SECRETS.last) })).status).toBe(200);
+    // A further change signs the account out
+    await run(uuid(1), 'third@example.test');
+    expect(await first.client.who()).toBeNull();
+  });
+
   it('changes nothing if it fails, and two at once do it once', async () => {
     await addOld(1, 'plain@example.test');
     await admin.query('alter table login.accounts add constraint refuse check (false)');

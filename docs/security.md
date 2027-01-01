@@ -27,7 +27,7 @@ Known limits:
 - A change of the address is not confirmed by a mail to the new one, as before.
 - Where no mails confirm addresses (`ENABLE_EMAIL_AUTOCONFIRM=true`), whoever signs up first with an address has the account.
 - A stranger who asks for mails to an address uses up its budget: no further mail of that kind goes out for up to 15 minutes. Links already sent stay valid.
-- Addresses with characters such as `#`, `/`, `!` or `{` are refused, and accounts with such an address, which GoTrue allowed, cannot sign in.
+- Addresses with characters such as `#`, `/`, `!` or `{` are refused. An account that has one from GoTrue cannot sign in until an administrator changes it ([Locked out](deployment.md#locked-out)).
 - The tables of GoTrue keep the old TOTP secrets in plain text and the bcrypt hashes after the upgrade, see [Going back](deployment.md#going-back).
 - There are no backup codes: see [Locked out](deployment.md#locked-out).
 
