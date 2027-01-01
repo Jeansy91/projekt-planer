@@ -47,7 +47,8 @@ const browser = (target = app) => {
     const response = await fetch(`${target.origin}${path}`, {
       method,
       headers: {
-        origin: target.origin,
+        // Behind a proxy that ends TLS the browser's address is not the server's
+        origin: target.browserOrigin ?? target.origin,
         ...(cookies.size && { cookie: [...cookies].map(([k, v]) => `${k}=${v}`).join('; ') }),
         ...(method !== 'GET' && { 'content-type': 'application/json' }),
         ...headers,
@@ -205,7 +206,8 @@ describe('sessions', () => {
   });
 
   it('have a Secure cookie where the app is opened with https', async () => {
-    const target = await start({ appUrl: 'https://planner.test' });
+    const appUrl = 'https://planner.test';
+    const target = { ...await start({ appUrl }), browserOrigin: appUrl };
     const { client, answer } = await signIn('a@example.test', PASSWORD, target);
     expect(answer.setCookies[0]).toMatch(/^__Secure-better-auth\.session_token=.*; HttpOnly; Secure; SameSite=Lax/);
     const out = await client.api('sign-out');
