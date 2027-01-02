@@ -179,6 +179,6 @@ test('should_open_info_modal_with_project_details', async ({ page }) => {
   await expect(modal).toContainText('AGPL-3.0');
   await expect(modal.locator('[data-testid="author-link"]')).toHaveText('Jeansy91');
   await expect(modal.locator('[data-testid="author-link"]')).toHaveAttribute('href', 'https://github.com/Jeansy91');
-  await expect(modal.locator('[data-testid="source-code-link"]')).toHaveAttribute('href', /github\.com\/Jeansy91\/projekt-planer/);
+  await expect(modal.locator('[data-testid="source-code-link"]')).toHaveAttribute('href', /^https:\/\/github\.com\/Jeansy91\/projekt-planer/);
   await expect(modal).toContainText(de.info.shortcutsTitle);
 });

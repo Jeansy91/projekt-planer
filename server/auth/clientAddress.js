@@ -48,11 +48,11 @@ export const parseProxies = (value) => {
   const text = (value ?? '').trim();
   if (!text) return null;
   if (text === 'none') return [];
-  return text.split(',').map((entry) => {
+  return text.split(',').map((entry, index) => {
     const [address, bits, rest] = entry.trim().split('/');
     const length = isIP(address) === 6 ? 128 : 32;
     if (!isIP(address) || rest !== undefined || (bits !== undefined && !(/^\d+$/.test(bits) && Number(bits) <= length))) {
-      throw new Error(`TRUSTED_PROXIES: '${entry.trim()}' is no address or range.`);
+      throw new Error(`TRUSTED_PROXIES: entry ${index + 1} is no address or range.`);
     }
     return [address, bits === undefined ? undefined : Number(bits)];
   });
