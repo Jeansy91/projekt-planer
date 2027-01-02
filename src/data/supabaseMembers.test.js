@@ -67,6 +67,22 @@ describe('inviteMember result', () => {
   });
 });
 
+describe('invite-user refused by a limit', () => {
+  beforeEach(() => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    answer({ error: 'rate_limited' }, 429);
+  });
+
+  it('is told apart by inviteMember, which makes no invitation', async () => {
+    expect(await inviteMember('p1', 'a@b.c')).toStrictEqual({ success: false, error: 'rate_limited' });
+    expect(sb.invite).not.toHaveBeenCalled();
+  });
+
+  it('is told apart by resendInvite', async () => {
+    expect(await resendInvite('p1', 'a@b.c')).toStrictEqual({ success: false, error: 'rate_limited' });
+  });
+});
+
 describe('resendInvite result', () => {
   it('reports success', async () => {
     succeed();
@@ -75,11 +91,11 @@ describe('resendInvite result', () => {
 
   it('reports failure for data.error', async () => {
     dataError();
-    expect(await resendInvite('p1', 'a@b.c')).toStrictEqual({ success: false });
+    expect(await resendInvite('p1', 'a@b.c')).toStrictEqual({ success: false, error: 'code_from_data' });
   });
 
   it('reports failure for a non-2xx response', async () => {
     non2xx();
-    expect(await resendInvite('p1', 'a@b.c')).toStrictEqual({ success: false });
+    expect(await resendInvite('p1', 'a@b.c')).toStrictEqual({ success: false, error: 'code_from_context' });
   });
 });

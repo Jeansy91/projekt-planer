@@ -15,17 +15,28 @@ const called = (name) => login.log.filter(([n]) => n === name);
 
 describe('enroll-mfa', () => {
   it('enroll gives the secret and a QR code of the calling user', async () => {
-    const answer = await call({ action: 'enroll' });
+    const answer = await call({ action: 'enroll', password: 'pw' });
     const body = JSON.parse(answer.body);
     expect(body).toMatchObject({ factorId: FACTOR, secret: 'SECRET' });
     expect(body.qr).toMatch(/^data:image\/svg\+xml;base64,/);
     expect(Buffer.from(body.qr.split(',')[1], 'base64').toString()).toContain('<svg');
     expect(called('enroll')).toEqual([['enroll', ME, 'me@x.de']]);
+    expect(called('passwordMatches')).toEqual([['passwordMatches', ME, 'pw']]);
+  });
+
+  it.each([
+    ['without a password', {}, undefined, 400, 'password required'],
+    ['with a wrong password', { password: 'no' }, { passwordMatches: () => false }, 403, 'invalid_password'],
+    ['past the limit of the password', { password: 'pw' }, { take: () => false }, 429, 'rate_limited'],
+  ])('enroll %s is refused, without a secret', async (_name, extra, override, status, error) => {
+    Object.assign(answers, override);
+    expect(await call({ action: 'enroll', ...extra })).toEqual(reply(status, { error }));
+    expect(called('enroll')).toEqual([]);
   });
 
   it('enroll is refused while 2FA is on, without a secret', async () => {
     answers.enroll = () => null;
-    expect(await call({ action: 'enroll' })).toEqual(reply(409, { error: '2FA is already set up' }));
+    expect(await call({ action: 'enroll', password: 'pw' })).toEqual(reply(409, { error: '2FA is already set up' }));
   });
 
   it('verify switches it on for this session', async () => {

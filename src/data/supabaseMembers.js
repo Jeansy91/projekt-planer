@@ -25,7 +25,7 @@ export const inviteMember = async (projectId, email, role = 'editor') => {
 
   if (errorCode) {
     console.error('Function invite-user failed:', errorCode);
-    return { success: false, error: 'email_failed' };
+    return { success: false, error: errorCode === 'rate_limited' ? errorCode : 'email_failed' };
   }
 
   const { data, error } = await api.inviteMember(projectId, email, role);
@@ -73,7 +73,7 @@ export const updatePendingInviteRole = async (inviteId, role) => {
 export const resendInvite = async (projectId, email) => {
   if (!isSupabaseConfigured) return { success: false };
   const { errorCode } = await invokeFunction('invite-user', { email, projectId });
-  return { success: !errorCode };
+  return errorCode ? { success: false, error: errorCode } : { success: true };
 };
 
 export const getProfileById = async (userId) => {

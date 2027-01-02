@@ -11,6 +11,19 @@ import { openSecret, sealSecret } from './totp.js';
 
 const PASSWORD = 'correct-horse-1';
 
+// The mails of the functions; those of the login are caught by startApp
+const invites = vi.hoisted(() => ({ mails: [], during: null }));
+vi.mock('nodemailer', () => ({
+  default: {
+    createTransport: () => ({
+      sendMail: async (message) => {
+        await invites.during?.();
+        invites.mails.push(message);
+      },
+    }),
+  },
+}));
+
 let admin;
 let app;
 let apps = [];
@@ -107,7 +120,7 @@ const codeAt = (secret, steps = 0) => {
 const codesOf = (secret) => [codeAt(secret), codeAt(secret, 1)];
 
 const enable2fa = async (client) => {
-  const enrolled = await client.fn('enroll-mfa', { action: 'enroll' });
+  const enrolled = await client.fn('enroll-mfa', { action: 'enroll', password: PASSWORD });
   const { factorId, secret } = enrolled.body;
   const [first, second] = codesOf(secret);
   const verified = await client.fn('enroll-mfa', { action: 'verify', factorId, code: first });
@@ -191,7 +204,7 @@ describe('what can be reached', () => {
     const again = await client.fn('enroll-mfa', { action: 'list' });
     expect(Object.keys(again.body.factors[0]).sort()).toEqual(['factor_type', 'id', 'status']);
     // Not a second time, and not with another enrollment
-    expect((await client.fn('enroll-mfa', { action: 'enroll' })).status).toBe(409);
+    expect((await client.fn('enroll-mfa', { action: 'enroll', password: PASSWORD })).status).toBe(409);
   });
 });
 
@@ -424,6 +437,19 @@ describe('password reset', () => {
   });
 });
 
+describe('switching 2FA on', () => {
+  it('needs the password', async () => {
+    await addUser('a@example.test');
+    const { client } = await signIn('a@example.test');
+    const enroll = (extra) => client.fn('enroll-mfa', { action: 'enroll', ...extra });
+    expect((await enroll()).status).toBe(400);
+    const wrong = await enroll({ password: 'wrong-password' });
+    expect([wrong.status, wrong.body.error]).toEqual([403, 'invalid_password']);
+    expect(await rows('select 1 from login.two_factors')).toEqual([]);
+    expect((await enroll({ password: PASSWORD })).status).toBe(200);
+  });
+});
+
 describe('2FA', () => {
   let unused;
   beforeEach(async () => {
@@ -615,6 +641,82 @@ describe('changes to an account', () => {
       "select 1 from public.profiles where email = 'a@example.test'", "select 1 from public.projects where title = 'Mine'"]) {
       expect(await rows(sql)).toEqual([]);
     }
+  });
+});
+
+describe('invitations', () => {
+  let target;
+  let own;
+  let project;
+
+  beforeEach(async () => {
+    invites.mails.length = 0;
+    invites.during = null;
+    target = await start({ smtp: { host: 'mail.test', from: 'planner@planner.test' } });
+    await addUser('a@example.test');
+    own = (await signIn('a@example.test', PASSWORD, target)).client;
+    project = (await own.send('/api/v1/projects', { title: 'Mine' })).body.id;
+  });
+
+  const invite = (email) => own.fn('invite-user', { email, projectId: project });
+  const accounts = (id) => rows(`select 'login' as kind from login.users where id = $1
+    union all select 'auth' from auth.users where id = $1 order by 1`, [id]);
+
+  // As the conversion left an account that GoTrue made for an invitation
+  const addGhost = async (email) => {
+    const id = await addUser(email, { verified: false, password: null });
+    // The trigger of auth.users makes the profile again
+    await admin.query('delete from public.profiles where id = $1', [id]);
+    await admin.query('insert into auth.users (id, email) values ($1, $2)', [id, email]);
+    return id;
+  };
+
+  afterEach(() => admin.query('delete from auth.users'));
+
+  it('keep an unconfirmed account with a password', async () => {
+    const id = await addUser('b@example.test', { verified: false });
+    const answer = await invite('b@example.test');
+    expect([answer.status, answer.body]).toEqual([200, { success: true, emailSent: true }]);
+    expect(invites.mails.map((mail) => mail.to)).toEqual(['b@example.test']);
+    expect(await accounts(id)).toEqual([{ kind: 'login' }]);
+    expect(await rows('select 1 from login.accounts where user_id = $1', [id])).toHaveLength(1);
+  });
+
+  it('remove an account without a password, here and in the tables of GoTrue', async () => {
+    const id = await addGhost('b@example.test');
+    expect((await invite('b@example.test')).body).toEqual({ success: true, emailSent: true });
+    expect(await accounts(id)).toEqual([]);
+    expect(await rows('select 1 from public.profiles where id = $1', [id])).toEqual([]);
+  });
+
+  it.each([
+    ['has set a password', (id) => admin.query(
+      `insert into login.accounts (user_id, account_id, provider_id, password) values ($1, $2, 'credential', 'hash')`,
+      [id, id])],
+    ['is confirmed', (id) => admin.query('update login.users set email_verified = true where id = $1', [id])],
+    ['has signed in', (id) => admin.query(
+      `insert into login.sessions (user_id, token, expires_at) values ($1, 'late', now() + interval '1 hour')`, [id])],
+  ])('keep an account that %s while the mail went out', async (_name, change) => {
+    const id = await addGhost('b@example.test');
+    invites.during = () => change(id);
+    expect((await invite('b@example.test')).status).toBe(200);
+    expect(await accounts(id)).toEqual([{ kind: 'auth' }, { kind: 'login' }]);
+  });
+
+  it('stop at the limit of a mailbox, and delete nothing then', async () => {
+    for (let i = 0; i < 3; i += 1) expect((await invite('b@example.test')).status).toBe(200);
+    const id = await addGhost('b@example.test');
+    const limited = await invite('B@Example.test');
+    expect([limited.status, limited.body]).toEqual([429, { error: 'rate_limited' }]);
+    expect(invites.mails).toHaveLength(3);
+    expect(await accounts(id)).toHaveLength(2);
+    expect((await invite('c@example.test')).status).toBe(200);
+  });
+
+  it('stop at the limit of the inviting account', async () => {
+    for (let i = 0; i < 30; i += 1) expect((await invite(`guest${i}@example.test`)).status).toBe(200);
+    expect((await invite('one-more@example.test')).status).toBe(429);
+    expect(invites.mails).toHaveLength(30);
   });
 });
 

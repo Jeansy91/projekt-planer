@@ -338,7 +338,8 @@
     "transferBtn": "Übertragen",
     "resend": "Erneut senden",
     "resendSuccess": "Einladung erneut gesendet!",
-    "resendError": "Erneutes Senden fehlgeschlagen."
+    "resendError": "Erneutes Senden fehlgeschlagen.",
+    "rateLimited": "Zu viele Einladungen. Bitte versuche es später erneut."
   },
   "cloud": {
     "badge": "Cloud",

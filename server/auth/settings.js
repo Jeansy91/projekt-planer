@@ -36,4 +36,6 @@ export const LIMITS = {
   confirmPassword: [10, 15 * 60],
   // Per account: mails to new addresses
   changeMail: [5, 60 * 60],
+  // Per inviting account: invitation mails, to whatever address
+  inviteMail: [30, 60 * 60],
 };

@@ -65,6 +65,8 @@ describe('SecuritySection 2FA status', () => {
     const onGetMfaFactors = vi.fn().mockResolvedValueOnce([]).mockResolvedValue(null);
     await setup({ onGetMfaFactors });
     await click(button('settings.security.enable2FA'));
+    fireEvent.change(screen.getByPlaceholderText('settings.security.currentPassword'), { target: { value: 'pw' } });
+    await click(button('settings.security.confirm'));
     fireEvent.change(screen.getByPlaceholderText('settings.security.codePlaceholder'), { target: { value: '123456' } });
     await click(button('settings.security.verify'));
     expect(screen.queryByRole('alert')).not.toBeNull();
@@ -96,6 +98,12 @@ describe('SecuritySection password confirmation', () => {
       },
     },
     {
+      label: 'enable 2FA',
+      handler: 'onEnrollMfa',
+      factors: [],
+      start: async () => click(button('settings.security.enable2FA')),
+    },
+    {
       label: 'disable 2FA',
       handler: 'onUnenrollMfa',
       start: async () => click(button('settings.security.disable2FA')),
@@ -121,10 +129,10 @@ describe('SecuritySection password confirmation', () => {
   // The dialog's cancel button comes after the one of the delete confirmation
   const cancel = () => click(screen.getAllByRole('button', { name: 'dialogs.delete.cancel' }).at(-1));
 
-  const settingsFor = (overrides) => setup({ onGetMfaFactors: vi.fn(async () => verified), ...overrides });
+  const settingsFor = (factors = verified, overrides = {}) => setup({ onGetMfaFactors: vi.fn(async () => factors), ...overrides });
 
-  it.each(actions)('should not $label after cancelling, and work on the next attempt', async ({ handler, start }) => {
-    const { props } = await settingsFor();
+  it.each(actions)('should not $label after cancelling, and work on the next attempt', async ({ handler, start, factors }) => {
+    const { props } = await settingsFor(factors);
     await start();
     await cancel();
     expect(screen.queryByPlaceholderText('settings.security.currentPassword')).toBeNull();
@@ -136,10 +144,10 @@ describe('SecuritySection password confirmation', () => {
     expect(props[handler]).toHaveBeenCalledTimes(1);
   });
 
-  it.each(actions)('should not $label when cancelled while the password is being checked', async ({ handler, start }) => {
+  it.each(actions)('should not $label when cancelled while the password is being checked', async ({ handler, start, factors }) => {
     const checks = [];
     const onVerifyPassword = vi.fn(() => new Promise(resolve => checks.push(resolve)));
-    const { props } = await settingsFor({ onVerifyPassword });
+    const { props } = await settingsFor(factors, { onVerifyPassword });
     await start();
     await confirmPassword();
     await cancel();
@@ -152,15 +160,26 @@ describe('SecuritySection password confirmation', () => {
     expect(props[handler]).toHaveBeenCalledTimes(1);
   });
 
-  it.each(actions)('should not $label when leaving the page with the dialog open', async ({ handler, start }) => {
+  it.each(actions)('should not $label when leaving the page with the dialog open', async ({ handler, start, factors }) => {
     const checks = [];
     const onVerifyPassword = vi.fn(() => new Promise(resolve => checks.push(resolve)));
-    const { props, unmount } = await settingsFor({ onVerifyPassword });
+    const { props, unmount } = await settingsFor(factors, { onVerifyPassword });
     await start();
     await confirmPassword();
     unmount();
     await act(async () => { checks[0]({ error: null }); });
     expect(props[handler]).not.toHaveBeenCalled();
+  });
+});
+
+describe('SecuritySection 2FA setup', () => {
+  it('should send the confirmed password along', async () => {
+    const { props } = await setup();
+    await click(button('settings.security.enable2FA'));
+    expect(props.onEnrollMfa).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByPlaceholderText('settings.security.currentPassword'), { target: { value: 'pw' } });
+    await click(button('settings.security.confirm'));
+    expect(props.onEnrollMfa.mock.calls).toEqual([['pw']]);
   });
 });
 

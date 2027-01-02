@@ -15,11 +15,11 @@ A session ends after 30 days without use, at sign-out (on every device), and whe
 
 - Passwords: scrypt. Hashes taken over from GoTrue are bcrypt and are replaced at the next sign-in.
 - 2FA: TOTP. The secret is encrypted with `AUTH_SECRET` and shown during setup only. A code that was accepted is not accepted again. After 10 wrong codes the account is locked for 15 minutes; only somebody who knows the password can cause that.
-- Change of password, address, deletion of the account and switching 2FA off ask for the password again.
+- Change of password, address, deletion of the account and switching 2FA on or off ask for the password again.
 - Mail links work once, are stored as hashes, and expire (reset 1 hour, confirmation and new address 24 hours). They only open the app; a button uses them. A link alone never signs in.
 - Confirming an address takes the link and the password of the sign-up. Somebody who signs up with the address of another gets no account: the owner of the mailbox does not know that password, and "Forgot password?" replaces it and ends all sessions.
 - A new address counts only once the link mailed to it is confirmed with the password of the account. Until then nobody gets the invitations of that address, and its owner cannot be made to hand it to a foreign account with one click.
-- Limits per client address for sign-in, code, sign-up and links, per account for the password of a confirmation and for mails to new addresses, and per address and mailbox for mails, each kind on its own (`server/auth/settings.js`). Which address of a client counts: [The address of the client](deployment.md#the-address-of-the-client).
+- Limits per client address for sign-in, code, sign-up and links, per account for the password of a confirmation, for mails to new addresses and for invitations, and per address and mailbox for mails, each kind on its own (`server/auth/settings.js`). Which address of a client counts: [The address of the client](deployment.md#the-address-of-the-client).
 - Requests that change something and the WebSocket need the origin of the app ([The address of the app](deployment.md#the-address-of-the-app)).
 - Only the paths listed in [the login API](api.md#login) exist, with exactly their fields; a test fails if the library adds a way in.
 

@@ -338,7 +338,8 @@
     "transferBtn": "Transfer",
     "resend": "Resend",
     "resendSuccess": "Invitation resent!",
-    "resendError": "Resend failed."
+    "resendError": "Resend failed.",
+    "rateLimited": "Too many invitations. Please try again later."
   },
   "cloud": {
     "badge": "Cloud",

@@ -108,7 +108,7 @@ export const startApp = async (options) => {
     database, login, connectionString: connectionString('authenticator'), ...options.live,
   });
   const server = createServer({
-    webRoot: root, publicEnv: {}, backend: { appUrl, smtp: {}, trustedProxies: options?.trustedProxies ?? null },
+    webRoot: root, publicEnv: {}, backend: { appUrl, smtp: options?.smtp ?? {}, trustedProxies: options?.trustedProxies ?? null },
   }, { login, db, avatars: options?.avatars, apiDatabase: database, live: live || null });
   const at = await listen(server);
   const origin = `http://127.0.0.1:${at}`;
