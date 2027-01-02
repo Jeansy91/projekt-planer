@@ -100,9 +100,9 @@ const callers = [
   },
   {
     label: 'enrollMfa',
-    run: (auth) => auth.enrollMfa(),
+    run: (auth) => auth.enrollMfa('pw'),
     name: 'enroll-mfa',
-    body: { action: 'enroll' },
+    body: { action: 'enroll', password: 'pw' },
     data: { factorId: 'f1', qr: 'qr' },
     success: { factorId: 'f1', qr: 'qr', error: null },
     failure: { error: 'code' },

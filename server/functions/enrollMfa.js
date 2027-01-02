@@ -11,6 +11,9 @@ export const enrollMfa = async (c, services, session) => {
   if (factorId !== undefined && factorId !== null && !isUuid(factorId)) return c.json({ error: 'Invalid factorId' }, 400);
 
   if (action === 'enroll') {
+    // A session alone must not bind an authenticator, that would lock the owner out
+    const refusal = await reauthenticate(c, password, services, session);
+    if (refusal) return refusal;
     const enrolled = await login.factors.enroll(user.id, user.email);
     if (!enrolled) return c.json({ error: '2FA is already set up' }, 409);
     // The only time the secret leaves the server

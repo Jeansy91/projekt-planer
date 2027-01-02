@@ -58,7 +58,8 @@ const ShareProjectModal = ({ show, onClose, projectId, ownerId, currentUserId, o
       }
     } else {
       const errorKey = result.error === 'cannot_invite_self' ? 'share.cannotInviteSelf'
-        : result.error === 'email_failed' ? 'share.emailFailed' : 'share.inviteError';
+        : result.error === 'rate_limited' ? 'share.rateLimited'
+          : result.error === 'email_failed' ? 'share.emailFailed' : 'share.inviteError';
       setInviteResult({ type: 'error', message: t(errorKey) });
     }
   };
@@ -83,9 +84,10 @@ const ShareProjectModal = ({ show, onClose, projectId, ownerId, currentUserId, o
     setResendingId(inviteId);
     const result = await onResendInvite(projectId, inviteEmail);
     setResendingId(null);
+    const errorKey = result.error === 'rate_limited' ? 'share.rateLimited' : 'share.resendError';
     setInviteResult({
       type: result.success ? 'success' : 'error',
-      message: t(result.success ? 'share.resendSuccess' : 'share.resendError'),
+      message: t(result.success ? 'share.resendSuccess' : errorKey),
     });
   };
 

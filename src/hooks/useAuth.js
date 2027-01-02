@@ -127,9 +127,9 @@ export const useAuth = () => {
     return { error: null };
   }, [user]);
 
-  const enrollMfa = useCallback(async () => {
+  const enrollMfa = useCallback(async (password) => {
     if (!isSupabaseConfigured) return { error: 'not_configured' };
-    const { data, errorCode } = await invokeFunction('enroll-mfa', { action: 'enroll' });
+    const { data, errorCode } = await invokeFunction('enroll-mfa', { action: 'enroll', password });
     if (errorCode) return { error: errorCode };
     return { ...data, error: null };
   }, []);

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { createApp, post, seen, reply, APP_URL, ME, VICTIM, PROJECT } from './testServices.js';
+import { createApp, fakeLogin, post, seen, reply, APP_URL, ME, VICTIM, PROJECT } from './testServices.js';
 
 vi.mock('nodemailer', () => ({
   default: {
@@ -27,7 +27,8 @@ const db = {
     if (sql.includes('from public.project_members')) return membership ? [membership] : [];
     // The login keeps addresses in lower case
     expect(sql).toContain('from login.users u where email = $1');
-    return users.filter((u) => u.email === values[0]);
+    return users.filter((u) => u.email === values[0])
+      .map((u) => ({ ...u, ghost: !u.email_verified && !u.signed_in && !u.has_password }));
   },
 };
 
@@ -41,8 +42,8 @@ beforeEach(() => {
   globalThis.__sendMail = async (m) => { mails.push(m); steps.push('send'); };
 });
 
-const call = (body, { appUrl, smtp = {}, origin } = {}) => post(
-  createApp({ db, appUrl, smtp: { ...SMTP, ...smtp } }),
+const call = (body, { appUrl, smtp = {}, origin, login } = {}) => post(
+  createApp({ db, login, appUrl, smtp: { ...SMTP, ...smtp } }),
   'invite-user',
   { body: JSON.stringify(body), origin: origin ?? appUrl ?? APP_URL },
 );
@@ -133,6 +134,49 @@ describe('invite-user', () => {
     globalThis.__sendMail = async () => { throw new Error('smtp down'); };
     expect((await call(ok, URLENV)).status).toBe(500);
     expect(steps).toEqual([]);
+  });
+
+  const unconfirmed = { ...ghost, has_password: true };
+
+  it('should send to an unconfirmed account with a password and keep it', async () => {
+    users = [unconfirmed];
+    const res = await call(ok, URLENV);
+    expect(await res.json()).toEqual({ success: true, emailSent: true });
+    expect(mails).toHaveLength(1);
+    expect(deleted).toEqual([]);
+  });
+
+  const takes = (login) => login.log.filter(([name]) => name === 'take').map(([, ...args]) => args);
+
+  it('should count each mail for the inviting account and the mailbox', async () => {
+    const login = fakeLogin();
+    await call({ ...ok, email: 'A@B.de' }, { ...URLENV, login });
+    expect(takes(login)).toEqual([['inviteMail', ME], ['mailbox', 'invite a@b.de']]);
+  });
+
+  it.each(['inviteMail', 'mailbox'])('should answer 429 when the limit %s is used up, and change nothing', async (used) => {
+    users = [ghost];
+    const login = fakeLogin({ take: (name) => name !== used });
+    expect(await seen(await call(ok, { ...URLENV, login }))).toEqual(reply(429, { error: 'rate_limited' }));
+    expect(steps).toEqual([]);
+  });
+
+  it('should not count against the mailbox when the account has used up its share', async () => {
+    const login = fakeLogin({ take: () => false });
+    await call(ok, { ...URLENV, login });
+    expect(takes(login)).toEqual([['inviteMail', ME]]);
+  });
+
+  it.each([
+    ['a stranger', () => { project = { title: 'Fremd', owner_id: VICTIM }; }, {}],
+    ['a registered address', () => { users = [{ ...ghost, email_verified: true }]; }, {}],
+    ['a server without SMTP', () => {}, { smtp: { host: '' } }],
+  ])('should count nothing for %s', async (_name, arrange, options) => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    arrange();
+    const login = fakeLogin();
+    await call(ok, { ...URLENV, ...options, login });
+    expect(takes(login)).toEqual([]);
   });
 
   // PROJEKT_PLANER_URL is required, so the Origin header never becomes the link

@@ -140,14 +140,16 @@ const SecuritySection = ({
   // 2FA handlers
   const handleEnrollMfa = useCallback(async () => {
     setMfaError('');
-    const result = await onEnrollMfa();
+    const password = await requirePassword(t('settings.security.enable2FA'));
+    if (password === null) return;
+    const result = await onEnrollMfa(password);
     if (result.error) {
       setMfaError(securityErrorMessage(result.error, t));
       return;
     }
     setMfaEnrolling(result);
     setMfaCode('');
-  }, [onEnrollMfa, t]);
+  }, [onEnrollMfa, requirePassword, t]);
 
   const handleVerifyMfa = useCallback(async () => {
     setMfaError('');

@@ -263,10 +263,7 @@ export const useDragDrop = ({
       handleMouseMove({ clientX: e.touches[0].clientX, clientY: e.touches[0].clientY });
     };
 
-    const handleTouchEnd = (e) => {
-      const touch = e.changedTouches[0];
-      handleMouseUp({ clientX: touch?.clientX ?? 0, clientY: touch?.clientY ?? 0 });
-    };
+    const handleTouchEnd = () => handleMouseUp();
 
     // Touch events stay with the element the finger started on. The preview can
     // remove it from the DOM (staging -> lane), so they no longer reach window.

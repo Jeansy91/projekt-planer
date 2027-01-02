@@ -1,11 +1,23 @@
 import { logError } from '../log.js';
 import { sendMail } from '../mail.js';
-import { deleteUser } from './deleteAccount.js';
 import { inviteHtml } from './inviteMail.js';
 import { readJson } from './readJson.js';
 import { isUuid, isValidEmail } from './validate.js';
 
-export const inviteUser = async (c, { db, smtp, appUrl }, { user }) => {
+// An account made by an old invitation: nobody has set a password or signed in.
+// Whoever signs up has a password, confirmed or not
+const GHOST = `not u.email_verified
+  and not exists(select 1 from login.sessions s where s.user_id = u.id)
+  and not exists(select 1 from login.accounts a
+    where a.user_id = u.id and a.provider_id = 'credential' and a.password is not null)`;
+
+// Checked again in the same statement: sending takes seconds, and a reset link
+// may have given the account a password meanwhile
+const deleteGhost = (db, id) => db.query(
+  `with ghost as (delete from login.users u where u.id = $1 and ${GHOST} returning id)
+   delete from auth.users where id in (select id from ghost)`, [id]);
+
+export const inviteUser = async (c, { db, smtp, appUrl, login }, { user }) => {
   const { email, projectId } = await readJson(c);
   const badRequest = (error) => c.json({ error }, 400);
   if (!email) return badRequest('Email required');
@@ -25,15 +37,16 @@ export const inviteUser = async (c, { db, smtp, appUrl }, { user }) => {
 
   const [existingUser] = await db.query(
     `select id, email_verified,
-       exists(select 1 from login.sessions s where s.user_id = u.id) as signed_in
+       exists(select 1 from login.sessions s where s.user_id = u.id) as signed_in,
+       (${GHOST}) as ghost
      from login.users u where email = $1`,
     [email.toLowerCase()]);
 
-  // Only never-confirmed accounts (old inviteUserByEmail ghosts) are cleaned up
-  const isGhost = !!existingUser && !existingUser.signed_in && !existingUser.email_verified;
-  if (existingUser && !isGhost) return c.json({ success: true, registered: true });
+  if (existingUser && (existingUser.email_verified || existingUser.signed_in)) {
+    return c.json({ success: true, registered: true });
+  }
 
-  // User not registered (or a ghost) — send registration email via SMTP
+  // Not registered, or not confirmed yet — send registration email via SMTP
   const origin = appUrl.replace(/\/+$/, '');
   const params = new URLSearchParams();
   params.set('project', projectId);
@@ -45,6 +58,12 @@ export const inviteUser = async (c, { db, smtp, appUrl }, { user }) => {
     return c.json({ success: false, error: 'Email service not configured' }, 500);
   }
 
+  // Without a limit any account could send mail to anybody as often as it likes
+  if (!await login.limits.take('inviteMail', user.id)
+    || !await login.limits.take('mailbox', `invite ${email.toLowerCase()}`)) {
+    return c.json({ error: 'rate_limited' }, 429);
+  }
+
   await sendMail(smtp, {
     to: email,
     subject: projectName ? `Einladung: ${projectName}` : 'Einladung zum Projekt-Planer',
@@ -52,8 +71,8 @@ export const inviteUser = async (c, { db, smtp, appUrl }, { user }) => {
   });
 
   // Deleted only once the mail is out, and before answering: the client's invite_member must not find the ghost
-  if (isGhost) {
-    await deleteUser(db, existingUser.id)
+  if (existingUser?.ghost) {
+    await deleteGhost(db, existingUser.id)
       .catch((error) => logError('invite-user: removing the ghost account failed:', error));
   }
 

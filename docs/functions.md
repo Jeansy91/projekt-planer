@@ -15,7 +15,7 @@ All functions accept `POST` and answer with JSON. They need the session cookie a
 
 ## Shared checks
 
-`reauthenticate` runs before `change-email`, `change-password`, `delete-account` and switching 2FA off. It asks for the password again, with a limit of its own (429 `rate_limited`), and answers 403 `invalid_password`. A session of an account with 2FA exists only after the code, so no code is asked again.
+`reauthenticate` runs before `change-email`, `change-password`, `delete-account` and switching 2FA on or off. It asks for the password again, with a limit of its own (429 `rate_limited`), and answers 403 `invalid_password`. A session of an account with 2FA exists only after the code, so no code is asked again.
 
 Accounts, passwords and factors are those of the [login](api.md#login) in the schema `login`.
 
@@ -93,13 +93,14 @@ A new password ends the other sessions. It needs 6 to 128 characters.
 | Property      | Value                           |
 |---------------|---------------------------------|
 | Endpoint      | `POST /functions/v1/enroll-mfa` |
-| Auth required | Session; `unenroll` also the password |
+| Auth required | Session; `enroll` and `unenroll` also the password |
 
 Supports four actions: `enroll`, `verify`, `unenroll`, `list`.
 
     // enroll response
     { "factorId": "uuid", "qr": "data:image/svg+xml;base64,...", "secret": "BASE32" }
 
+    // enroll: { "password": "..." }
     // verify: { "factorId": "uuid", "code": "123456" } switches 2FA on and ends the other sessions
     // unenroll: { "factorId": "uuid", "password": "..." }
 
@@ -127,8 +128,14 @@ The secret is returned by `enroll` only.
 
     { "success": true, "registered": true }   // Already registered
     { "success": true, "emailSent": true }    // Email sent
+    { "error": "rate_limited" }                                    // 429
     { "success": false, "error": "Email service not configured" }  // 500
     { "error": "Internal error" }                                  // 500, mail server failed
+
+-   `registered`: the account is confirmed or signed in. No mail goes out.
+-   An account that is not confirmed gets the mail too and is kept. Signing up with its address again sends the confirmation link again.
+-   An account without a password that was never confirmed or signed in is left over from an invitation of an earlier release. It is removed once the mail is out.
+-   Limits: 30 invitation mails per inviting account in an hour, 3 per mailbox in 15 minutes. After that nothing is sent and nothing removed.
 
 ## Profile pictures
 
